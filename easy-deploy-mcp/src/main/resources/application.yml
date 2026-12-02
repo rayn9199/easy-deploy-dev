@@ -1,0 +1,61 @@
+spring:
+  application:
+    name: easy-deploy-mcp
+  main:
+    allow-circular-references: false
+    web-application-type: none
+    allow-bean-definition-overriding: true
+    banner-mode: "off"
+  datasource:
+    url: jdbc:sqlite:setting.db
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      pool-name: EasyDeployMcpHikariPool
+      maximum-pool-size: 3
+      minimum-idle: 1
+      connection-timeout: 30000
+      data-source-properties:
+        journal_mode: WAL
+        synchronous: NORMAL
+  sql:
+    init:
+      mode: never
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.jdbc.JdbcRepositoriesAutoConfiguration
+  ai:
+    mcp:
+      server:
+        name: easy-deploy-mcp
+        version: 0.1.0
+        stdio: true
+        type: SYNC
+
+# stdio 模式下 stdout 是协议通道，日志只写文件（logback-spring.xml 中不配置 console appender）
+logging:
+  level:
+    root: INFO
+    com.easy.deploy: DEBUG
+  file:
+    name: logs/easy-deploy-mcp.log
+
+app:
+  name: easy-deploy-mcp
+  version: 0.1.0
+
+# MCP 安全护栏与限制配置
+easy:
+  mcp:
+    security:
+      # 写操作远程路径黑名单：命中路径本身及其子路径禁止写入；"/" 仅禁止根目录本身
+      write-blacklist: /, /etc, /usr, /bin, /sbin, /boot
+      # read_remote_file 单次读取字节数硬上限（默认单次 64KB）
+      read-max-bytes-cap: 1048576
+      # tail_log 单次读取行数硬上限（默认 100 行）
+      tail-max-lines: 1000
+      # SSH 连接超时（毫秒）
+      ssh-connect-timeout-ms: 10000
+      # SSH 命令执行/读取超时（毫秒）
+      ssh-read-timeout-ms: 30000

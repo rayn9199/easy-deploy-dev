@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.easy</groupId>
+        <artifactId>easy-deploy-parent</artifactId>
+        <version>0.1</version>
+    </parent>
+
+    <artifactId>easy-deploy-mcp</artifactId>
+    <packaging>jar</packaging>
+
+    <name>EasyDeploy MCP Server</name>
+    <description>MCP server exposing EasyDeploy deployment capabilities to AI agents</description>
+
+    <dependencies>
+        <!-- 公共内核 -->
+        <dependency>
+            <groupId>com.easy</groupId>
+            <artifactId>easy-deploy-core</artifactId>
+        </dependency>
+
+        <!-- Spring AI MCP Server (stdio) -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-server</artifactId>
+        </dependency>
+        <!-- MCP SDK 运行期需要 reactor-core（starter 未传递引入） -->
+        <dependency>
+            <groupId>io.projectreactor</groupId>
+            <artifactId>reactor-core</artifactId>
+        </dependency>
+
+        <!-- Test -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <mainClass>com.easy.deploy.mcp.EasyDeployMcpApplication</mainClass>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

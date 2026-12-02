@@ -1,0 +1,10 @@
+/bin
+/test
+target/
+/.idea
+/.logs
+/logs
+setting.db*
+/runtime
+/app
+/EasyDeploy

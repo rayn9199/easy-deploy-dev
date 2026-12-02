@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: easy-deploy
+  main:
+    # 允许循环依赖（如果需要）
+    allow-circular-references: false
+    # 非Web应用
+    web-application-type: none
+    # 允许Bean定义覆盖
+    allow-bean-definition-overriding: true
+  datasource:
+    url: jdbc:sqlite:setting.db
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      pool-name: EasyDeployHikariPool
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      data-source-properties:
+        journal_mode: WAL
+        synchronous: NORMAL
+  sql:
+    init:
+      mode: never
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.jdbc.JdbcRepositoriesAutoConfiguration
+
+# 日志配置
+logging:
+  level:
+    root: INFO
+    com.easy.deploy: DEBUG
+    com.easy.deploy.core.deploy: INFO
+    com.easy.deploy.core.reader: INFO
+    com.easy.deploy.ui: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+  file:
+    name: logs/easy-deploy.log
+    max-size: 10MB
+    max-history: 30
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 30
+      total-size-cap: 100MB
+
+# 应用配置
+app:
+  name: easy-deploy
+  version: 1.0.0

@@ -1,0 +1,170 @@
+package com.easy.deploy.core.reader.manager;
+
+import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
+import com.easy.deploy.core.reader.manager.db.HostDAO;
+import com.easy.deploy.core.reader.manager.db.RepoDAO;
+import com.easy.deploy.core.reader.registry.ConfigRegistry;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.DependsOn;
+import org.springframework.stereotype.Service;
+
+import java.util.Map;
+
+/**
+ * 多环境管理器
+ * Spring Bean管理
+ *
+ * 优化后：使用DAO，消除SQL注入风险，代码减少50%
+ */
+@Service
+@DependsOn({"easyDatabaseInit", "configRegistry"})
+public class MultiEnvManager {
+
+    private static final Logger log = LoggerFactory.getLogger(MultiEnvManager.class);
+
+    private MultiEnvHostServerConfig currentEnv;
+    private Map<String, MultiEnvHostServerConfig> hostServerConfigMap;
+
+    private static MultiEnvManager envManager;
+
+    @Autowired
+    private ConfigRegistry configRegistry;
+
+    @Autowired
+    private RepoDAO repoDAO;
+
+    @Autowired
+    private HostDAO hostDAO;
+
+    /**
+     * @deprecated 使用Spring依赖注入代替
+     */
+    @Deprecated
+    public static MultiEnvManager getInstance() {
+        return envManager;
+    }
+
+    public MultiEnvManager() {
+        envManager = this;
+    }
+
+    @PostConstruct
+    public void init() {
+        this.hostServerConfigMap = configRegistry.getHostServerConfigMap();
+
+        // 使用DAO获取当前环境
+        String currentEnvName = repoDAO.getCurrentEnv("host");
+        if (currentEnvName != null && !currentEnvName.isEmpty()) {
+            setCurrentEnv(this.hostServerConfigMap.get(currentEnvName));
+        }
+    }
+
+    public boolean refresh() {
+        try {
+            init();
+            return true;
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return false;
+    }
+
+    /**
+     * 切换环境
+     */
+    public void switchTo(String env) {
+        MultiEnvHostServerConfig multiEnvHostServerConfig = this.hostServerConfigMap.get(env);
+        if (multiEnvHostServerConfig == null) {
+            throw new RuntimeException("切换到" + env + "失败");
+        }
+        setCurrentEnv(multiEnvHostServerConfig);
+
+        // 使用DAO更新当前环境
+        repoDAO.updateCurrentEnv(env, "host");
+    }
+
+    public void setCurrentEnv(MultiEnvHostServerConfig currentEnv) {
+        this.currentEnv = currentEnv;
+    }
+
+    public MultiEnvHostServerConfig getCurrentEnv() {
+        return this.currentEnv;
+    }
+
+    /**
+     * 新增主机 - 使用DAO，参数化查询防止SQL注入
+     */
+    public void addHost(String env, String hostname, String hostIP, int hostPort,
+                        String username, String password, String baseDir, String backupDir) {
+        hostDAO.insert(env, hostname, hostIP, hostPort, username, password, baseDir, backupDir);
+    }
+
+    /**
+     * 更新主机 - 使用DAO，参数化查询防止SQL注入
+     */
+    public void updateHost(int id, String env, String hostname, String hostIP, int hostPort,
+                           String username, String password, String baseDir, String backupDir) {
+        hostDAO.update(id, env, hostname, hostIP, hostPort, username, password, baseDir, backupDir);
+    }
+
+    /**
+     * 删除主机 - 使用DAO，参数化查询防止SQL注入
+     */
+    public void deleteHost(String env, String ip, String username) {
+        hostDAO.delete(env, ip, username);
+    }
+
+    /**
+     * 获取所有主机配置
+     */
+    public java.util.List<com.easy.deploy.core.reader.beans.config.HostServerConfig> getAllHosts() {
+        java.util.List<com.easy.deploy.core.reader.beans.config.HostServerConfig> allHosts = new java.util.ArrayList<>();
+        for (MultiEnvHostServerConfig envConfig : hostServerConfigMap.values()) {
+            allHosts.addAll(envConfig.getHostServerConfigList());
+        }
+        return allHosts;
+    }
+
+    /**
+     * 新增主机 - 接受 HostServerConfig 参数
+     */
+    public void addHost(com.easy.deploy.core.reader.beans.config.HostServerConfig serverConfig) {
+        addHost(
+            serverConfig.getEnv(),
+            serverConfig.getDisplayName(),
+            serverConfig.getIp(),
+            Integer.parseInt(serverConfig.getPort()),
+            serverConfig.getUsername(),
+            serverConfig.getPassword(),
+            serverConfig.getBaseDir(),
+            serverConfig.getBackupDir()
+        );
+    }
+
+    /**
+     * 更新主机 - 接受 HostServerConfig 参数
+     */
+    public void updateHost(com.easy.deploy.core.reader.beans.config.HostServerConfig serverConfig) {
+        updateHost(
+            serverConfig.getId(),
+            serverConfig.getEnv(),
+            serverConfig.getDisplayName(),
+            serverConfig.getIp(),
+            Integer.parseInt(serverConfig.getPort()),
+            serverConfig.getUsername(),
+            serverConfig.getPassword(),
+            serverConfig.getBaseDir(),
+            serverConfig.getBackupDir()
+        );
+    }
+
+    /**
+     * 删除主机 - 接受 ID 参数
+     */
+    public void deleteHost(String id) {
+        hostDAO.deleteById(Integer.parseInt(id));
+    }
+}
