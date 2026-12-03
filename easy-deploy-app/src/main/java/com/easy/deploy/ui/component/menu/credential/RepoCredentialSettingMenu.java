@@ -1,5 +1,6 @@
 package com.easy.deploy.ui.component.menu.credential;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.RepoCredentialConfig;
 import com.easy.deploy.core.reader.manager.db.RepoCredentialDAO;
 import com.easy.deploy.core.reader.security.RSAUtils;
@@ -33,7 +34,7 @@ public class RepoCredentialSettingMenu {
         Stage settingsStage = new Stage();
 
         // 设置窗口的标题
-        settingsStage.setTitle("仓库密码设置");
+        settingsStage.setTitle(Messages.get("credential.manager.title"));
 
         // 设置窗口为模态窗口（阻塞主窗口的交互）
         settingsStage.initModality(Modality.WINDOW_MODAL);
@@ -52,15 +53,15 @@ public class RepoCredentialSettingMenu {
         idCol.setCellValueFactory(cellData -> 
             new javafx.beans.property.SimpleIntegerProperty(cellData.getValue().getId()).asObject());
 
-        TableColumn<RepoCredentialConfig, String> repoTypeCol = new TableColumn<>("仓库类型");
+        TableColumn<RepoCredentialConfig, String> repoTypeCol = new TableColumn<>(Messages.get("credential.column.type"));
         repoTypeCol.setCellValueFactory(cellData -> 
             new javafx.beans.property.SimpleStringProperty(cellData.getValue().getRepoType()));
 
-        TableColumn<RepoCredentialConfig, String> usernameCol = new TableColumn<>("用户名");
+        TableColumn<RepoCredentialConfig, String> usernameCol = new TableColumn<>(Messages.get("credential.column.username"));
         usernameCol.setCellValueFactory(cellData -> 
             new javafx.beans.property.SimpleStringProperty(cellData.getValue().getUsername()));
 
-        TableColumn<RepoCredentialConfig, String> descCol = new TableColumn<>("描述");
+        TableColumn<RepoCredentialConfig, String> descCol = new TableColumn<>(Messages.get("credential.column.description"));
         descCol.setCellValueFactory(cellData -> 
             new javafx.beans.property.SimpleStringProperty(cellData.getValue().getDescription()));
 
@@ -71,15 +72,15 @@ public class RepoCredentialSettingMenu {
 
         // 创建按钮面板
         HBox buttonBox = new HBox(10);
-        Button addButton = new Button("新增");
-        Button editButton = new Button("修改");
-        Button deleteButton = new Button("删除");
-        Button closeButton = new Button("关闭");
+        Button addButton = new Button(Messages.get("common.add"));
+        Button editButton = new Button(Messages.get("common.edit"));
+        Button deleteButton = new Button(Messages.get("common.delete"));
+        Button closeButton = new Button(Messages.get("common.close"));
 
         buttonBox.getChildren().addAll(addButton, editButton, deleteButton, closeButton);
 
         // 添加组件到布局
-        layout.getChildren().addAll(new Label("仓库凭证列表:"), tableView, buttonBox);
+        layout.getChildren().addAll(new Label(Messages.get("credential.list.label")), tableView, buttonBox);
 
         // 新增凭证事件
         addButton.setOnAction(event -> showCredentialEditDialog(null, settingsStage));
@@ -90,7 +91,7 @@ public class RepoCredentialSettingMenu {
             if (selectedCredential != null) {
                 showCredentialEditDialog(selectedCredential, settingsStage);
             } else {
-                showAlert(Alert.AlertType.WARNING, "警告", "请选择要修改的凭证！");
+                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("credential.warn.selectToEdit"));
             }
         });
 
@@ -99,10 +100,9 @@ public class RepoCredentialSettingMenu {
             RepoCredentialConfig selectedCredential = tableView.getSelectionModel().getSelectedItem();
             if (selectedCredential != null) {
                 Alert confirmAlert = new Alert(Alert.AlertType.CONFIRMATION);
-                confirmAlert.setTitle("确认删除");
+                confirmAlert.setTitle(Messages.get("credential.delete.confirmTitle"));
                 confirmAlert.setHeaderText(null);
-                confirmAlert.setContentText("确定要删除凭证 '" + selectedCredential.getUsername() + 
-                    "' (类型: " + selectedCredential.getRepoType() + ") 吗？此操作不可恢复！");
+                confirmAlert.setContentText(Messages.get("credential.delete.confirmText", selectedCredential.getUsername(), selectedCredential.getRepoType()));
 
                 var result = confirmAlert.showAndWait();
                 if (result.isPresent() && result.get() == ButtonType.OK) {
@@ -111,13 +111,13 @@ public class RepoCredentialSettingMenu {
 
                         // 刷新列表
                         loadCredentialData();
-                        showAlert(Alert.AlertType.INFORMATION, "成功", "凭证已删除！");
+                        showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), Messages.get("credential.delete.success"));
                     } catch (Exception e) {
-                        showAlert(Alert.AlertType.ERROR, "错误", "删除凭证失败: " + e.getMessage());
+                        showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("credential.delete.failed", e.getMessage()));
                     }
                 }
             } else {
-                showAlert(Alert.AlertType.WARNING, "警告", "请选择要删除的凭证！");
+                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("credential.warn.selectToDelete"));
             }
         });
 
@@ -159,7 +159,7 @@ public class RepoCredentialSettingMenu {
      */
     private void showCredentialEditDialog(RepoCredentialConfig credential, Stage parentStage) {
         Stage dialogStage = new Stage();
-        dialogStage.setTitle(credential == null ? "新增仓库凭证" : "修改仓库凭证");
+        dialogStage.setTitle(credential == null ? Messages.get("credential.dialog.addTitle") : Messages.get("credential.dialog.editTitle"));
         dialogStage.initModality(Modality.WINDOW_MODAL);
         dialogStage.initOwner(parentStage);
 
@@ -172,10 +172,10 @@ public class RepoCredentialSettingMenu {
         gridPane.setVgap(10);
 
         // 仓库类型
-        Label repoTypeLabel = new Label("仓库类型:");
+        Label repoTypeLabel = new Label(Messages.get("credential.form.type"));
         ComboBox<String> repoTypeCombo = new ComboBox<>();
         repoTypeCombo.getItems().addAll("git", "svn");
-        repoTypeCombo.setPromptText("请选择仓库类型");
+        repoTypeCombo.setPromptText(Messages.get("credential.form.typePrompt"));
         if (credential != null) {
             repoTypeCombo.setValue(credential.getRepoType());
         }
@@ -183,9 +183,9 @@ public class RepoCredentialSettingMenu {
         gridPane.add(repoTypeCombo, 1, 0);
 
         // 用户名
-        Label usernameLabel = new Label("用户名:");
+        Label usernameLabel = new Label(Messages.get("credential.form.username"));
         TextField usernameField = new TextField();
-        usernameField.setPromptText("请输入用户名");
+        usernameField.setPromptText(Messages.get("credential.form.usernamePrompt"));
         if (credential != null) {
             usernameField.setText(credential.getUsername());
         }
@@ -193,9 +193,9 @@ public class RepoCredentialSettingMenu {
         gridPane.add(usernameField, 1, 1);
 
         // 密码
-        Label passwordLabel = new Label("密码:");
+        Label passwordLabel = new Label(Messages.get("credential.form.password"));
         PasswordField passwordField = new PasswordField();
-        passwordField.setPromptText("请输入密码");
+        passwordField.setPromptText(Messages.get("credential.form.passwordPrompt"));
         if (credential != null) {
             try {
                 String decryptedPassword = RSAUtils.decrypt(credential.getPassword());
@@ -208,9 +208,9 @@ public class RepoCredentialSettingMenu {
         gridPane.add(passwordField, 1, 2);
 
         // 描述
-        Label descLabel = new Label("描述:");
+        Label descLabel = new Label(Messages.get("credential.form.description"));
         TextField descField = new TextField();
-        descField.setPromptText("请输入描述信息（可选）");
+        descField.setPromptText(Messages.get("credential.form.descriptionPrompt"));
         if (credential != null) {
             descField.setText(credential.getDescription());
         }
@@ -219,8 +219,8 @@ public class RepoCredentialSettingMenu {
 
         // 创建按钮行
         HBox buttonBox = new HBox(10);
-        Button saveButton = new Button("保存");
-        Button cancelButton = new Button("取消");
+        Button saveButton = new Button(Messages.get("common.save"));
+        Button cancelButton = new Button(Messages.get("common.cancel"));
         buttonBox.getChildren().addAll(saveButton, cancelButton);
 
         dialogLayout.getChildren().addAll(gridPane, buttonBox);
@@ -237,19 +237,19 @@ public class RepoCredentialSettingMenu {
 
             // 验证仓库类型是否选择
             if (repoType == null || repoType.isEmpty()) {
-                showAlert(Alert.AlertType.ERROR, "错误", "请选择仓库类型！");
+                showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("credential.validate.typeRequired"));
                 return;
             }
 
             // 验证用户名是否为空
             if (username.isEmpty()) {
-                showAlert(Alert.AlertType.ERROR, "错误", "用户名不能为空！");
+                showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("credential.validate.usernameRequired"));
                 return;
             }
 
             // 驗证密码是否为空
             if (password.isEmpty()) {
-                showAlert(Alert.AlertType.ERROR, "错误", "密码不能为空！");
+                showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("credential.validate.passwordRequired"));
                 return;
             }
 
@@ -266,7 +266,7 @@ public class RepoCredentialSettingMenu {
             try {
                 newCredential.setPassword(RSAUtils.encrypt(password));
             } catch (Exception e) {
-                showAlert(Alert.AlertType.ERROR, "错误", "密码加密失败: " + e.getMessage());
+                showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("credential.encryptFailed", e.getMessage()));
                 return;
             }
             newCredential.setDescription(description.isEmpty() ? null : description);
@@ -284,9 +284,9 @@ public class RepoCredentialSettingMenu {
                 loadCredentialData();
 
                 dialogStage.close();
-                showAlert(Alert.AlertType.INFORMATION, "成功", "凭证信息已保存！");
+                showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), Messages.get("credential.save.success"));
             } catch (Exception e) {
-                showAlert(Alert.AlertType.ERROR, "错误", "保存凭证失败: " + e.getMessage());
+                showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("credential.save.failed", e.getMessage()));
             }
         });
 

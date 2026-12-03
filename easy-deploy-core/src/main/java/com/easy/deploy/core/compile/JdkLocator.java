@@ -1,5 +1,7 @@
 package com.easy.deploy.core.compile;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.util.OsUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +49,7 @@ public final class JdkLocator {
             }
             int version = jdkVersion(new File(javac.getParentFile().getParentFile().getAbsolutePath()));
             if (level > 0 && version > 0 && version < level) {
-                log.debug("跳过 JDK {}（版本 {} 低于语言级别 {}）", home, version, level);
+                log.debug(Messages.log("core.jdk.log.skip"), home, version, level);
                 continue;
             }
             return javac.getAbsolutePath();
@@ -122,7 +124,7 @@ public final class JdkLocator {
                 return out.trim();
             }
         } catch (Exception e) {
-            log.debug("java_home 查询失败: {}", version, e);
+            log.debug(Messages.log("core.jdk.log.javaHomeFailed"), version, e);
         }
         return null;
     }
@@ -143,7 +145,7 @@ public final class JdkLocator {
                 }
             }
         } catch (Exception e) {
-            log.debug("读取 JDK release 文件失败: {}", release, e);
+            log.debug(Messages.log("core.jdk.log.releaseFailed"), release, e);
         }
         return -1;
     }

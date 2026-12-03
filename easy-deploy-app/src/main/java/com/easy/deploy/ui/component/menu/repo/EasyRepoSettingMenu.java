@@ -1,5 +1,6 @@
 package com.easy.deploy.ui.component.menu.repo;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
 import com.easy.deploy.core.reader.beans.config.RepoCredentialConfig;
 import com.easy.deploy.core.reader.beans.config.RepositoryConfig;
@@ -77,7 +78,7 @@ public class EasyRepoSettingMenu {
         } catch (Exception e) {
             // 如果无法获取实例，记录错误但不创建实例，稍后处理
             org.slf4j.LoggerFactory.getLogger(EasyRepoSettingMenu.class)
-                .error("无法获取Spring Bean实例", e);
+                .error(Messages.log("repo.log.beanUnavailable"), e);
         }
         this.repoCredentialDAO = tempDao;
         this.configRegistry = tempConfigRegistry;
@@ -90,7 +91,7 @@ public class EasyRepoSettingMenu {
         Stage settingsStage = new Stage();
 
         // 设置窗口的标题
-        settingsStage.setTitle("仓库管理");
+        settingsStage.setTitle(Messages.get("repo.manager.title"));
 
         // 设置窗口为模态窗口（阻塞主窗口的交互）
         settingsStage.initModality(Modality.WINDOW_MODAL);
@@ -105,13 +106,13 @@ public class EasyRepoSettingMenu {
         tableView.setPrefHeight(300);
         
         // 创建表格列
-        TableColumn<MultiRepositoryConfig, String> repoNameCol = new TableColumn<>("仓库名称");
+        TableColumn<MultiRepositoryConfig, String> repoNameCol = new TableColumn<>(Messages.get("repo.column.name"));
         repoNameCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getRepo()));
         
-        TableColumn<MultiRepositoryConfig, String> repoTypeCol = new TableColumn<>("仓库类型");
+        TableColumn<MultiRepositoryConfig, String> repoTypeCol = new TableColumn<>(Messages.get("repo.column.type"));
         repoTypeCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getType()));
         
-        TableColumn<MultiRepositoryConfig, String> localDirCol = new TableColumn<>("本地目录");
+        TableColumn<MultiRepositoryConfig, String> localDirCol = new TableColumn<>(Messages.get("repo.column.localDir"));
         localDirCol.setCellValueFactory(cellData -> {
             RepositoryConfig repoConfig = cellData.getValue().getRepositoryConfig();
             return new javafx.beans.property.SimpleStringProperty(repoConfig != null ? repoConfig.getLocalRepoRoot() : "");
@@ -124,13 +125,13 @@ public class EasyRepoSettingMenu {
 
         // 创建按钮面板
         HBox buttonBox = new HBox(10);
-        Button addButton = new Button("新增仓库");
-        Button editButton = new Button("修改仓库");
-        Button deleteButton = new Button("删除仓库");
-        Button switchButton = new Button("切换到此仓库");
-        Button exportButton = new Button("导出配置");
-        Button importButton = new Button("导入配置");
-        Button closeButton = new Button("关闭");
+        Button addButton = new Button(Messages.get("repo.button.add"));
+        Button editButton = new Button(Messages.get("repo.button.edit"));
+        Button deleteButton = new Button(Messages.get("repo.button.delete"));
+        Button switchButton = new Button(Messages.get("repo.button.switch"));
+        Button exportButton = new Button(Messages.get("common.export"));
+        Button importButton = new Button(Messages.get("common.import"));
+        Button closeButton = new Button(Messages.get("common.close"));
 
         // 导出配置事件
         exportButton.setOnAction(event -> exportRepos());
@@ -140,7 +141,7 @@ public class EasyRepoSettingMenu {
         buttonBox.getChildren().addAll(addButton, editButton, deleteButton, switchButton, exportButton, importButton, closeButton);
 
         // 添加组件到布局
-        layout.getChildren().addAll(new Label("仓库列表:"), tableView, buttonBox);
+        layout.getChildren().addAll(new Label(Messages.get("repo.list.label")), tableView, buttonBox);
 
         // 新增仓库事件
         addButton.setOnAction(event -> showRepoEditDialog(null, settingsStage));
@@ -151,7 +152,7 @@ public class EasyRepoSettingMenu {
             if (selectedRepo != null) {
                 showRepoEditDialog(selectedRepo, settingsStage);
             } else {
-                showAlert(Alert.AlertType.WARNING, "警告", "请选择要修改的仓库！");
+                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("repo.warn.selectToEdit"));
             }
         });
 
@@ -160,9 +161,9 @@ public class EasyRepoSettingMenu {
             MultiRepositoryConfig selectedRepo = tableView.getSelectionModel().getSelectedItem();
             if (selectedRepo != null) {
                 Alert confirmAlert = new Alert(Alert.AlertType.CONFIRMATION);
-                confirmAlert.setTitle("确认删除");
+                confirmAlert.setTitle(Messages.get("repo.delete.confirmTitle"));
                 confirmAlert.setHeaderText(null);
-                confirmAlert.setContentText("确定要删除仓库 '" + selectedRepo.getRepo() + "' 吗？此操作不可恢复！");
+                confirmAlert.setContentText(Messages.get("repo.delete.confirmText", selectedRepo.getRepo()));
 
                 Optional<ButtonType> result = confirmAlert.showAndWait();
                 if (result.isPresent() && result.get() == ButtonType.OK) {
@@ -170,10 +171,10 @@ public class EasyRepoSettingMenu {
                         // 从数据库中删除仓库记录
                         String deleteSql = "DELETE FROM easy_repo WHERE repo = ?";
                         String actualDeleteSql = deleteSql.replace("?", "'" + selectedRepo.getRepo() + "'");
-                        log.info("执行SQL删除操作: {}", actualDeleteSql);
+                        log.info(Messages.log("repo.log.deleteSql"), actualDeleteSql);
                         DBManager dbManager = com.easy.deploy.util.SpringContextUtil.getBean(DBManager.class); // 从Spring容器获取DBManager实例
                         int rowsAffected = dbManager.updateWithParams(deleteSql, selectedRepo.getRepo());
-                        log.info("删除操作影响了 {} 行", rowsAffected);
+                        log.info(Messages.log("repo.log.deleteRows"), rowsAffected);
 
                         // 从配置映射中移除
                         Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
@@ -188,14 +189,14 @@ public class EasyRepoSettingMenu {
                         // 刷新列表
                         loadRepoData();
 //                        fireEasyRepoChangedEvent(null);
-                        showAlert(Alert.AlertType.INFORMATION, "成功", "仓库已删除！");
+                        showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), Messages.get("repo.delete.success"));
                     } catch (Exception e) {
-                        log.error("删除仓库失败: {}", e.getMessage(), e);
-                        showAlert(Alert.AlertType.ERROR, "错误", "仓库删除失败: " + e.getMessage());
+                        log.error(Messages.log("repo.log.deleteFailed"), e.getMessage(), e);
+                        showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.delete.failed", e.getMessage()));
                     }
                 }
             } else {
-                showAlert(Alert.AlertType.WARNING, "警告", "请选择要删除的仓库！");
+                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("repo.warn.selectToDelete"));
             }
         });
 
@@ -204,30 +205,30 @@ public class EasyRepoSettingMenu {
             MultiRepositoryConfig selectedRepo = tableView.getSelectionModel().getSelectedItem();
             if (selectedRepo != null) {
                 try {
-                    log.info("准备切换到仓库: {}", selectedRepo.getRepo());
-                    log.info("调用switchTo方法切换仓库，这将更新当前环境表: UPDATE easy_current_env SET current_env='{}' WHERE env_type='repo'", selectedRepo.getRepo());
+                    log.info(Messages.log("repo.log.switching"), selectedRepo.getRepo());
+                    log.info(Messages.log("repo.log.switchCall"), selectedRepo.getRepo());
                     multiRepoManager.switchTo(selectedRepo);
-                    log.info("已切换到仓库: {}", selectedRepo.getRepo());
+                    log.info(Messages.log("repo.log.switched"), selectedRepo.getRepo());
 
                     // 刷新 IDEA 项目配置
                     if (easyIdeaProjectConfigManager != null) {
                         easyIdeaProjectConfigManager.refresh();
-                        log.info("已刷新 IDEA 项目配置");
+                        log.info(Messages.log("repo.log.ideaRefreshed"));
                     }
 
                     // 更新配置映射
                     Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
                     repoConfigMap.put(selectedRepo.getRepo(), selectedRepo);
-                    log.info("更新配置映射中的仓库: {}", selectedRepo.getRepo());
+                    log.info(Messages.log("repo.log.mapUpdated"), selectedRepo.getRepo());
 
                     fireEasyRepoChangedEvent(selectedRepo);
-                    showAlert(Alert.AlertType.INFORMATION, "成功", "已切换到仓库 '" + selectedRepo.getRepo() + "'");
+                    showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), Messages.get("repo.switch.success", selectedRepo.getRepo()));
                 } catch (SQLException e) {
-                    log.error("切换仓库失败: {}", e.getMessage(), e);
-                    showAlert(Alert.AlertType.ERROR, "错误", "切换仓库失败: " + e.getMessage());
+                    log.error(Messages.log("repo.log.switchFailed"), e.getMessage(), e);
+                    showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.switch.failed", e.getMessage()));
                 }
             } else {
-                showAlert(Alert.AlertType.WARNING, "警告", "请选择要切换的仓库！");
+                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("repo.warn.selectToSwitch"));
             }
         });
 
@@ -269,7 +270,7 @@ public class EasyRepoSettingMenu {
      */
     private void showRepoEditDialog(MultiRepositoryConfig repo, Stage parentStage) {
         Stage dialogStage = new Stage();
-        dialogStage.setTitle(repo == null ? "新增仓库" : "修改仓库");
+        dialogStage.setTitle(repo == null ? Messages.get("repo.dialog.addTitle") : Messages.get("repo.dialog.editTitle"));
         dialogStage.initModality(Modality.WINDOW_MODAL);
         dialogStage.initOwner(parentStage);
 
@@ -282,9 +283,9 @@ public class EasyRepoSettingMenu {
         gridPane.setVgap(10);
 
         // 仓库名称
-        Label repoNameLabel = new Label("仓库名称:");
+        Label repoNameLabel = new Label(Messages.get("repo.form.name"));
         TextField repoNameField = new TextField();
-        repoNameField.setPromptText("请输入仓库名称");
+        repoNameField.setPromptText(Messages.get("repo.form.namePrompt"));
         if (repo != null) {
             repoNameField.setText(repo.getRepo());
         }
@@ -292,28 +293,28 @@ public class EasyRepoSettingMenu {
         gridPane.add(repoNameField, 1, 0);
 
         // 本地仓库目录
-        Label localDirLabel = new Label("本地仓库目录:");
+        Label localDirLabel = new Label(Messages.get("repo.form.localDir"));
         TextField localDirField = new TextField();
         localDirField.setEditable(false); // 设置为不可手动编辑
-        Button selectDirButton = new Button("选择目录");
+        Button selectDirButton = new Button(Messages.get("repo.form.selectDir"));
         gridPane.add(localDirLabel, 0, 1);
         gridPane.add(localDirField, 1, 1);
         gridPane.add(selectDirButton, 2, 1);
 
         // 仓库类型
-        Label repoTypeLabel = new Label("仓库类型:");
+        Label repoTypeLabel = new Label(Messages.get("repo.form.type"));
         Label repoTypeText = new Label();
         gridPane.add(repoTypeLabel, 0, 2);
         gridPane.add(repoTypeText, 1, 2);
 
         // 用户名
-        Label usernameLabel = new Label("用户名:");
+        Label usernameLabel = new Label(Messages.get("repo.form.username"));
         TextField usernameField = new TextField();
         gridPane.add(usernameLabel, 0, 3);
         gridPane.add(usernameField, 1, 3);
 
         // 密码
-        Label passwordLabel = new Label("密码:");
+        Label passwordLabel = new Label(Messages.get("repo.form.password"));
         PasswordField passwordField = new PasswordField();
         Label passwordFailedLabel = new Label();
         passwordFailedLabel.setStyle("-fx-text-fill: #910202");
@@ -337,7 +338,7 @@ public class EasyRepoSettingMenu {
                         passwordField.setText(decryptedPassword);
                         passwordFailedLabel.setText("");
                     } else {
-                        passwordFailedLabel.setText("已保存密码可能被篡改，请重新填写！");
+                        passwordFailedLabel.setText(Messages.get("repo.form.passwordTampered"));
                     }
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -362,7 +363,7 @@ public class EasyRepoSettingMenu {
                     directoryChooser.setInitialDirectory(file);
                 }
             }
-            directoryChooser.setTitle("选择本地仓库目录");
+            directoryChooser.setTitle(Messages.get("repo.form.chooseDirTitle"));
             File selectedDirectory = directoryChooser.showDialog(dialogStage);
             if (selectedDirectory != null) {
                 String localDir = selectedDirectory.getAbsolutePath();
@@ -376,7 +377,7 @@ public class EasyRepoSettingMenu {
 
                 String repoType = EasyRepoUtils.repoType(localDir);
                 if (EasyRepoConstant.REPO_TYPE_NONE.equals(repoType)) {
-                    repoTypeText.setText("无法识别仓库类型，请重新选择");
+                    repoTypeText.setText(Messages.get("repo.form.typeUnknown"));
                 } else {
                     repoTypeText.setText(repoType);
                     // 根据仓库类型显示/隐藏用户名和密码字段
@@ -398,12 +399,12 @@ public class EasyRepoSettingMenu {
                                             String decryptedPassword = RSAUtils.decrypt(selectedCredential.getPassword());
                                             passwordField.setText(decryptedPassword);
                                         } catch (Exception e) {
-                                            log.error("解密密码失败: {}", e.getMessage(), e);
+                                            log.error(Messages.log("repo.log.decryptFailed"), e.getMessage(), e);
                                         }
                                     }
                                 }
                             } catch (Exception e) {
-                                log.error("获取SVN凭证失败: {}", e.getMessage(), e);
+                                log.error(Messages.log("repo.log.svnCredentialFailed"), e.getMessage(), e);
                             }
                         }
                     }
@@ -422,8 +423,8 @@ public class EasyRepoSettingMenu {
 
         // 创建按钮行
         HBox buttonBox = new HBox(10);
-        Button saveButton = new Button("保存");
-        Button cancelButton = new Button("取消");
+        Button saveButton = new Button(Messages.get("common.save"));
+        Button cancelButton = new Button(Messages.get("common.cancel"));
         buttonBox.getChildren().addAll(saveButton, cancelButton);
 
         dialogLayout.getChildren().addAll(gridPane, buttonBox);
@@ -441,13 +442,13 @@ public class EasyRepoSettingMenu {
 
             // 验证仓库名称是否为空
             if (repoName.isEmpty()) {
-                showAlert(Alert.AlertType.ERROR, "错误", "仓库名称不能为空！");
+                showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.validate.nameRequired"));
                 return;
             }
 
             // 验证本地目录是否为空
             if (localDirField.getText().isEmpty()) {
-                showAlert(Alert.AlertType.ERROR, "错误", "本地仓库目录不能为空！");
+                showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.validate.localDirRequired"));
                 return;
             }
 
@@ -457,7 +458,7 @@ public class EasyRepoSettingMenu {
                 // 检查新增的仓库名称是否已存在
                 Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
                 if (repoConfigMap.containsKey(repoName)) {
-                    showAlert(Alert.AlertType.ERROR, "错误", "仓库名称已存在，请使用其他名称！");
+                    showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.validate.nameExists"));
                     return;
                 }
                 newRepo = new MultiRepositoryConfig();
@@ -465,7 +466,7 @@ public class EasyRepoSettingMenu {
                 // 修改模式，检查是否更改了仓库名称以及新名称是否已存在
                 Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
                 if (!repo.getRepo().equals(repoName) && repoConfigMap.containsKey(repoName)) {
-                    showAlert(Alert.AlertType.ERROR, "错误", "仓库名称已存在，请使用其他名称！");
+                    showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.validate.nameExists"));
                     return;
                 }
                 newRepo = repo;
@@ -495,12 +496,12 @@ public class EasyRepoSettingMenu {
             }
 
             try {
-                log.info("准备保存仓库信息到数据库: repo={}, type={}, localDir={}",
+                log.info(Messages.log("repo.log.saving"),
                          newRepo.getRepo(), newRepo.getType(),
                          newRepo.getRepositoryConfig() != null ? newRepo.getRepositoryConfig().getLocalRepoRoot() : null);
 
                 // 保存到数据库
-                log.info("调用switchTo方法保存仓库信息");
+                log.info(Messages.log("repo.log.saveCall"));
                 multiRepoManager.switchTo(newRepo);
                 
                 // 刷新 IDEA 项目配置
@@ -508,22 +509,22 @@ public class EasyRepoSettingMenu {
                     easyIdeaProjectConfigManager.refresh();
                 }
                 
-                log.info("仓库信息已保存到数据库");
+                log.info(Messages.log("repo.log.saved"));
 
                 // 刷新配置映射
                 Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
                 if (repo == null) {
                     // 新增仓库
                     repoConfigMap.put(newRepo.getRepo(), newRepo);
-                    log.info("新增仓库到配置映射: {}", newRepo.getRepo());
+                    log.info(Messages.log("repo.log.mapAdded"), newRepo.getRepo());
                 } else {
                     // 修改仓库 - 如果仓库名称发生变化，需要更新映射
                     if (!repo.getRepo().equals(newRepo.getRepo())) {
                         repoConfigMap.remove(repo.getRepo());
-                        log.info("从配置映射中移除旧仓库名称: {}", repo.getRepo());
+                        log.info(Messages.log("repo.log.mapRemovedOld"), repo.getRepo());
                     }
                     repoConfigMap.put(newRepo.getRepo(), newRepo);
-                    log.info("更新配置映射中的仓库: {}", newRepo.getRepo());
+                    log.info(Messages.log("repo.log.mapUpdated"), newRepo.getRepo());
                 }
 
                 // 刷新列表
@@ -531,10 +532,10 @@ public class EasyRepoSettingMenu {
 
                 dialogStage.close();
                 fireEasyRepoChangedEvent(newRepo);
-                showAlert(Alert.AlertType.INFORMATION, "成功", "仓库信息已保存！");
+                showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), Messages.get("repo.save.success"));
             } catch (SQLException e) {
-                log.error("保存仓库失败: {}", e.getMessage(), e);
-                showAlert(Alert.AlertType.ERROR, "错误", "保存仓库失败: " + e.getMessage());
+                log.error(Messages.log("repo.log.saveFailed"), e.getMessage(), e);
+                showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.save.failed", e.getMessage()));
             }
         });
 
@@ -571,7 +572,7 @@ public class EasyRepoSettingMenu {
         }
 
         Stage dialogStage = new Stage();
-        dialogStage.setTitle("选择" + repoTypeName + "凭证");
+        dialogStage.setTitle(Messages.get("repo.credentialSelect.title", repoTypeName));
         dialogStage.initModality(Modality.WINDOW_MODAL);
         // 使用当前线程的窗口作为所有者
         Window ownerWindow = javafx.stage.Window.getWindows().stream()
@@ -585,7 +586,7 @@ public class EasyRepoSettingMenu {
         VBox dialogLayout = new VBox(10);
         dialogLayout.setPadding(new Insets(20));
 
-        Label label = new Label("请选择要使用的" + repoTypeName + "凭证:");
+        Label label = new Label(Messages.get("repo.credentialSelect.label", repoTypeName));
         ListView<RepoCredentialConfig> listView = new ListView<>();
         listView.getItems().addAll(credentials);
 
@@ -609,8 +610,8 @@ public class EasyRepoSettingMenu {
         });
 
         HBox buttonBox = new HBox(10);
-        Button selectButton = new Button("选择");
-        Button cancelButton = new Button("取消");
+        Button selectButton = new Button(Messages.get("repo.credentialSelect.select"));
+        Button cancelButton = new Button(Messages.get("common.cancel"));
         buttonBox.getChildren().addAll(selectButton, cancelButton);
 
         dialogLayout.getChildren().addAll(label, listView, buttonBox);
@@ -663,14 +664,14 @@ public class EasyRepoSettingMenu {
     private void exportRepos() {
         Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
         if (repoConfigMap.isEmpty()) {
-            showAlert(Alert.AlertType.WARNING, "导出提示", "没有可导出的仓库配置！");
+            showAlert(Alert.AlertType.WARNING, Messages.get("repo.export.tipTitle"), Messages.get("repo.export.nothing"));
             return;
         }
 
         javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
-        fileChooser.setTitle("导出仓库配置");
+        fileChooser.setTitle(Messages.get("repo.export.chooserTitle"));
         fileChooser.setInitialFileName("repos_export.json");
-        fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("JSON文件", "*.json"));
+        fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(Messages.get("repo.file.json"), "*.json"));
 
         File file = fileChooser.showSaveDialog(ownerStage);
         if (file != null) {
@@ -679,10 +680,10 @@ public class EasyRepoSettingMenu {
                 try (java.io.BufferedWriter writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(new java.io.FileOutputStream(file), java.nio.charset.StandardCharsets.UTF_8))) {
                     writer.write(json);
                 }
-                showAlert(Alert.AlertType.INFORMATION, "导出成功", "仓库配置已成功导出到:\n" + file.getAbsolutePath());
+                showAlert(Alert.AlertType.INFORMATION, Messages.get("repo.export.successTitle"), Messages.get("repo.export.success", file.getAbsolutePath()));
             } catch (Exception e) {
-                log.error("导出仓库配置失败", e);
-                showAlert(Alert.AlertType.ERROR, "导出失败", "导出过程中发生错误:\n" + e.getMessage());
+                log.error(Messages.log("repo.log.exportFailed"), e);
+                showAlert(Alert.AlertType.ERROR, Messages.get("repo.export.failedTitle"), Messages.get("repo.export.failed", e.getMessage()));
             }
         }
     }
@@ -735,7 +736,7 @@ public class EasyRepoSettingMenu {
             }
             sb.append("  ]\n");
         } catch (Exception e) {
-            log.error("获取仓库凭证配置失败", e);
+            log.error(Messages.log("repo.log.credentialLoadFailed"), e);
             sb.append("  \"repoCredentials\": []\n");
         }
 
@@ -757,8 +758,8 @@ public class EasyRepoSettingMenu {
      */
     private void importRepos() {
         javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
-        fileChooser.setTitle("导入仓库配置");
-        fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("JSON文件", "*.json"));
+        fileChooser.setTitle(Messages.get("repo.import.chooserTitle"));
+        fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(Messages.get("repo.file.json"), "*.json"));
 
         File file = fileChooser.showOpenDialog(ownerStage);
         if (file != null) {
@@ -767,7 +768,7 @@ public class EasyRepoSettingMenu {
                 ImportData importData = parseImportJson(json);
 
                 if (importData.repos.isEmpty() && importData.credentials.isEmpty()) {
-                    showAlert(Alert.AlertType.WARNING, "导入提示", "文件中没有有效的仓库配置或凭证配置！");
+                    showAlert(Alert.AlertType.WARNING, Messages.get("repo.import.tipTitle"), Messages.get("repo.import.nothing"));
                     return;
                 }
 
@@ -775,8 +776,8 @@ public class EasyRepoSettingMenu {
                 showImportPreviewDialog(importData);
 
             } catch (Exception e) {
-                log.error("导入仓库配置失败", e);
-                showAlert(Alert.AlertType.ERROR, "导入失败", "导入过程中发生错误:\n" + e.getMessage());
+                log.error(Messages.log("repo.log.importFailed"), e);
+                showAlert(Alert.AlertType.ERROR, Messages.get("repo.import.failedTitle"), Messages.get("repo.import.failed", e.getMessage()));
             }
         }
     }
@@ -962,14 +963,14 @@ public class EasyRepoSettingMenu {
      */
     private void showImportPreviewDialog(ImportData importData) {
         Stage previewStage = new Stage();
-        previewStage.setTitle("导入预览");
+        previewStage.setTitle(Messages.get("repo.import.previewTitle"));
         previewStage.initModality(Modality.WINDOW_MODAL);
         previewStage.initOwner(ownerStage);
 
         VBox content = new VBox(10);
         content.setPadding(new Insets(15));
 
-        Label infoLabel = new Label("即将导入以下配置:\n仓库配置: " + importData.repos.size() + " 个\n凭证配置: " + importData.credentials.size() + " 个");
+        Label infoLabel = new Label(Messages.get("repo.import.previewInfo", importData.repos.size(), importData.credentials.size()));
         infoLabel.setStyle("-fx-font-weight: bold;");
 
         // 创建TabPane来分别显示仓库和凭证配置
@@ -977,19 +978,19 @@ public class EasyRepoSettingMenu {
 
         // 仓库配置标签页
         if (!importData.repos.isEmpty()) {
-            Tab repoTab = new Tab("仓库配置");
+            Tab repoTab = new Tab(Messages.get("repo.import.tabRepos"));
             TableView<RepoImportData> repoTable = new TableView<>();
             repoTable.setPrefHeight(200);
 
-            TableColumn<RepoImportData, String> repoCol = new TableColumn<>("仓库名称");
+            TableColumn<RepoImportData, String> repoCol = new TableColumn<>(Messages.get("repo.column.name"));
             repoCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().repo));
             repoCol.setPrefWidth(120);
 
-            TableColumn<RepoImportData, String> typeCol = new TableColumn<>("仓库类型");
+            TableColumn<RepoImportData, String> typeCol = new TableColumn<>(Messages.get("repo.column.type"));
             typeCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().type));
             typeCol.setPrefWidth(80);
 
-            TableColumn<RepoImportData, String> dirCol = new TableColumn<>("本地目录");
+            TableColumn<RepoImportData, String> dirCol = new TableColumn<>(Messages.get("repo.column.localDir"));
             dirCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().localRepoRoot));
             dirCol.setPrefWidth(200);
 
@@ -1003,19 +1004,19 @@ public class EasyRepoSettingMenu {
 
         // 凭证配置标签页
         if (!importData.credentials.isEmpty()) {
-            Tab credTab = new Tab("凭证配置");
+            Tab credTab = new Tab(Messages.get("repo.import.tabCredentials"));
             TableView<CredentialImportData> credTable = new TableView<>();
             credTable.setPrefHeight(200);
 
-            TableColumn<CredentialImportData, String> credTypeCol = new TableColumn<>("仓库类型");
+            TableColumn<CredentialImportData, String> credTypeCol = new TableColumn<>(Messages.get("credential.column.type"));
             credTypeCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().repoType));
             credTypeCol.setPrefWidth(80);
 
-            TableColumn<CredentialImportData, String> credUserCol = new TableColumn<>("用户名");
+            TableColumn<CredentialImportData, String> credUserCol = new TableColumn<>(Messages.get("credential.column.username"));
             credUserCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().username));
             credUserCol.setPrefWidth(100);
 
-            TableColumn<CredentialImportData, String> credDescCol = new TableColumn<>("描述");
+            TableColumn<CredentialImportData, String> credDescCol = new TableColumn<>(Messages.get("credential.column.description"));
             credDescCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().description));
             credDescCol.setPrefWidth(150);
 
@@ -1029,23 +1030,23 @@ public class EasyRepoSettingMenu {
 
         // 导入选项
         VBox optionsBox = new VBox(5);
-        CheckBox skipRepoExisting = new CheckBox("跳过已存在的仓库 (根据仓库名称判断)");
+        CheckBox skipRepoExisting = new CheckBox(Messages.get("repo.import.skipExistingRepos"));
         skipRepoExisting.setSelected(true);
-        CheckBox skipCredExisting = new CheckBox("跳过已存在的凭证 (根据用户名和仓库类型判断)");
+        CheckBox skipCredExisting = new CheckBox(Messages.get("repo.import.skipExistingCredentials"));
         skipCredExisting.setSelected(true);
         optionsBox.getChildren().addAll(skipRepoExisting, skipCredExisting);
 
         HBox buttonBox = new HBox(10);
         buttonBox.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
 
-        Button confirmButton = new Button("确认导入");
+        Button confirmButton = new Button(Messages.get("repo.import.confirm"));
         confirmButton.setStyle("-fx-background-color: #4CAF50; -fx-text-fill: white;");
         confirmButton.setOnAction(e -> {
             executeImport(importData, skipRepoExisting.isSelected(), skipCredExisting.isSelected());
             previewStage.close();
         });
 
-        Button cancelButton = new Button("取消");
+        Button cancelButton = new Button(Messages.get("common.cancel"));
         cancelButton.setOnAction(e -> previewStage.close());
 
         buttonBox.getChildren().addAll(confirmButton, cancelButton);
@@ -1109,7 +1110,7 @@ public class EasyRepoSettingMenu {
 
                 repoImported++;
             } catch (Exception e) {
-                log.error("导入仓库配置失败: {}", data.repo, e);
+                log.error(Messages.log("repo.log.importRepoFailed"), data.repo, e);
             }
         }
 
@@ -1151,19 +1152,18 @@ public class EasyRepoSettingMenu {
                         dao.insert(newCred);
                         credImported++;
                     } catch (Exception e) {
-                        log.error("导入凭证配置失败: {}", data.username, e);
+                        log.error(Messages.log("repo.log.importCredentialFailed"), data.username, e);
                     }
                 }
             } catch (Exception e) {
-                log.error("获取凭证DAO失败", e);
+                log.error(Messages.log("repo.log.credentialDaoFailed"), e);
             }
         }
 
         loadRepoData(); // 刷新列表
 
-        String message = "导入完成!\n仓库配置: 成功导入 " + repoImported + " 个, 跳过 " + repoSkipped + " 个\n" +
-                        "凭证配置: 成功导入 " + credImported + " 个, 跳过 " + credSkipped + " 个";
-        showAlert(Alert.AlertType.INFORMATION, "导入结果", message);
+        String message = Messages.get("repo.import.result", repoImported, repoSkipped, credImported, credSkipped);
+        showAlert(Alert.AlertType.INFORMATION, Messages.get("repo.import.resultTitle"), message);
     }
 
     /**

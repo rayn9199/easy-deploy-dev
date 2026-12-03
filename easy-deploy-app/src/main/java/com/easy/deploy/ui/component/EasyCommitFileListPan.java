@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.compile.EasyCompiler;
 import com.easy.deploy.core.global.event.bean.EasyResult;
 import com.easy.deploy.core.global.event.constant.EasyEventConstant;
@@ -40,7 +42,7 @@ public class EasyCommitFileListPan {
 
         // 右键菜单
         ContextMenu contextMenu = new ContextMenu();
-        MenuItem compileItem = new MenuItem("编译");
+        MenuItem compileItem = new MenuItem(Messages.get("file.compile"));
         compileItem.setOnAction(e -> {
             ObservableList<CommitLogFile> selectedItems = this.tableView.getSelectionModel().getSelectedItems();
             for (CommitLogFile commitLogFile : selectedItems) {
@@ -49,7 +51,7 @@ public class EasyCommitFileListPan {
         });
 
         // 代码对比菜单项
-        MenuItem diffItem = new MenuItem("代码对比");
+        MenuItem diffItem = new MenuItem(Messages.get("file.diff"));
         diffItem.setOnAction(e -> {
             CommitLogFile selectedFile = this.tableView.getSelectionModel().getSelectedItem();
             if (selectedFile != null && currentCommitId != null) {
@@ -122,7 +124,7 @@ public class EasyCommitFileListPan {
             }
         });
 
-        this.tableView.setPlaceholder(new Label("暂无数据"));
+        this.tableView.setPlaceholder(new Label(Messages.get("ui.noData")));
         this.tableView.getColumns().addAll(pathColumn, actionColumn, compiledColumn);
 
         // 双击打开差异（只有在有commitId时才打开已提交文件的差异）

@@ -23,7 +23,7 @@ public class EasyServerQueryTool {
     }
 
     @Tool(name = "list_servers",
-            description = "列出 EasyDeploy 配置的所有环境分组和服务器（displayName、IP、端口、用户名、项目根目录baseDir、备份目录backupDir）。密码等敏感信息不会返回。其他工具的 host 参数请使用此处返回的 displayName 或 IP。")
+            description = "mcp.tool.listServers.description")
     public Map<String, Object> listServers() {
         return auditService.audited("list_servers", Collections.emptyMap(),
                 hostService::buildServerListResult);

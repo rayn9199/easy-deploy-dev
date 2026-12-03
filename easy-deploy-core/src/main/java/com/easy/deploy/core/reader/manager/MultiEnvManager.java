@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.manager;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import com.easy.deploy.core.reader.manager.db.HostDAO;
 import com.easy.deploy.core.reader.manager.db.RepoDAO;
@@ -78,7 +80,7 @@ public class MultiEnvManager {
     public void switchTo(String env) {
         MultiEnvHostServerConfig multiEnvHostServerConfig = this.hostServerConfigMap.get(env);
         if (multiEnvHostServerConfig == null) {
-            throw new RuntimeException("切换到" + env + "失败");
+            throw new RuntimeException(Messages.get("core.env.switchFailed", env));
         }
         setCurrentEnv(multiEnvHostServerConfig);
 

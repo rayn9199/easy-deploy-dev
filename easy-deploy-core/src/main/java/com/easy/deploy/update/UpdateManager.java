@@ -1,5 +1,7 @@
 package com.easy.deploy.update;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.config.DeployProperties;
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import org.slf4j.Logger;
@@ -53,8 +55,8 @@ public class UpdateManager {
         try {
             success = executeUpdateSqlFile(resource);
         } catch (Exception e) {
-            log.error("执行升级SQL文件失败", e);
-            throw new RuntimeException("更新失败", e); // 让事务回滚
+            log.error(Messages.log("data.update.log.sqlFileFailed"), e);
+            throw new RuntimeException(Messages.get("data.update.failed"), e); // 让事务回滚
         }
         if (success) {
             // 重命名升级文件 - 这里可以实现移动或删除逻辑
@@ -91,7 +93,7 @@ public class UpdateManager {
                 try {
                     dbManager.updateWithParams(sql);
                 } catch (Exception e) {
-                    log.error("执行SQL语句失败: " + sql, e);
+                    log.error(Messages.log("data.update.log.sqlFailed"), sql, e);
                     throw e;
                 }
             }

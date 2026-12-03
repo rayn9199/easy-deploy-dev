@@ -1,5 +1,6 @@
 package com.easy.deploy.core.deploy.hook;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.util.OsUtils;
 
 import com.jcraft.jsch.ChannelExec;
@@ -36,7 +37,7 @@ public class EasyHookExecutor {
      */
     public static EasyHookResult executeLocal(String command, String workDir, int timeoutSeconds,
                                               Consumer<String> outputConsumer) {
-        log.info("开始执行本地钩子: command={}, workDir={}, timeout={}s", command, workDir, timeoutSeconds);
+        log.info(Messages.log("hook.log.localStart"), command, workDir, timeoutSeconds);
         Process process = null;
         try {
             ProcessBuilder processBuilder = buildLocalProcess(command);
@@ -45,7 +46,7 @@ public class EasyHookExecutor {
                 if (dir.isDirectory()) {
                     processBuilder.directory(dir);
                 } else {
-                    log.warn("钩子执行目录不存在，使用默认目录: {}", workDir);
+                    log.warn(Messages.log("hook.log.workDirMissing"), workDir);
                 }
             }
             processBuilder.redirectErrorStream(true);
@@ -61,21 +62,21 @@ public class EasyHookExecutor {
             if (!finished) {
                 process.destroyForcibly();
                 readerThread.interrupt();
-                log.error("本地钩子执行超时(>{}s): {}", timeoutSeconds, command);
-                return EasyHookResult.failure(-1, output.toString(), "执行超时（超过" + timeoutSeconds + "秒）");
+                log.error(Messages.log("hook.log.localTimeout"), timeoutSeconds, command);
+                return EasyHookResult.failure(-1, output.toString(), Messages.get("hook.timeout", timeoutSeconds));
             }
             // 等待读线程收尾，收集剩余输出
             readerThread.join(2000);
             int exitCode = process.exitValue();
             if (exitCode == 0) {
-                log.info("本地钩子执行成功: {}", command);
+                log.info(Messages.log("hook.log.localSucceeded"), command);
                 return EasyHookResult.success(exitCode, output.toString());
             }
-            log.error("本地钩子执行失败: command={}, exitCode={}", command, exitCode);
-            return EasyHookResult.failure(exitCode, output.toString(), "退出码=" + exitCode);
+            log.error(Messages.log("hook.log.localFailed"), command, exitCode);
+            return EasyHookResult.failure(exitCode, output.toString(), Messages.get("hook.exitCode", exitCode));
         } catch (Exception e) {
-            log.error("本地钩子执行异常: {}", command, e);
-            return EasyHookResult.failure(-1, "", "执行异常: " + e.getMessage());
+            log.error(Messages.log("hook.log.localError"), command, e);
+            return EasyHookResult.failure(-1, "", Messages.get("hook.error", e.getMessage()));
         } finally {
             if (process != null && process.isAlive()) {
                 process.destroyForcibly();
@@ -94,7 +95,7 @@ public class EasyHookExecutor {
      */
     public static EasyHookResult executeRemote(Session session, String command, int timeoutSeconds,
                                                Consumer<String> outputConsumer) {
-        log.info("开始执行远程钩子: command={}, timeout={}s", command, timeoutSeconds);
+        log.info(Messages.log("hook.log.remoteStart"), command, timeoutSeconds);
         ChannelExec exec = null;
         try {
             exec = (ChannelExec) session.openChannel("exec");
@@ -109,8 +110,8 @@ public class EasyHookExecutor {
             while (!exec.isClosed()) {
                 if (System.currentTimeMillis() > deadline) {
                     readerThread.interrupt();
-                    log.error("远程钩子执行超时(>{}s): {}", timeoutSeconds, command);
-                    return EasyHookResult.failure(-1, output.toString(), "执行超时（超过" + timeoutSeconds + "秒）");
+                    log.error(Messages.log("hook.log.remoteTimeout"), timeoutSeconds, command);
+                    return EasyHookResult.failure(-1, output.toString(), Messages.get("hook.timeout", timeoutSeconds));
                 }
                 Thread.sleep(100);
             }
@@ -119,14 +120,14 @@ public class EasyHookExecutor {
 
             int exitCode = exec.getExitStatus();
             if (exitCode == 0) {
-                log.info("远程钩子执行成功: {}", command);
+                log.info(Messages.log("hook.log.remoteSucceeded"), command);
                 return EasyHookResult.success(exitCode, output.toString());
             }
-            log.error("远程钩子执行失败: command={}, exitCode={}", command, exitCode);
-            return EasyHookResult.failure(exitCode, output.toString(), "退出码=" + exitCode);
+            log.error(Messages.log("hook.log.remoteFailed"), command, exitCode);
+            return EasyHookResult.failure(exitCode, output.toString(), Messages.get("hook.exitCode", exitCode));
         } catch (Exception e) {
-            log.error("远程钩子执行异常: {}", command, e);
-            return EasyHookResult.failure(-1, "", "执行异常: " + e.getMessage());
+            log.error(Messages.log("hook.log.remoteError"), command, e);
+            return EasyHookResult.failure(-1, "", Messages.get("hook.error", e.getMessage()));
         } finally {
             if (exec != null && exec.isConnected()) {
                 exec.disconnect();
@@ -151,7 +152,7 @@ public class EasyHookExecutor {
                     }
                 }
             } catch (Exception e) {
-                log.debug("钩子输出读取结束: {}", e.getMessage());
+                log.debug(Messages.log("hook.log.outputEnded"), e.getMessage());
             }
         });
         readerThread.setDaemon(true);

@@ -1,5 +1,7 @@
 package com.easy.deploy.core.deploy.manager.backup;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.deploy.bean.EasyBackupFile;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
@@ -51,7 +53,7 @@ public class EasyBackupManager {
             try {
                 manager = com.easy.deploy.util.SpringContextUtil.getBean(EasyBackupManager.class);
             } catch (Exception e) {
-                log.error("无法从Spring上下文获取EasyBackupManager实例", e);
+                log.error(Messages.log("core.backup.log.noManagerBean"), e);
             }
         }
         return manager;
@@ -65,8 +67,8 @@ public class EasyBackupManager {
             try {
                 dbManager = com.easy.deploy.util.SpringContextUtil.getBean(DBManager.class);
             } catch (Exception e) {
-                log.error("无法获取DBManager实例", e);
-                throw new RuntimeException("数据库管理器未初始化", e);
+                log.error(Messages.log("core.backup.log.noDbManager"), e);
+                throw new RuntimeException(Messages.get("core.backup.dbNotReady"), e);
             }
         }
     }
@@ -92,7 +94,7 @@ public class EasyBackupManager {
                 }
                 return null;
             } catch (Exception e) {
-                log.error("创建备份任务失败", e);
+                log.error(Messages.log("core.backup.log.createTaskFailed"), e);
             }
             return null;
         }
@@ -109,7 +111,7 @@ public class EasyBackupManager {
             String sql = "INSERT INTO easy_backup_file_list(abs_source_path, abs_backup_path, task_id, backup_time) VALUES (?, ?, ?, ?)";
             dbManager.updateWithParams(sql, sourcePath, backupPath, taskId, String.valueOf(time));
         } catch (Exception e) {
-            log.error("保存备份文件信息失败", e);
+            log.error(Messages.log("core.backup.log.saveFilesFailed"), e);
         }
     }
 
@@ -218,7 +220,7 @@ public class EasyBackupManager {
                 }
             }
         } catch (Exception e) {
-            log.error("查询备份任务信息失败", e);
+            log.error(Messages.log("core.backup.log.queryTaskFailed"), e);
         }
         return backupList;
     }
@@ -250,7 +252,7 @@ public class EasyBackupManager {
             }
 
             if (ip == null) {
-                throw new RuntimeException("备份不存在，备份编号：" + taskId);
+                throw new RuntimeException(Messages.get("core.backup.notFound", taskId));
             }
 
             password = RSAUtils.decrypt(password);
@@ -273,7 +275,7 @@ public class EasyBackupManager {
             RestoreResult result = fileRestore(ip, port, username, password, displayName, easyBackupFileList);
             return result;
         } catch (Exception e) {
-            log.error("备份恢复失败", e);
+            log.error(Messages.log("core.backup.log.restoreFailed"), e);
             return new RestoreResult(false, e.getMessage(), new java.util.ArrayList<>(), new java.util.ArrayList<>());
         }
     }
@@ -304,7 +306,7 @@ public class EasyBackupManager {
      * 恢复备份
      */
     public RestoreResult fileRestore(String ip, String port, String username, String password, String displayName, List<EasyBackupFile> easyBackupFileList) {
-        log.info("开始恢复备份文件到服务器: {} ({})", displayName, ip);
+        log.info(Messages.log("core.backup.log.restoreStart"), displayName, ip);
 
         com.jcraft.jsch.Session session = null;
         com.jcraft.jsch.ChannelSftp sftp = null;
@@ -337,18 +339,18 @@ public class EasyBackupManager {
                 String sourcePath = backupFile.getSourcePath();  // 原始文件路径
                 String backupPath = backupFile.getBackupPath();  // 备份文件路径
 
-                log.info("正在恢复文件: {} <- {}", sourcePath, backupPath);
+                log.info(Messages.log("core.backup.log.restoringFile"), sourcePath, backupPath);
 
                 // 验证路径安全性，防止路径遍历攻击
                 if (!isValidPath(sourcePath) || !isValidPath(backupPath)) {
-                    log.error("无效的路径，可能存在安全风险: source={}, backup={}", sourcePath, backupPath);
+                    log.error(Messages.log("core.backup.log.unsafePath"), sourcePath, backupPath);
                     failedFiles.add(sourcePath);
                     continue;
                 }
 
                 // 检查备份文件是否存在
                 if (!com.easy.deploy.core.deploy.util.SftpUtils.exists(sftp, backupPath)) {
-                    log.warn("备份文件不存在: {}", backupPath);
+                    log.warn(Messages.log("core.backup.log.fileMissing"), backupPath);
                     failedFiles.add(sourcePath);
                     continue;
                 }
@@ -375,45 +377,45 @@ public class EasyBackupManager {
                 channelExec.disconnect();
 
                 if (exitStatus == 0) {
-                    log.info("成功恢复文件: {} <- {}", sourcePath, backupPath);
+                    log.info(Messages.log("core.backup.log.fileRestored"), sourcePath, backupPath);
                     successCount++;
                     successFiles.add(sourcePath);
                 } else {
-                    log.error("恢复文件失败: {}, exit code: {}", sourcePath, exitStatus);
+                    log.error(Messages.log("core.backup.log.fileRestoreFailed"), sourcePath, exitStatus);
                     failedFiles.add(sourcePath);
                 }
             }
 
             // 输出最终恢复结果
-            log.info("备份恢复操作完成: {} ({})", displayName, ip);
-            log.info("恢复统计: 总计 {} 个文件, 成功 {} 个, 失败 {} 个",
+            log.info(Messages.log("core.backup.log.restoreDone"), displayName, ip);
+            log.info(Messages.log("core.backup.log.restoreStats"),
                      totalCount, successCount, totalCount - successCount);
 
             boolean hasFailures = !failedFiles.isEmpty();
             String message = hasFailures ?
-                "备份恢复部分失败: " + failedFiles.size() + "/" + totalCount + " 个文件恢复失败" :
-                "所有文件恢复成功";
+                Messages.get("core.backup.restorePartial", failedFiles.size(), totalCount) :
+                Messages.get("core.backup.restoreAllOk");
 
             if (hasFailures) {
-                log.warn("以下文件恢复失败:");
+                log.warn(Messages.log("core.backup.log.failedList"));
                 for (String failedFile : failedFiles) {
                     log.warn("  - {}", failedFile);
                 }
             } else {
                 // 所有文件都恢复成功，输出成功列表
-                log.info("以下文件恢复成功:");
+                log.info(Messages.log("core.backup.log.succeededList"));
                 for (String successFile : successFiles) {
                     log.info("  - {}", successFile);
                 }
-                log.info("所有 {} 个文件均已成功恢复", successCount);
+                log.info(Messages.log("core.backup.log.allRestored"), successCount);
             }
 
             return new RestoreResult(!hasFailures, message, failedFiles, successFiles);
 
         } catch (Exception e) {
-            log.error("备份恢复过程中发生错误: {}", e.getMessage(), e);
+            log.error(Messages.log("core.backup.log.restoreError"), e.getMessage(), e);
             // 返回错误结果
-            return new RestoreResult(false, "备份恢复失败: " + e.getMessage(),
+            return new RestoreResult(false, Messages.get("core.backup.restoreFailed", e.getMessage()),
                                    easyBackupFileList.stream().map(EasyBackupFile::getSourcePath).collect(java.util.stream.Collectors.toList()),
                                    new java.util.ArrayList<>());
         } finally {
@@ -462,8 +464,8 @@ public class EasyBackupManager {
             String deleteTaskSql = "DELETE FROM easy_backup_task WHERE id = ?";
             dbManager.updateWithParams(deleteTaskSql, taskId);
         } catch (Exception e) {
-            log.error("删除备份任务失败", e);
-            throw new RuntimeException("删除备份任务失败", e);
+            log.error(Messages.log("core.backup.log.deleteTaskFailed"), e);
+            throw new RuntimeException(Messages.get("core.backup.deleteTaskFailed"), e);
         }
     }
 

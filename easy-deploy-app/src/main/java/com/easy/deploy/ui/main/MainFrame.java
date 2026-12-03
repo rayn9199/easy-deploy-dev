@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.main;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import javafx.scene.image.Image;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,7 +66,7 @@ public class MainFrame {
                 stage.getIcons().add(new Image(resourceAsStream));
             }
         } catch (Exception e) {
-            log.warn("无法加载程序图标: {}", e.getMessage());
+            log.warn(Messages.log("main.log.iconLoadFailed"), e.getMessage());
             // 如果图标文件不存在，不设置图标，使用系统默认图标
         }
 
@@ -77,7 +79,7 @@ public class MainFrame {
         // 全局错误信息提示
         EasyGlobalAlertUtils.addListener((message -> {
             Alert aboutAlert = new Alert(Alert.AlertType.ERROR);
-            aboutAlert.setTitle("错误提示");
+            aboutAlert.setTitle(Messages.get("main.errorTitle"));
             aboutAlert.setHeaderText(null);
             aboutAlert.setContentText(message);
             aboutAlert.showAndWait();
@@ -163,16 +165,16 @@ public class MainFrame {
         serverHostPan.getTableView().setMinHeight(UIConstant.FRAME_HEIGHT * 0.32 + 35);
         serverHostPan.getTableView().setMaxHeight(UIConstant.FRAME_HEIGHT * 0.32 + 35);
         TableView<HostServerConfig> serverTable = serverHostPan.getTableView();
-        serverTable.setPlaceholder(new Label("服务器列表为空"));
+        serverTable.setPlaceholder(new Label(Messages.get("main.serverListEmpty")));
         serverHostPan.refresh();
 
         // 操作日志
         EasyDeployLogPan logPan = EasyDeployLogPan.getInstance();
 
         // 发布按钮和打包按钮
-        Button deployButton = new Button("发布");
+        Button deployButton = new Button(Messages.get("main.deploy"));
         deployButton.setMaxWidth(Double.MAX_VALUE);
-        Button packageOnlyButton = new Button("仅打包");
+        Button packageOnlyButton = new Button(Messages.get("main.packageOnly"));
         packageOnlyButton.setMaxWidth(Double.MAX_VALUE);
         HBox buttonBox = new HBox(5, deployButton, packageOnlyButton);
         HBox.setHgrow(deployButton, Priority.ALWAYS);
@@ -248,24 +250,24 @@ public class MainFrame {
             EasyFileDeployer.addHostDeployFailedListener(hostFailedListener);
             deployButton.setDisable(true);
 
-            logPan.log("开始发布...");
+            logPan.log(Messages.get("main.deployStart"));
             List<EasyDeployFile> easyDeployFileList = collectDeployFiles(commitFileTable, localFileTable, logPan);
             if (easyDeployFileList == null) {
                 deployButton.setDisable(false);
                 return;
             }
             if (allSelectedHosts.isEmpty()) {
-                logPan.log("请选择服务器！");
+                logPan.log(Messages.get("main.selectServer"));
                 deployButton.setDisable(false);
                 return;
             }
             try {
                 EasyFileDeployer.deploy(easyDeployFileList, allSelectedHosts, false);
             } catch (Exception e) {
-                logPan.log("发布失败");
+                logPan.log(Messages.get("main.deployFailed"));
                 logPan.log(e.getMessage());
                 deployButton.setDisable(false);
-                log.error("发布失败", e);
+                log.error(Messages.log("main.log.deployFailed"), e);
             }
         });
 
@@ -289,7 +291,7 @@ public class MainFrame {
             ZipFileUploader.addPackageFailedListener(packageFailedListener);
             deployButton.setDisable(true);
 
-            logPan.log("开始打包...");
+            logPan.log(Messages.get("main.packageStart"));
             List<EasyDeployFile> easyDeployFileList = collectDeployFiles(commitFileTable, localFileTable, logPan);
             if (easyDeployFileList == null) {
                 deployButton.setDisable(false);
@@ -299,10 +301,10 @@ public class MainFrame {
                 ZipFileUploader zipFileUploader = new ZipFileUploader(easyDeployFileList);
                 zipFileUploader.upload(easyDeployFileList, new ArrayList<>(), false);
             } catch (Exception e) {
-                logPan.log("打包失败");
+                logPan.log(Messages.get("main.packageFailed"));
                 logPan.log(e.getMessage());
                 deployButton.setDisable(false);
-                log.error("打包失败", e);
+                log.error(Messages.log("main.log.packageFailed"), e);
             }
         });
 
@@ -348,7 +350,7 @@ public class MainFrame {
             easyDeployFileList = fileOpt.get();
         }
         if (easyDeployFileList == null || easyDeployFileList.isEmpty()) {
-            logPan.log("请选择要发布的文件！");
+            logPan.log(Messages.get("main.selectFiles"));
             return null;
         }
         return easyDeployFileList;
@@ -442,12 +444,12 @@ public class MainFrame {
 
     public void updateAlert() {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
-        alert.setTitle("升级提示");
-        alert.setHeaderText("检查到升级文件，是否升级");
+        alert.setTitle(Messages.get("main.update.title"));
+        alert.setHeaderText(Messages.get("main.update.found"));
 
         // 获取按钮并自定义文本
-        ButtonType updateButton = new ButtonType("升级");
-        ButtonType dontSaveButton = new ButtonType("暂不升级");
+        ButtonType updateButton = new ButtonType(Messages.get("main.update.upgrade"));
+        ButtonType dontSaveButton = new ButtonType(Messages.get("main.update.later"));
 
         alert.getButtonTypes().setAll(updateButton, dontSaveButton);
 
@@ -459,9 +461,9 @@ public class MainFrame {
                 boolean updateResult = updateManager.update();
                 updateResultAlert(updateResult);
             } else if (result.get() == dontSaveButton) {
-                log.info("用户选择不升级");
+                log.info(Messages.log("main.log.updateDeclined"));
             } else {
-                log.info("用户取消");
+                log.info(Messages.log("main.log.updateCancelled"));
             }
         }
     }
@@ -469,15 +471,15 @@ public class MainFrame {
     public void updateResultAlert(boolean success) {
         Alert.AlertType alertType = success ? Alert.AlertType.INFORMATION : Alert.AlertType.ERROR;
         Alert alert = new Alert(alertType);
-        alert.setTitle("升级提示");
+        alert.setTitle(Messages.get("main.update.title"));
         if (success) {
-            alert.setHeaderText("升级成功 请重启程序");
+            alert.setHeaderText(Messages.get("main.update.success"));
         } else {
-            alert.setHeaderText("升级失败");
+            alert.setHeaderText(Messages.get("main.update.failed"));
         }
 
         // 获取按钮并自定义文本
-        ButtonType confirmButton = new ButtonType("确定");
+        ButtonType confirmButton = new ButtonType(Messages.get("common.ok"));
 
         alert.getButtonTypes().setAll(confirmButton);
 

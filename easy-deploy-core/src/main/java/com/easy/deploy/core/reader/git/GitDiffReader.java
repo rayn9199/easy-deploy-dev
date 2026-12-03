@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.git;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.CommitLogFile;
 import com.easy.deploy.core.reader.beans.DiffContent;
 import com.easy.deploy.core.reader.beans.config.RepositoryConfig;
@@ -61,17 +63,17 @@ public class GitDiffReader implements IDiffReader {
             String result = EncodingUtils.toString(bytes, new File(localAbsPath));
 
             if (exitCode != 0 && result.isEmpty()) {
-                return "执行 git diff 失败，退出码：" + exitCode;
+                return Messages.get("core.diff.gitDiffFailed", exitCode);
             }
 
             if (result.isEmpty()) {
-                return "文件没有修改";
+                return Messages.get("core.diff.noChanges");
             }
 
             return result;
         } catch (Exception e) {
-            log.error("获取差异失败：{}", e.getMessage(), e);
-            return "获取差异失败：" + e.getMessage();
+            log.error(Messages.log("core.diff.log.failed"), e.getMessage(), e);
+            return Messages.get("core.diff.failed", e.getMessage());
         }
     }
 
@@ -103,17 +105,17 @@ public class GitDiffReader implements IDiffReader {
             String result = EncodingUtils.toString(bytes, new File(localRepoRoot + File.separator + relativePath));
 
             if (exitCode != 0 && result.isEmpty()) {
-                return "执行 git show 失败，退出码：" + exitCode;
+                return Messages.get("core.diff.gitShowFailed", exitCode);
             }
 
             if (result.isEmpty()) {
-                return "未找到该文件的差异内容";
+                return Messages.get("core.diff.notFound");
             }
 
             return result;
         } catch (Exception e) {
-            System.err.println("获取差异失败：" + e.getMessage());
-            return "获取差异失败：" + e.getMessage();
+            System.err.println(Messages.get("core.diff.failed", e.getMessage()));
+            return Messages.get("core.diff.failed", e.getMessage());
         }
     }
 
@@ -128,13 +130,13 @@ public class GitDiffReader implements IDiffReader {
         String gitPath = PathUtils.toUnixPath(relativePath);
 
         DiffContent diffContent = new DiffContent();
-        diffContent.setOldTitle("HEAD (仓库版本)");
-        diffContent.setNewTitle("工作区 (本地修改)");
+        diffContent.setOldTitle(Messages.get("core.diff.gitHead"));
+        diffContent.setNewTitle(Messages.get("core.diff.workingCopy"));
 
         try {
             // 获取 HEAD 版本内容：git show HEAD:<file>
             String oldContent = getFileContent(localRepoRoot, "HEAD:" + gitPath);
-            diffContent.setOldContent(oldContent != null ? oldContent : "(文件不存在)");
+            diffContent.setOldContent(oldContent != null ? oldContent : Messages.get("core.diff.fileMissing"));
 
             // 获取工作区版本内容：直接读取本地文件
             File localFile = new File(localAbsPath);
@@ -143,13 +145,13 @@ public class GitDiffReader implements IDiffReader {
                 String newContent = EncodingUtils.toString(bytes, localFile);
                 diffContent.setNewContent(newContent);
             } else {
-                diffContent.setNewContent("(文件已删除)");
+                diffContent.setNewContent(Messages.get("core.diff.fileDeleted"));
             }
 
         } catch (Exception e) {
-            System.err.println("获取文件内容失败：" + e.getMessage());
-            diffContent.setOldContent("获取文件内容失败：" + e.getMessage());
-            diffContent.setNewContent("获取文件内容失败：" + e.getMessage());
+            System.err.println(Messages.get("core.diff.contentFailed", e.getMessage()));
+            diffContent.setOldContent(Messages.get("core.diff.contentFailed", e.getMessage()));
+            diffContent.setNewContent(Messages.get("core.diff.contentFailed", e.getMessage()));
         }
 
         return diffContent;
@@ -168,22 +170,22 @@ public class GitDiffReader implements IDiffReader {
         String gitPath = PathUtils.toUnixPath(repoPath);
 
         DiffContent diffContent = new DiffContent();
-        diffContent.setOldTitle(commitId.substring(0, Math.min(7, commitId.length())) + "^ (修改前)");
-        diffContent.setNewTitle(commitId.substring(0, Math.min(7, commitId.length())) + " (修改后)");
+        diffContent.setOldTitle(Messages.get("core.diff.gitBefore", commitId.substring(0, Math.min(7, commitId.length()))));
+        diffContent.setNewTitle(Messages.get("core.diff.gitAfter", commitId.substring(0, Math.min(7, commitId.length()))));
 
         try {
             // 获取提交前版本：git show <commitId>^:<file>
             String oldContent = getFileContent(localRepoRoot, commitId + "^:" + gitPath);
-            diffContent.setOldContent(oldContent != null ? oldContent : "(新增文件)");
+            diffContent.setOldContent(oldContent != null ? oldContent : Messages.get("core.diff.fileAdded"));
 
             // 获取提交后版本：git show <commitId>:<file>
             String newContent = getFileContent(localRepoRoot, commitId + ":" + gitPath);
-            diffContent.setNewContent(newContent != null ? newContent : "(文件已删除)");
+            diffContent.setNewContent(newContent != null ? newContent : Messages.get("core.diff.fileDeleted"));
 
         } catch (Exception e) {
-            System.err.println("获取文件内容失败：" + e.getMessage());
-            diffContent.setOldContent("获取文件内容失败：" + e.getMessage());
-            diffContent.setNewContent("获取文件内容失败：" + e.getMessage());
+            System.err.println(Messages.get("core.diff.contentFailed", e.getMessage()));
+            diffContent.setOldContent(Messages.get("core.diff.contentFailed", e.getMessage()));
+            diffContent.setNewContent(Messages.get("core.diff.contentFailed", e.getMessage()));
         }
 
         return diffContent;
@@ -212,7 +214,7 @@ public class GitDiffReader implements IDiffReader {
 
             return EncodingUtils.toString(bytes, new File(localRepoRoot));
         } catch (Exception e) {
-            System.err.println("获取文件内容失败：" + e.getMessage());
+            System.err.println(Messages.get("core.diff.contentFailed", e.getMessage()));
             return null;
         }
     }

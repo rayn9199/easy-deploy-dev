@@ -1,5 +1,7 @@
 package com.easy.deploy.config;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
@@ -50,7 +52,7 @@ public class AppConfig {
      */
     @Bean
     public DataSource dataSource() {
-        log.info("配置SQLite数据源: URL={}, Driver={}", datasourceUrl, driverClassName);
+        log.info(Messages.log("core.log.datasource"), datasourceUrl, driverClassName);
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(datasourceUrl);
         config.setDriverClassName(driverClassName);

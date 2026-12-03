@@ -1,5 +1,6 @@
 package com.easy.deploy.core.deploy.incremental;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
 
 import java.util.ArrayList;
@@ -55,7 +56,7 @@ public class EasyChangeSummary {
      * 增量摘要文案，如：共 120 个文件：新增 3、变更 5、跳过 112
      */
     public String summaryText() {
-        return String.format("共 %d 个文件：新增 %d、变更 %d、跳过 %d",
+        return Messages.get("sync.summary",
                 totalCount(), addedFiles.size(), changedFiles.size(), skippedFiles.size());
     }
 }

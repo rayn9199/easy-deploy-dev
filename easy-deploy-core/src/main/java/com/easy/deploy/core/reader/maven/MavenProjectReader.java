@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.maven;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.idea.EasyModuleConfig;
 import com.easy.deploy.core.util.OsUtils;
 import com.easy.deploy.core.util.XmlUtils;
@@ -93,7 +95,7 @@ public class MavenProjectReader {
                 if (modulePom.isFile()) {
                     queue.add(modulePom);
                 } else {
-                    log.warn("模块 {} 的 pom.xml 不存在: {}", module, modulePom);
+                    log.warn(Messages.log("core.maven.log.modulePomMissing"), module, modulePom);
                 }
             }
         }
@@ -198,7 +200,7 @@ public class MavenProjectReader {
             if (jar != null && jar.isFile()) {
                 config.getAnnotationProcessorPaths().add(jar.getAbsolutePath());
             } else {
-                log.debug("注解处理器 jar 不在本地仓库: {}:{}:{}", gav[0], gav[1], gav[2]);
+                log.debug(Messages.log("core.maven.log.processorMissing"), gav[0], gav[1], gav[2]);
             }
         }
 
@@ -224,7 +226,7 @@ public class MavenProjectReader {
             model.parent = loadParent(model, 0);
             model.resolveCoordinates();
         } catch (Exception e) {
-            log.warn("解析 pom 失败: {}", pomFile, e);
+            log.warn(Messages.log("core.maven.log.pomFailed"), pomFile, e);
         }
         pomCache.put(key, model);
         return model;
@@ -260,7 +262,7 @@ public class MavenProjectReader {
             if (repoPom != null && repoPom.isFile()) {
                 return load(repoPom);
             }
-            log.debug("父 pom 不在本地仓库，忽略其继承配置: {}:{}:{}", groupId, artifactId, version);
+            log.debug(Messages.log("core.maven.log.parentMissing"), groupId, artifactId, version);
         }
         return null;
     }
@@ -339,7 +341,7 @@ public class MavenProjectReader {
                     .filter(p -> !containsIgnoredSegment(rootPath.relativize(p)))
                     .forEach(p -> result.add(p.toString()));
         } catch (IOException e) {
-            log.debug("查找 lib 目录失败: {}", root, e);
+            log.debug(Messages.log("core.maven.log.libDirFailed"), root, e);
         }
         return result;
     }

@@ -1,5 +1,7 @@
 package com.easy.deploy.core.security;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -40,12 +42,12 @@ public class SecureSqlExecutor {
      */
     public int executeValidatedSql(String sql, Object... params) {
         if (!validateSqlStatement(sql)) {
-            throw new IllegalArgumentException("不允许的SQL语句类型");
+            throw new IllegalArgumentException(Messages.get("data.sql.notAllowed"));
         }
 
         // 进一步验证SQL安全性
         if (containsDangerousKeywords(sql)) {
-            throw new IllegalArgumentException("SQL语句包含危险关键字");
+            throw new IllegalArgumentException(Messages.get("data.sql.dangerous"));
         }
 
         if (params.length > 0) {

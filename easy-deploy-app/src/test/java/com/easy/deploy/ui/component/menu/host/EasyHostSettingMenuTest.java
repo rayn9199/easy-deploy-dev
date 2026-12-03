@@ -1,10 +1,33 @@
 package com.easy.deploy.ui.component.menu.host;
 
+import com.easy.deploy.core.i18n.Messages;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class EasyHostSettingMenuTest {
+
+    @BeforeEach
+    void chinese() {
+        Messages.setLocale(Locale.SIMPLIFIED_CHINESE);
+    }
+
+    @AfterEach
+    void reset() {
+        Messages.setLocale(Locale.ENGLISH);
+    }
+
+    @Test
+    void englishMessages() {
+        Messages.setLocale(Locale.ENGLISH);
+        assertEquals("Select a group on the left first.", validate(null, "1.2.3.4", "22", "root", "p", "/a", "/b"));
+        assertEquals("Replace ${hostUser} in the directories with the actual path.",
+                validate("g", "1.2.3.4", "22", "root", "p", "/export/home/${hostUser}", "/b"));
+    }
 
     private static String validate(String env, String ip, String port, String user, String password,
                                    String baseDir, String backupDir) {

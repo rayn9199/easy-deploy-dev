@@ -1,5 +1,7 @@
 package com.easy.deploy.util;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
@@ -50,9 +52,9 @@ public class IconGenerator {
             File outputFile = new File(outputPath);
             ImageIO.write(bufferedImage, "png", outputFile);
 
-            System.out.println("图标已生成: " + outputPath);
+            System.out.println(Messages.get("ui.iconGenerated", outputPath));
         } catch (IOException e) {
-            System.err.println("生成图标失败: " + e.getMessage());
+            System.err.println(Messages.get("ui.iconGenerateFailed", e.getMessage()));
         }
     }
 
@@ -103,9 +105,9 @@ public class IconGenerator {
             File outputFile = new File(outputPath);
             ImageIO.write(bufferedImage, "png", outputFile);
 
-            System.out.println("图标已生成: " + outputPath);
+            System.out.println(Messages.get("ui.iconGenerated", outputPath));
         } catch (IOException e) {
-            System.err.println("生成图标失败: " + e.getMessage());
+            System.err.println(Messages.get("ui.iconGenerateFailed", e.getMessage()));
         }
     }
 

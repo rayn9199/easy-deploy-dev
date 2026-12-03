@@ -1,5 +1,6 @@
 package com.easy.deploy.mcp.tool;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.util.SftpUtils;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.mcp.audit.EasyMcpAuditService;
@@ -61,10 +62,10 @@ public class EasyRemoteReadTool {
     }
 
     @Tool(name = "list_remote_dir",
-            description = "列出远程服务器指定目录的内容（名称、类型、大小、修改时间、权限），最多返回500条。只读操作。")
+            description = "mcp.tool.listRemoteDir.description")
     public Map<String, Object> listRemoteDir(
-            @ToolParam(required = true, description = "目标服务器：list_servers 返回的 displayName 或 IP（同名多机时用 ip:port:username）") String host,
-            @ToolParam(required = true, description = "远程目录绝对路径，如 /opt/app/logs") String path) {
+            @ToolParam(required = true, description = "mcp.tool.param.host") String host,
+            @ToolParam(required = true, description = "mcp.tool.listRemoteDir.param.path") String path) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("host", host);
         params.put("path", path);
@@ -72,11 +73,11 @@ public class EasyRemoteReadTool {
     }
 
     @Tool(name = "read_remote_file",
-            description = "读取远程服务器文件内容（按UTF-8解码）。默认最多读取64KB，maxBytes上限1MB，超出部分截断并标记truncated。只读操作。")
+            description = "mcp.tool.readRemoteFile.description")
     public Map<String, Object> readRemoteFile(
-            @ToolParam(required = true, description = "目标服务器：list_servers 返回的 displayName 或 IP（同名多机时用 ip:port:username）") String host,
-            @ToolParam(required = true, description = "远程文件绝对路径") String path,
-            @ToolParam(required = false, description = "最大读取字节数，默认65536，上限1048576") Integer maxBytes) {
+            @ToolParam(required = true, description = "mcp.tool.param.host") String host,
+            @ToolParam(required = true, description = "mcp.tool.readRemoteFile.param.path") String path,
+            @ToolParam(required = false, description = "mcp.tool.readRemoteFile.param.maxBytes") Integer maxBytes) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("host", host);
         params.put("path", path);
@@ -85,11 +86,11 @@ public class EasyRemoteReadTool {
     }
 
     @Tool(name = "tail_log",
-            description = "查看远程服务器日志/文本文件末尾内容（SSH执行 tail -n）。默认100行，上限1000行。只读操作。")
+            description = "mcp.tool.tailLog.description")
     public Map<String, Object> tailLog(
-            @ToolParam(required = true, description = "目标服务器：list_servers 返回的 displayName 或 IP（同名多机时用 ip:port:username）") String host,
-            @ToolParam(required = true, description = "远程日志文件绝对路径") String path,
-            @ToolParam(required = false, description = "读取末尾行数，默认100，上限1000") Integer lines) {
+            @ToolParam(required = true, description = "mcp.tool.param.host") String host,
+            @ToolParam(required = true, description = "mcp.tool.tailLog.param.path") String path,
+            @ToolParam(required = false, description = "mcp.tool.tailLog.param.lines") Integer lines) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("host", host);
         params.put("path", path);
@@ -137,7 +138,7 @@ public class EasyRemoteReadTool {
         } catch (EasyMcpException e) {
             throw e;
         } catch (Exception e) {
-            throw new EasyMcpException("列目录失败 " + remotePath + ": " + e.getMessage(), e);
+            throw new EasyMcpException(Messages.get("mcp.remote.listDirFailed", remotePath, e.getMessage()), e);
         } finally {
             sshClient.closeQuietly(sftp);
             sshClient.closeQuietly(session);
@@ -154,7 +155,7 @@ public class EasyRemoteReadTool {
             sftp = sshClient.openSftp(session);
             long remoteSize = SftpUtils.getFileSize(sftp, remotePath);
             if (remoteSize < 0) {
-                throw new EasyMcpException("远程文件不存在或不可读: " + remotePath);
+                throw new EasyMcpException(Messages.get("mcp.remote.fileNotFound", remotePath));
             }
             byte[] buffer;
             try (InputStream in = sftp.get(remotePath)) {
@@ -173,14 +174,14 @@ public class EasyRemoteReadTool {
             result.put("truncated", truncated);
             result.put("encoding", "UTF-8");
             if (likelyBinary) {
-                result.put("warning", "内容包含空字节，疑似二进制文件，解码内容可能无意义");
+                result.put("warning", Messages.get("mcp.remote.binaryWarning"));
             }
             result.put("content", new String(content, StandardCharsets.UTF_8));
             return result;
         } catch (EasyMcpException e) {
             throw e;
         } catch (Exception e) {
-            throw new EasyMcpException("读取远程文件失败 " + remotePath + ": " + e.getMessage(), e);
+            throw new EasyMcpException(Messages.get("mcp.remote.readFileFailed", remotePath, e.getMessage()), e);
         } finally {
             sshClient.closeQuietly(sftp);
             sshClient.closeQuietly(session);
@@ -199,8 +200,8 @@ public class EasyRemoteReadTool {
             Map<String, Object> result = new LinkedHashMap<>();
             if (execResult.getExitCode() != 0) {
                 result.put("success", false);
-                result.put("error", "tail命令执行失败(exit=" + execResult.getExitCode() + "): "
-                        + execResult.getStderr());
+                result.put("error", Messages.get("mcp.remote.tailFailed",
+                        execResult.getExitCode(), execResult.getStderr()));
             } else {
                 result.put("success", true);
                 result.put("host", hostService.describe(hostConfig));

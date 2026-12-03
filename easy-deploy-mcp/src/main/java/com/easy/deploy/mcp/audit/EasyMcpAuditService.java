@@ -1,5 +1,6 @@
 package com.easy.deploy.mcp.audit;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import com.easy.deploy.mcp.support.EasyMcpJson;
 import jakarta.annotation.PostConstruct;
@@ -60,10 +61,10 @@ public class EasyMcpAuditService {
     public void init() {
         try {
             dbManager.update(CREATE_TABLE_SQL);
-            log.info("MCP审计表 easy_mcp_audit_log 初始化完成");
+            log.info(Messages.log("mcp.audit.log.tableReady"));
         } catch (Exception e) {
             // 审计表创建失败不阻断服务启动，仅在记录时降级为日志
-            log.error("MCP审计表初始化失败", e);
+            log.error(Messages.log("mcp.audit.log.tableInitFailed"), e);
         }
     }
 
@@ -84,7 +85,7 @@ public class EasyMcpAuditService {
             result = action.get();
             success = Boolean.TRUE.equals(result.get("success"));
         } catch (Exception e) {
-            log.warn("工具 {} 执行异常: {}", toolName, e.getMessage());
+            log.warn(Messages.log("mcp.audit.log.toolFailed"), toolName, e.getMessage());
             result = EasyMcpJson.errorResult(e.getMessage());
             success = false;
         }
@@ -105,7 +106,7 @@ public class EasyMcpAuditService {
             dbManager.updateWithParams(INSERT_SQL, toolName, paramsSummary, resultSummary,
                     success ? 1 : 0, costMs, createdAt);
         } catch (Exception e) {
-            log.error("审计日志写入失败: tool={}", toolName, e);
+            log.error(Messages.log("mcp.audit.log.writeFailed"), toolName, e);
         }
     }
 }

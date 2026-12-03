@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.security;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.security.constant.SecurityConstant;
 
 import javax.crypto.Cipher;
@@ -53,7 +55,7 @@ public class CredentialCipher {
             System.arraycopy(encrypted, 0, payload, iv.length, encrypted.length);
             return V2_PREFIX + Base64.getEncoder().encodeToString(payload);
         } catch (Exception e) {
-            throw new RuntimeException("凭证加密失败", e);
+            throw new RuntimeException(Messages.get("data.cipher.encryptFailed"), e);
         }
     }
 
@@ -62,7 +64,7 @@ public class CredentialCipher {
      */
     public static String decrypt(String cipherText) {
         if (!isV2(cipherText)) {
-            throw new IllegalArgumentException("非v2格式密文");
+            throw new IllegalArgumentException(Messages.get("data.cipher.notV2"));
         }
         try {
             byte[] payload = Base64.getDecoder().decode(cipherText.substring(V2_PREFIX.length()));
@@ -75,7 +77,7 @@ public class CredentialCipher {
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv));
             return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            throw new RuntimeException("凭证解密失败", e);
+            throw new RuntimeException(Messages.get("data.cipher.decryptFailed"), e);
         }
     }
 
@@ -90,7 +92,7 @@ public class CredentialCipher {
             byte[] decrypted = cipher.doFinal(Base64.getDecoder().decode(cipherText));
             return new String(decrypted, StandardCharsets.UTF_8);
         } catch (Exception e) {
-            throw new Exception("服务器密码或SVN密码未加密");
+            throw new Exception(Messages.get("data.cipher.notEncrypted"));
         }
     }
 

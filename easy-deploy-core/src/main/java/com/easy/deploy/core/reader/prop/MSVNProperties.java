@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.prop;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,7 +46,7 @@ public class MSVNProperties {
             username = prop.getProperty("username");
             password = prop.getProperty("password");
         } catch (Exception e) {
-            log.error("配置加载失败:svn.properties", e);
+            log.error(Messages.log("data.props.log.svnLoadFailed"), e);
             System.exit(0);
         }
     }

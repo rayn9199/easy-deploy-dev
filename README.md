@@ -29,6 +29,7 @@ Set up your servers in the desktop app, and an AI agent can use them right away.
 - **Import and export**: export and import repository and server settings.
 - **Compile changed Java files**: right-click a file and choose **编译 (Compile)**. Works with Maven multi-module projects, IDEA-only projects and plain `src` + `lib` projects. See [Supported project layouts](#supported-project-layouts).
 - **Windows and macOS**: the desktop app, compile step, hooks and packaging script work on both. Linux works too but is not tested as much.
+- **English and Simplified Chinese**: the UI, deploy and compile messages, log files and the MCP server follow the selected language. See [Language](#language).
 
 ## Requirements
 
@@ -66,6 +67,17 @@ It uses `JAVA_HOME`, or the JDK 21 that `/usr/libexec/java_home` finds.
 The app is not signed. On first start, right-click it in Finder and choose **Open**.
 
 On macOS, press **Cmd+R** to refresh. **F5** still works on both systems.
+
+### Language
+
+EasyDeploy follows the system language by default: Chinese on a Chinese system, English everywhere else.
+To choose one, open **Settings → Language** and pick Follow system, 简体中文 or English, then restart EasyDeploy.
+The choice is saved in `setting.db`, so the MCP server uses it too.
+
+The language applies to the UI, messages in the deploy and compile log panels, log files, and MCP tool descriptions and results.
+It does not apply to data: group and server names, file paths, and output from `javac`, `mvn` or the server.
+
+To add or change text, see [docs/i18n.md](docs/i18n.md).
 
 ### First use
 

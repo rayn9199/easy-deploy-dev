@@ -1,5 +1,6 @@
 package com.easy.deploy.core.deploy.incremental;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.jcraft.jsch.ChannelExec;
@@ -63,11 +64,11 @@ public class EasyFileChangeDetector {
                 classify(session, sftp, host, file, summary);
             } catch (Exception e) {
                 // 检测异常时按变更处理，保证文件一定会被上传，不丢失发布内容
-                log.warn("变更检测异常，按变更处理: {}", file.getRemoteFilePath(), e);
+                log.warn(Messages.log("sync.log.detectError"), file.getRemoteFilePath(), e);
                 summary.getChangedFiles().add(file);
             }
         }
-        log.info("增量检测完成: {}", summary.summaryText());
+        log.info(Messages.log("sync.log.detectDone"), summary.summaryText());
         return summary;
     }
 
@@ -87,7 +88,7 @@ public class EasyFileChangeDetector {
         SftpATTRS remoteAttrs = stat(sftp, remoteFilePath);
         if (remoteAttrs == null) {
             summary.getAddedFiles().add(file);
-            log.debug("远程文件不存在，标记为新增: {}", remoteFilePath);
+            log.debug(Messages.log("sync.log.remoteMissing"), remoteFilePath);
             return;
         }
 
@@ -95,7 +96,7 @@ public class EasyFileChangeDetector {
         long remoteSize = remoteAttrs.getSize();
         if (localSize != remoteSize) {
             summary.getChangedFiles().add(file);
-            log.debug("文件大小不一致(local={}, remote={})，标记为变更: {}", localSize, remoteSize, remoteFilePath);
+            log.debug(Messages.log("sync.log.sizeDiffers"), localSize, remoteSize, remoteFilePath);
             return;
         }
 
@@ -108,9 +109,10 @@ public class EasyFileChangeDetector {
             } else {
                 summary.getSkippedFiles().add(file);
             }
-            log.debug("大文件(>50MB)按大小+mtime判断: localMtime={}, remoteMtime={}, 结果={}",
+            log.debug(Messages.log("sync.log.largeFile"),
                     localMtimeSeconds, remoteMtimeSeconds,
-                    localMtimeSeconds > remoteMtimeSeconds + MTIME_TOLERANCE_SECONDS ? "变更" : "跳过");
+                    Messages.log(localMtimeSeconds > remoteMtimeSeconds + MTIME_TOLERANCE_SECONDS
+                            ? "sync.log.resultChanged" : "sync.log.resultSkipped"));
             return;
         }
 
@@ -129,10 +131,10 @@ public class EasyFileChangeDetector {
         }
         if (localMd5.equalsIgnoreCase(remoteMd5)) {
             summary.getSkippedFiles().add(file);
-            log.debug("MD5一致，跳过: {}", remoteFilePath);
+            log.debug(Messages.log("sync.log.md5Same"), remoteFilePath);
         } else {
             summary.getChangedFiles().add(file);
-            log.debug("MD5不一致，标记为变更: {}", remoteFilePath);
+            log.debug(Messages.log("sync.log.md5Differs"), remoteFilePath);
         }
     }
 
@@ -175,7 +177,7 @@ public class EasyFileChangeDetector {
         try (InputStream in = Files.newInputStream(file.toPath())) {
             return md5OfStream(in);
         } catch (Exception e) {
-            log.warn("计算本地文件MD5失败: {}", file.getAbsolutePath(), e);
+            log.warn(Messages.log("sync.log.localMd5Failed"), file.getAbsolutePath(), e);
             return null;
         }
     }
@@ -192,7 +194,7 @@ public class EasyFileChangeDetector {
         try (InputStream in = sftp.get(remoteFilePath)) {
             return md5OfStream(in);
         } catch (Exception e) {
-            log.warn("通过SFTP计算远程文件MD5失败: {}", remoteFilePath, e);
+            log.warn(Messages.log("sync.log.sftpMd5Failed"), remoteFilePath, e);
             return null;
         }
     }
@@ -232,10 +234,10 @@ public class EasyFileChangeDetector {
                     }
                 }
             }
-            log.debug("md5sum执行未获有效结果: {}, exitStatus={}", remoteFilePath, exec.getExitStatus());
+            log.debug(Messages.log("sync.log.md5sumNoResult"), remoteFilePath, exec.getExitStatus());
             return null;
         } catch (Exception e) {
-            log.debug("md5sum执行失败: {}, 将使用SFTP方式计算", remoteFilePath, e);
+            log.debug(Messages.log("sync.log.md5sumFailed"), remoteFilePath, e);
             return null;
         } finally {
             if (exec != null && exec.isConnected()) {

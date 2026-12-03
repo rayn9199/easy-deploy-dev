@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.svn;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.CommitLogFile;
 import com.easy.deploy.core.reader.beans.DiffContent;
 import com.easy.deploy.core.reader.beans.config.RepositoryConfig;
@@ -50,17 +52,17 @@ public class SVNDiffReader implements IDiffReader {
             String result = EncodingUtils.toString(bytes, new File(localAbsPath));
 
             if (exitCode != 0 && result.isEmpty()) {
-                return "执行 svn diff 失败，退出码：" + exitCode;
+                return Messages.get("core.diff.svnDiffFailed", exitCode);
             }
 
             if (result.isEmpty()) {
-                return "文件没有修改";
+                return Messages.get("core.diff.noChanges");
             }
 
             return result;
         } catch (Exception e) {
-            log.error("获取差异失败：{}", e.getMessage(), e);
-            return "获取差异失败：" + e.getMessage();
+            log.error(Messages.log("core.diff.log.failed"), e.getMessage(), e);
+            return Messages.get("core.diff.failed", e.getMessage());
         }
     }
 
@@ -76,7 +78,7 @@ public class SVNDiffReader implements IDiffReader {
             try {
                 revision = Long.parseLong(commitId);
             } catch (NumberFormatException e) {
-                return "无效的版本号：" + commitId;
+                return Messages.get("core.diff.invalidRevision", commitId);
             }
 
             // 执行 svn diff -c <revision> <file>
@@ -99,17 +101,17 @@ public class SVNDiffReader implements IDiffReader {
                 if (repoPath != null) {
                     return getCommittedDiffByRepoPath(repoPath, revision, localRepoRoot);
                 }
-                return "执行 svn diff 失败，退出码：" + exitCode;
+                return Messages.get("core.diff.svnDiffFailed", exitCode);
             }
 
             if (result.isEmpty()) {
-                return "未找到该文件的差异内容";
+                return Messages.get("core.diff.notFound");
             }
 
             return result;
         } catch (Exception e) {
-            log.error("获取差异失败：{}", e.getMessage(), e);
-            return "获取差异失败：" + e.getMessage();
+            log.error(Messages.log("core.diff.log.failed"), e.getMessage(), e);
+            return Messages.get("core.diff.failed", e.getMessage());
         }
     }
 
@@ -120,13 +122,13 @@ public class SVNDiffReader implements IDiffReader {
         String localAbsPath = commitLogFile.getLocalAbsPath();
 
         DiffContent diffContent = new DiffContent();
-        diffContent.setOldTitle("BASE (仓库版本)");
-        diffContent.setNewTitle("工作区 (本地修改)");
+        diffContent.setOldTitle(Messages.get("core.diff.svnBase"));
+        diffContent.setNewTitle(Messages.get("core.diff.workingCopy"));
 
         try {
             // 获取 BASE 版本内容：svn cat <file>
             String oldContent = getSvnFileContent(localAbsPath, "BASE", localRepoRoot);
-            diffContent.setOldContent(oldContent != null ? oldContent : "(文件不存在)");
+            diffContent.setOldContent(oldContent != null ? oldContent : Messages.get("core.diff.fileMissing"));
 
             // 获取工作区版本内容：直接读取本地文件
             File localFile = new File(localAbsPath);
@@ -135,13 +137,13 @@ public class SVNDiffReader implements IDiffReader {
                 String newContent = EncodingUtils.toString(bytes, localFile);
                 diffContent.setNewContent(newContent);
             } else {
-                diffContent.setNewContent("(文件已删除)");
+                diffContent.setNewContent(Messages.get("core.diff.fileDeleted"));
             }
 
         } catch (Exception e) {
-            log.error("获取文件内容失败：{}", e.getMessage(), e);
-            diffContent.setOldContent("获取文件内容失败：" + e.getMessage());
-            diffContent.setNewContent("获取文件内容失败：" + e.getMessage());
+            log.error(Messages.log("core.diff.log.contentFailed"), e.getMessage(), e);
+            diffContent.setOldContent(Messages.get("core.diff.contentFailed", e.getMessage()));
+            diffContent.setNewContent(Messages.get("core.diff.contentFailed", e.getMessage()));
         }
 
         return diffContent;
@@ -158,28 +160,28 @@ public class SVNDiffReader implements IDiffReader {
             revision = Long.parseLong(commitId);
         } catch (NumberFormatException e) {
             DiffContent diffContent = new DiffContent();
-            diffContent.setOldContent("无效的版本号：" + commitId);
-            diffContent.setNewContent("无效的版本号：" + commitId);
+            diffContent.setOldContent(Messages.get("core.diff.invalidRevision", commitId));
+            diffContent.setNewContent(Messages.get("core.diff.invalidRevision", commitId));
             return diffContent;
         }
 
         DiffContent diffContent = new DiffContent();
-        diffContent.setOldTitle("r" + (revision - 1) + " (修改前)");
-        diffContent.setNewTitle("r" + revision + " (修改后)");
+        diffContent.setOldTitle(Messages.get("core.diff.svnBefore", (revision - 1)));
+        diffContent.setNewTitle(Messages.get("core.diff.svnAfter", revision));
 
         try {
             // 获取提交前版本：svn cat -r <revision-1> <file>
             String oldContent = getSvnFileContent(localAbsPath, String.valueOf(revision - 1), localRepoRoot);
-            diffContent.setOldContent(oldContent != null ? oldContent : "(新增文件)");
+            diffContent.setOldContent(oldContent != null ? oldContent : Messages.get("core.diff.fileAdded"));
 
             // 获取提交后版本：svn cat -r <revision> <file>
             String newContent = getSvnFileContent(localAbsPath, String.valueOf(revision), localRepoRoot);
-            diffContent.setNewContent(newContent != null ? newContent : "(文件已删除)");
+            diffContent.setNewContent(newContent != null ? newContent : Messages.get("core.diff.fileDeleted"));
 
         } catch (Exception e) {
-            log.error("获取文件内容失败：{}", e.getMessage(), e);
-            diffContent.setOldContent("获取文件内容失败：" + e.getMessage());
-            diffContent.setNewContent("获取文件内容失败：" + e.getMessage());
+            log.error(Messages.log("core.diff.log.contentFailed"), e.getMessage(), e);
+            diffContent.setOldContent(Messages.get("core.diff.contentFailed", e.getMessage()));
+            diffContent.setNewContent(Messages.get("core.diff.contentFailed", e.getMessage()));
         }
 
         return diffContent;
@@ -209,7 +211,7 @@ public class SVNDiffReader implements IDiffReader {
 
             return EncodingUtils.toString(bytes, new File(filePath));
         } catch (Exception e) {
-            log.error("获取文件内容失败：{}", e.getMessage(), e);
+            log.error(Messages.log("core.diff.log.contentFailed"), e.getMessage(), e);
             return null;
         }
     }
@@ -233,17 +235,17 @@ public class SVNDiffReader implements IDiffReader {
             String result = EncodingUtils.toString(bytes, new File(repoPath));
 
             if (exitCode != 0 && result.isEmpty()) {
-                return "执行 svn diff 失败，退出码：" + exitCode;
+                return Messages.get("core.diff.svnDiffFailed", exitCode);
             }
 
             if (result.isEmpty()) {
-                return "未找到该文件的差异内容";
+                return Messages.get("core.diff.notFound");
             }
 
             return result;
         } catch (Exception e) {
-            log.error("获取差异失败：{}", e.getMessage(), e);
-            return "获取差异失败：" + e.getMessage();
+            log.error(Messages.log("core.diff.log.failed"), e.getMessage(), e);
+            return Messages.get("core.diff.failed", e.getMessage());
         }
     }
 

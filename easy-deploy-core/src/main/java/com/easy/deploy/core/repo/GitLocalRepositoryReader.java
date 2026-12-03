@@ -1,5 +1,7 @@
 package com.easy.deploy.core.repo;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.constant.EasyRepoConstant;
 import com.easy.deploy.core.repo.bean.LocalRepoInfo;
 import org.eclipse.jgit.lib.Repository;
@@ -27,7 +29,7 @@ public class GitLocalRepositoryReader implements ILocalRepositoryReader{
             repoInfo.setBranchName(repository.getBranch());
             repoInfo.setType(EasyRepoConstant.REPO_TYPE_GIT);
         } catch (IOException e) {
-            log.error("读取Git本地仓库信息失败", e);
+            log.error(Messages.log("core.git.log.localInfoFailed"), e);
         }
         return repoInfo;
     }

@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.git;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.CommitLogEntity;
 import com.easy.deploy.core.reader.beans.CommitLogFile;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
@@ -79,7 +81,7 @@ public class GitCommitLogReader implements ICommitLogReader {
                     entityList.add(commitLogEntity);
                 }
             } catch (IOException | GitAPIException e) {
-                log.error("读取 Git 提交日志失败", e);
+                log.error(Messages.log("core.git.log.readLogFailed"), e);
             }
         return entityList;
     }

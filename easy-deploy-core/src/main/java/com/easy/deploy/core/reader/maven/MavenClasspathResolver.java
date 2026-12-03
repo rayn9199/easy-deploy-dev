@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.maven;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.idea.EasyModuleConfig;
 import com.easy.deploy.core.util.AppPaths;
 import com.easy.deploy.core.util.OsUtils;
@@ -90,7 +92,7 @@ public class MavenClasspathResolver {
         File tmpDir = new File(cacheDir.getParentFile(), cacheDir.getName() + ".tmp");
         deleteDir(tmpDir);
         if (!tmpDir.mkdirs()) {
-            log.warn("无法创建 classpath 缓存目录: {}", tmpDir);
+            log.warn(Messages.log("core.maven.log.cacheDirFailed"), tmpDir);
             return null;
         }
         String mvn = MavenEnvironment.findMvn(projectRoot);
@@ -107,8 +109,8 @@ public class MavenClasspathResolver {
                 "-Dmdep.outputFile=" + outputFile
         ));
         List<String> command = buildCommand(mvn, args);
-        emit(output, "正在解析 Maven 依赖（首次较慢，结果会缓存）...");
-        log.info("解析 Maven classpath: dir={}, command={}", projectRoot, command);
+        emit(output, Messages.get("core.maven.resolving"));
+        log.info(Messages.log("core.maven.log.resolve"), projectRoot, command);
         Process process = null;
         try {
             ProcessBuilder pb = new ProcessBuilder(command);
@@ -137,28 +139,27 @@ public class MavenClasspathResolver {
             reader.start();
             if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
                 process.destroyForcibly();
-                emit(output, "解析 Maven 依赖超时（超过 " + TIMEOUT_MINUTES + " 分钟）");
+                emit(output, Messages.get("core.compile.mavenTimeout", TIMEOUT_MINUTES));
                 return null;
             }
             reader.join(2000);
             if (process.exitValue() != 0) {
-                emit(output, "解析 Maven 依赖失败（mvn=" + mvn + "，退出码 " + process.exitValue() + "）：");
+                emit(output, Messages.get("core.maven.failed", mvn, process.exitValue()));
                 emit(output, tail(mvnOutput.toString(), 30));
-                log.warn("mvn 执行失败: exit={}, output=\n{}", process.exitValue(), mvnOutput);
+                log.warn(Messages.log("core.maven.log.failed"), process.exitValue(), mvnOutput);
                 deleteDir(tmpDir);
                 return null;
             }
             Map<String, List<String>> result = readFiles(tmpDir);
             deleteDir(cacheDir);
             if (!tmpDir.renameTo(cacheDir)) {
-                log.debug("重命名缓存目录失败: {} -> {}", tmpDir, cacheDir);
+                log.debug(Messages.log("core.maven.log.renameFailed"), tmpDir, cacheDir);
             }
-            emit(output, "Maven 依赖解析完成，共 " + result.size() + " 个模块");
+            emit(output, Messages.get("core.maven.done", result.size()));
             return result;
         } catch (IOException e) {
-            emit(output, "无法执行 mvn（" + mvn + "）：" + e.getMessage()
-                    + "。请安装 Maven，或用 -D" + MavenEnvironment.MVN_PROPERTY + "=<mvn 路径> 指定");
-            log.warn("执行 mvn 失败", e);
+            emit(output, Messages.get("core.maven.cannotRun", mvn, e.getMessage(), MavenEnvironment.MVN_PROPERTY));
+            log.warn(Messages.log("core.maven.log.runFailed"), e);
             deleteDir(tmpDir);
             return null;
         } catch (InterruptedException e) {
@@ -291,12 +292,12 @@ public class MavenClasspathResolver {
                 if (file.isDirectory()) {
                     deleteDir(file);
                 } else if (!file.delete()) {
-                    log.debug("删除文件失败: {}", file);
+                    log.debug(Messages.log("core.maven.log.deleteFileFailed"), file);
                 }
             }
         }
         if (dir.exists() && !dir.delete()) {
-            log.debug("删除目录失败: {}", dir);
+            log.debug(Messages.log("core.maven.log.deleteDirFailed"), dir);
         }
     }
 }

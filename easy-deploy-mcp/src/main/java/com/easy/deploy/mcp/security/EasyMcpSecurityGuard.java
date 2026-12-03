@@ -1,5 +1,6 @@
 package com.easy.deploy.mcp.security;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.mcp.support.EasyMcpException;
 import org.springframework.stereotype.Component;
 
@@ -31,14 +32,14 @@ public class EasyMcpSecurityGuard {
      */
     public String normalizeRemotePath(String path) {
         if (path == null || path.isBlank()) {
-            throw new EasyMcpException("远程路径不能为空");
+            throw new EasyMcpException(Messages.get("mcp.security.pathRequired"));
         }
         String normalized = path.trim().replace('\\', '/');
         if (normalized.contains("..")) {
-            throw new EasyMcpException("远程路径不允许包含 '..': " + path);
+            throw new EasyMcpException(Messages.get("mcp.security.pathTraversal", path));
         }
         if (!normalized.startsWith("/")) {
-            throw new EasyMcpException("远程路径必须是绝对路径（以 / 开头）: " + path);
+            throw new EasyMcpException(Messages.get("mcp.security.pathNotAbsolute", path));
         }
         while (normalized.length() > 1 && normalized.endsWith("/")) {
             normalized = normalized.substring(0, normalized.length() - 1);
@@ -62,12 +63,12 @@ public class EasyMcpSecurityGuard {
             if ("/".equals(black)) {
                 // 根目录只拦截向 / 本身写入，不拦截 /opt、/home 等正常目录
                 if ("/".equals(normalized)) {
-                    throw new EasyMcpException("安全护栏拦截：禁止向根目录 '/' 写入文件");
+                    throw new EasyMcpException(Messages.get("mcp.security.rootBlocked"));
                 }
                 continue;
             }
             if (normalized.equals(black) || normalized.startsWith(black + "/")) {
-                throw new EasyMcpException("安全护栏拦截：禁止写入系统路径 " + black + "（目标: " + normalized + "）");
+                throw new EasyMcpException(Messages.get("mcp.security.systemPathBlocked", black, normalized));
             }
         }
         return normalized;

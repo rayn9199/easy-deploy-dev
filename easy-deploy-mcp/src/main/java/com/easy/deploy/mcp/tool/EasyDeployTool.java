@@ -36,12 +36,12 @@ public class EasyDeployTool {
     }
 
     @Tool(name = "deploy_files",
-            description = "将本地文件部署到远程服务器目录。dryRun=true（默认）只返回变更计划（文件→远程目标路径、大小），不连接服务器、不做任何写操作；dryRun=false 时先自动备份将被覆盖的远程文件（写入备份账本，可用 rollback 回滚），再SFTP上传。目标目录受路径黑名单保护（/etc、/usr、/bin、/sbin、/boot、/ 禁止写入）。")
+            description = "mcp.tool.deployFiles.description")
     public Map<String, Object> deployFiles(
-            @ToolParam(required = true, description = "目标服务器：list_servers 返回的 displayName 或 IP（同名多机时用 ip:port:username）") String host,
-            @ToolParam(required = true, description = "本地文件绝对路径列表，如 [\"D:/build/app.jar\"]") List<String> localFiles,
-            @ToolParam(required = true, description = "远程目标目录绝对路径，如 /opt/app/lib（黑名单路径禁止写入）") String remoteDir,
-            @ToolParam(required = false, description = "是否仅预演不执行，默认 true；确认计划无误后显式传 false 才会真正部署") Boolean dryRun) {
+            @ToolParam(required = true, description = "mcp.tool.param.host") String host,
+            @ToolParam(required = true, description = "mcp.tool.deployFiles.param.localFiles") List<String> localFiles,
+            @ToolParam(required = true, description = "mcp.tool.deployFiles.param.remoteDir") String remoteDir,
+            @ToolParam(required = false, description = "mcp.tool.deployFiles.param.dryRun") Boolean dryRun) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("host", host);
         params.put("localFiles", localFiles);

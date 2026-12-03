@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.manager.db;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import org.springframework.beans.factory.annotation.Autowired;
 
 import javax.sql.DataSource;
@@ -53,7 +55,7 @@ public class BaseDAO {
                 }
             }
         } catch (SQLException e) {
-            throw new RuntimeException("查询失败: " + sql, e);
+            throw new RuntimeException(Messages.get("data.dao.queryFailed", sql), e);
         }
         return result;
     }
@@ -101,7 +103,7 @@ public class BaseDAO {
             setParameters(ps, params);
             return ps.executeUpdate();
         } catch (SQLException e) {
-            throw new RuntimeException("更新失败: " + sql, e);
+            throw new RuntimeException(Messages.get("data.dao.updateFailed", sql), e);
         }
     }
 
@@ -119,7 +121,7 @@ public class BaseDAO {
                 }
             }
         } catch (SQLException e) {
-            throw new RuntimeException("插入失败: " + sql, e);
+            throw new RuntimeException(Messages.get("data.dao.insertFailed", sql), e);
         }
         return -1;
     }

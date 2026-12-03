@@ -1,5 +1,6 @@
 package com.easy.deploy.mcp.service;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import com.easy.deploy.core.reader.manager.db.HostDAO;
@@ -52,7 +53,7 @@ public class EasyMcpHostService {
      */
     public HostServerConfig resolveHost(String host) {
         if (host == null || host.isBlank()) {
-            throw new EasyMcpException("host 参数不能为空，请先调用 list_servers 查看可用服务器");
+            throw new EasyMcpException(Messages.get("mcp.host.required"));
         }
         String key = host.trim();
         List<HostServerConfig> all = findAll();
@@ -63,11 +64,10 @@ public class EasyMcpHostService {
                         || key.equals(h.getIp() + ":" + h.getPort() + ":" + h.getUsername()))
                 .collect(Collectors.toList());
         if (matches.isEmpty()) {
-            throw new EasyMcpException("未找到服务器: " + key + "，可用服务器: " + describeCandidates(all));
+            throw new EasyMcpException(Messages.get("mcp.host.notFound", key, describeCandidates(all)));
         }
         if (matches.size() > 1) {
-            throw new EasyMcpException("标识 " + key + " 匹配到多台服务器，请改用 ip:port:username 精确定位: "
-                    + describeCandidates(matches));
+            throw new EasyMcpException(Messages.get("mcp.host.ambiguous", key, describeCandidates(matches)));
         }
         return matches.get(0);
     }
@@ -125,7 +125,7 @@ public class EasyMcpHostService {
 
     private String describeCandidates(List<HostServerConfig> hosts) {
         if (hosts.isEmpty()) {
-            return "（无）";
+            return Messages.get("mcp.host.none");
         }
         return hosts.stream()
                 .limit(20)

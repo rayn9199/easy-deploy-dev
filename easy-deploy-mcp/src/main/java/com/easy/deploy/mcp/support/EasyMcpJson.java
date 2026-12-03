@@ -1,5 +1,6 @@
 package com.easy.deploy.mcp.support;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.util.LinkedHashMap;
@@ -27,7 +28,9 @@ public final class EasyMcpJson {
         try {
             return MAPPER.writeValueAsString(obj);
         } catch (Exception e) {
-            return "{\"success\":false,\"error\":\"结果序列化失败: " + e.getMessage() + "\"}";
+            // 序列化失败时手工拼接 JSON，错误信息需要转义
+            Map<String, Object> error = errorResult(Messages.get("mcp.json.serializeFailed", e.getMessage()));
+            return "{\"success\":false,\"error\":\"" + escapeJson(String.valueOf(error.get("error"))) + "\"}";
         }
     }
 
@@ -41,6 +44,27 @@ public final class EasyMcpJson {
         return result;
     }
 
+    private static String escapeJson(String text) {
+        StringBuilder sb = new StringBuilder(text.length());
+        for (char c : text.toCharArray()) {
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     /**
      * 截断字符串（审计摘要用）
      */
@@ -51,6 +75,6 @@ public final class EasyMcpJson {
         if (text.length() <= maxLength) {
             return text;
         }
-        return text.substring(0, maxLength) + "...(已截断,共" + text.length() + "字符)";
+        return text.substring(0, maxLength) + Messages.get("mcp.json.truncated", text.length());
     }
 }

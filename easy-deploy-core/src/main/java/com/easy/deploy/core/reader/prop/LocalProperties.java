@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.prop;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -38,12 +40,12 @@ public class LocalProperties {
             prop.load(in);
             baseDir = prop.getProperty("baseDir");
             if(baseDir == null || baseDir.length() == 0) {
-                log.error("baseDir未配置");
+                log.error(Messages.log("data.props.log.localBaseDir"));
                 System.exit(0);
             }
             compilerDir = prop.getProperty("classDir");
             if(compilerDir == null || compilerDir.length() == 0) {
-                log.error("compilerDir未配置");
+                log.error(Messages.log("data.props.log.compilerDir"));
                 System.exit(0);
             }
 
@@ -54,7 +56,7 @@ public class LocalProperties {
                 outputCodeDir = outputDir;
             }
         } catch (Exception e) {
-            log.error("配置加载失败:local.properties", e);
+            log.error(Messages.log("data.props.log.localLoadFailed"), e);
             System.exit(0);
         }
     }
@@ -66,10 +68,10 @@ public class LocalProperties {
 
     public static void save() throws IOException {
         try {
-            prop.store(new OutputStreamWriter(Files.newOutputStream(Paths.get("local.properties")), "GBK"), "项目目录");
+            prop.store(new OutputStreamWriter(Files.newOutputStream(Paths.get("local.properties")), "GBK"), "项目目录"); // i18n-ignore: 写入 local.properties 的文件注释
         } catch (IOException e) {
             String userDir = System.getProperty("user.dir");
-            prop.store(new OutputStreamWriter(Files.newOutputStream(Paths.get(userDir, "local.properties")), "GBK"), "项目目录");
+            prop.store(new OutputStreamWriter(Files.newOutputStream(Paths.get(userDir, "local.properties")), "GBK"), "项目目录"); // i18n-ignore: 写入 local.properties 的文件注释
         }
     }
 

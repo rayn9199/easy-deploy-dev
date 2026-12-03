@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.common;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -148,10 +150,10 @@ public abstract class BaseSettingDialog {
             textField.setText(initialDir);
         }
 
-        Button selectBtn = new Button("选择目录");
+        Button selectBtn = new Button(Messages.get("ui.chooseDirectory"));
         selectBtn.setOnAction(e -> {
             DirectoryChooser chooser = new DirectoryChooser();
-            chooser.setTitle("选择目录");
+            chooser.setTitle(Messages.get("ui.chooseDirectory"));
             if (textField.getText() != null && !textField.getText().isEmpty()) {
                 File current = new File(textField.getText());
                 if (current.exists()) {
@@ -207,11 +209,11 @@ public abstract class BaseSettingDialog {
      * 添加保存按钮
      */
     private void addSaveButton() {
-        Button saveButton = new Button("保存设置");
+        Button saveButton = new Button(Messages.get("common.saveSettings"));
         saveButton.setOnAction(e -> {
             if (onSave()) {
                 dialogStage.close();
-                showSuccessAlert("设置已保存！");
+                showSuccessAlert(Messages.get("common.settingsSaved"));
             }
         });
         gridPane.add(saveButton, 1, currentRow, 2, 1);
@@ -222,7 +224,7 @@ public abstract class BaseSettingDialog {
      */
     protected void showSuccessAlert(String message) {
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("保存成功");
+        alert.setTitle(Messages.get("common.saveSuccess"));
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
@@ -233,7 +235,7 @@ public abstract class BaseSettingDialog {
      */
     protected void showErrorAlert(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle("错误");
+        alert.setTitle(Messages.get("common.error"));
         alert.setHeaderText(title);
         alert.setContentText(message);
         alert.showAndWait();
