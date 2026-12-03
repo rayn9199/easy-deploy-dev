@@ -597,11 +597,72 @@ public class EasyHostSettingMenu {
     }
 
     private void showAlert(Alert.AlertType type, String title, String message) {
+        showAlert(null, type, title, message);
+    }
+
+    /**
+     * 弹出提示；指定 owner 时提示框显示在该窗口之上（macOS 上模态子窗口会遮住无 owner 的提示框）
+     */
+    private void showAlert(Stage owner, Alert.AlertType type, String title, String message) {
         Alert alert = new Alert(type);
+        if (owner != null) {
+            alert.initOwner(owner);
+        }
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private static String trim(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    /**
+     * 校验服务器表单，返回第一条错误信息，全部通过返回 null
+     */
+    static String validateHost(String env, String ip, String port, String username, String password,
+                               String baseDir, String backupDir) {
+        if (env == null || env.isBlank()) {
+            return "请先在左侧选择一个分组";
+        }
+        if (ip.isEmpty()) {
+            return "请填写服务器IP";
+        }
+        int portNumber;
+        try {
+            portNumber = Integer.parseInt(port);
+        } catch (NumberFormatException e) {
+            return "请填写正确的服务器端口";
+        }
+        if (portNumber < 1 || portNumber > 65535) {
+            return "服务器端口必须在 1-65535 之间";
+        }
+        if (username.isEmpty()) {
+            return "请填写用户名";
+        }
+        if (password == null || password.isEmpty()) {
+            return "请填写密码";
+        }
+        if (!baseDir.startsWith("/")) {
+            return "部署根目录必须是以 / 开头的绝对路径";
+        }
+        if (!backupDir.startsWith("/")) {
+            return "备份根目录必须是以 / 开头的绝对路径";
+        }
+        if (baseDir.contains("${") || backupDir.contains("${")) {
+            return "请把目录中的 ${hostUser} 替换为实际路径";
+        }
+        return null;
+    }
+
+    private static String rootMessage(Throwable e) {
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String message = root.getMessage();
+        return message == null ? root.getClass().getSimpleName() : message;
     }
 
     /**
@@ -674,9 +735,20 @@ public class EasyHostSettingMenu {
 
     public void popupHostPan(boolean isEdit) {
         HostServerConfig selectedHost = tableView.getSelectionModel().getSelectedItem();
+        String title = groupListView.getSelectionModel().getSelectedItem();
+        // 服务器必须属于一个分组（easy_host.env 不能为空）
+        if (!isEdit && (title == null || title.isBlank())) {
+            showAlert(this.settingsStage, Alert.AlertType.WARNING, "提示",
+                    leftItems.isEmpty() ? "还没有分组，请先点击左侧“新建分组”，输入名称后按回车"
+                            : "请先在左侧选择一个分组");
+            return;
+        }
+        if (isEdit && selectedHost == null) {
+            showAlert(this.settingsStage, Alert.AlertType.WARNING, "提示", "请先在列表中选择要编辑的服务器");
+            return;
+        }
         // 创建一个新的窗口（Stage）
         Stage settingsStage = new Stage();
-        String title = groupListView.getSelectionModel().getSelectedItem();
 
         // 设置窗口的标题
         settingsStage.setTitle(title);
@@ -859,29 +931,38 @@ public class EasyHostSettingMenu {
 
 
         saveButton.setOnAction(event -> {
-            String env = groupListView.getSelectionModel().getSelectedItem();
+            // 分组以打开窗口时选中的为准（窗口标题），编辑时以主机自身的分组为准
+            String env = isEdit && selectedHost != null ? selectedHost.getEnv() : title;
             // 获取数据
-            String hostname = hostNameTextField.getText();
-            String hostIP = hostIPTextField.getText();
-            String port = portTextField.getText();
-            String username = usernameField.getText();
+            String hostname = trim(hostNameTextField.getText());
+            String hostIP = trim(hostIPTextField.getText());
+            String port = trim(portTextField.getText());
+            String username = trim(usernameField.getText());
             String password = passwordField.getText();
-            String baseDir = baseDirField.getText();
-            String backupDir = backupDirField.getText();
+            String baseDir = trim(baseDirField.getText());
+            String backupDir = trim(backupDirField.getText());
 
+            String error = validateHost(env, hostIP, port, username, password, baseDir, backupDir);
+            if (error != null) {
+                showAlert(settingsStage, Alert.AlertType.WARNING, "保存提示", error);
+                return;
+            }
+
+            int hostId;
             try {
                 password = RSAUtils.encrypt(password);
+                if (isEdit) {
+                    multiEnvManager.updateHost(selectedHost.getId(), env, hostname, hostIP, Integer.parseInt(port), username, password, baseDir, backupDir);
+                    hostId = selectedHost.getId();
+                } else {
+                    multiEnvManager.addHost(env, hostname, hostIP, Integer.parseInt(port), username, password, baseDir, backupDir);
+                    // 新增后回查主机ID，用于保存钩子配置
+                    hostId = findHostId(env, hostIP, username);
+                }
             } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-            int hostId = -1;
-            if (isEdit) {
-                multiEnvManager.updateHost(selectedHost.getId(), env, hostname, hostIP, Integer.parseInt(port), username, password, baseDir, backupDir);
-                hostId = selectedHost.getId();
-            } else {
-                multiEnvManager.addHost(env, hostname, hostIP, Integer.parseInt(port), username, password, baseDir, backupDir);
-                // 新增后回查主机ID，用于保存钩子配置
-                hostId = findHostId(env, hostIP, username);
+                log.error("保存服务器失败: env={}, ip={}", env, hostIP, e);
+                showAlert(settingsStage, Alert.AlertType.ERROR, "保存失败", "保存服务器失败：\n" + rootMessage(e));
+                return;
             }
             // 保存钩子配置（前置/后置钩子、超时时间、增量同步开关）
             saveHookConfig(hostId, preHookField.getText(), postHookField.getText(),
@@ -889,13 +970,8 @@ public class EasyHostSettingMenu {
             refreshHost();
             fireHostChangedListener();
 
-            // 打印保存的数据（可以改为实际保存到配置文件的逻辑）
             settingsStage.close();
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
-            alert.setTitle("保存成功");
-            alert.setHeaderText(null);
-            alert.setContentText(isEdit ? "修改成功！" : "新增成功！");
-            alert.showAndWait();
+            showAlert(this.settingsStage, Alert.AlertType.INFORMATION, "保存成功", isEdit ? "修改成功！" : "新增成功！");
         });
 
         // 创建场景和设置
