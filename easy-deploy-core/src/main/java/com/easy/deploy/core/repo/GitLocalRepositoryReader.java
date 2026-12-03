@@ -18,7 +18,7 @@ public class GitLocalRepositoryReader implements ILocalRepositoryReader{
     public LocalRepoInfo read(String localDir) {
         LocalRepoInfo repoInfo = new LocalRepoInfo();
         // 1. 打开本地 Git 仓库
-        File repoDir = new File( localDir + "\\.git");
+        File repoDir = new File(localDir, ".git");
         try (Repository repository = new FileRepositoryBuilder()
                 .setGitDir(repoDir)
                 .build()) {

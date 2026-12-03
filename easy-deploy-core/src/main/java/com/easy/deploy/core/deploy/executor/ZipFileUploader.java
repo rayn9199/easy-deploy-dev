@@ -1,5 +1,8 @@
 package com.easy.deploy.core.deploy.executor;
 
+import com.easy.deploy.core.util.AppPaths;
+import com.easy.deploy.core.util.OsUtils;
+
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
 import com.easy.deploy.core.deploy.event.EasyDeployEvent;
 import com.easy.deploy.core.deploy.event.EasyDeployListener;
@@ -34,7 +37,7 @@ public class ZipFileUploader {
     /**
      * 打包输出根目录（用户桌面下的 easy-deploy-package 目录）
      */
-    private static final String PACKAGE_OUTPUT_DIR = "easy-deploy-package";
+    private static final String PACKAGE_OUTPUT_DIR = AppPaths.resolve("easy-deploy-package").getAbsolutePath();
 
     /**
      * 临时暂存目录
@@ -214,28 +217,26 @@ public class ZipFileUploader {
     }
 
     public File generateDeskFile(String destFilePath) {
-        int dest = destFilePath.lastIndexOf("/");
-        if (dest == -1) {
-            dest = destFilePath.lastIndexOf("\\");
-        }
-        String destDir = destFilePath.substring(0, dest);
-        File dir = new File(destDir);
-        if (!dir.exists()) {
+        File file = new File(destFilePath);
+        File dir = file.getAbsoluteFile().getParentFile();
+        if (dir != null && !dir.exists()) {
             dir.mkdirs();
         }
-        return new File(destFilePath);
+        return file;
     }
 
     private void printFileList() {
         fireDeployEvent("--------------------------------------------------------------------------------------------------------------------------------");
         fireDeployEvent("文件清单：");
         boolean success = false;
-        try {
-            printFileListWithCmd();
-            success = true;
-        } catch (IOException | InterruptedException e) {
-            e.printStackTrace();
-            fireDeployEvent("文件输出失败，重新输出");
+        // Windows 优先用系统 tree 命令；其他系统没有统一的 tree 命令，直接用 Java 输出
+        if (OsUtils.isWindows()) {
+            try {
+                printFileListWithCmd();
+                success = true;
+            } catch (IOException | InterruptedException e) {
+                log.debug("tree 命令执行失败，改用 Java 输出", e);
+            }
         }
         if (!success) {
             try {
@@ -249,7 +250,7 @@ public class ZipFileUploader {
 
     private void printFileListWithCmd() throws IOException, InterruptedException {
         StringBuilder fileTree = new StringBuilder();
-        Process exec = Runtime.getRuntime().exec(String.format("cmd /c tree /f \"%s\"", outputCodeDir));
+        Process exec = new ProcessBuilder("cmd", "/c", "tree", "/f", outputCodeDir).start();
         InputStream inputStream = exec.getInputStream();
         BufferedReader br = new BufferedReader(new InputStreamReader(inputStream, "GBK"));
         String s;

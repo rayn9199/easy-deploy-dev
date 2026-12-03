@@ -39,7 +39,7 @@ public class GitLocalRepoFileReader implements ILocalRepoFileReader {
         List<CommitLogFile> localList = new ArrayList<>();
         RepositoryConfig repositoryConfig = multiRepoManager.getCurrentRepo().getRepositoryConfig();
         // 1. 打开本地 Git 仓库
-        File repoDir = new File( repositoryConfig.getLocalRepoRoot() + "\\.git");
+        File repoDir = new File(repositoryConfig.getLocalRepoRoot(), ".git");
         try (Repository repository = new FileRepositoryBuilder()
                 .setGitDir(repoDir)
                 .build();
@@ -69,13 +69,11 @@ public class GitLocalRepoFileReader implements ILocalRepoFileReader {
         List<CommitLogFile> fileList = new ArrayList<>();
         String localRepoRoot = multiRepoManager.getCurrentRepo().getRepositoryConfig().getLocalRepoRoot();
         for (String path : pathList) {
-            path = path.replaceAll("/", Matcher.quoteReplacement(File.separator));
-            String localAbsPath = localRepoRoot + "\\" + path;
+            String localAbsPath = PathUtils.toLocalPath(localRepoRoot, path);
             CommitLogFile commitLogFile = new CommitLogFile();
             commitLogFile.setLocalAbsPath(localAbsPath);
             commitLogFile.setLocalRelPath(PathUtils.toRelativePath(localAbsPath, localRepoRoot));
-            String extension = localAbsPath.substring(localAbsPath.lastIndexOf(".") + 1);
-            commitLogFile.setExtension(extension);
+            commitLogFile.setExtension(PathUtils.getExtension(localAbsPath));
             File localFile = new File(localAbsPath);
             commitLogFile.setLastModifyTime(localFile.lastModified());
             commitLogFile.setRepoAbsPath(localAbsPath);

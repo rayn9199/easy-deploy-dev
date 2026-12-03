@@ -8,3 +8,6 @@ setting.db*
 /runtime
 /app
 /EasyDeploy
+/dist
+/.easy-deploy-cache
+/easy-deploy-package

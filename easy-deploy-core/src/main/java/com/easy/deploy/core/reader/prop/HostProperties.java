@@ -39,7 +39,7 @@ public class HostProperties {
         try {
             String userDir = System.getProperty("user.dir");
             if(in == null) {
-                File configFile = new File(userDir + "\\host.properties");
+                File configFile = new File(userDir, "host.properties");
                 in = Files.newInputStream(configFile.toPath());
             }
             prop.load(in);

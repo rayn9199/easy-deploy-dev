@@ -54,20 +54,18 @@ public class EasyIdeaGlobalConfigManager {
     public void init() {
         easyIdeaVersionMap = EasyIdeaGlobalConfigReader.readIdeaVersions();
         String currentVersion = getCurrentVersion();
-        boolean success = false;
-        if (currentVersion != null) {
-            try {
-                changeCurrentIdeaVersion(easyIdeaVersionMap.get(currentVersion));
-                success = true;
-            } catch (Exception e) {
-                System.out.println(e);
-            }
-
+        if (currentVersion != null && easyIdeaVersionMap.containsKey(currentVersion)) {
+            changeCurrentIdeaVersion(easyIdeaVersionMap.get(currentVersion));
+            return;
         }
-        if (!success) {
-            List<EasyIdeaVersion> ideaVersionList = getIdeaVersionList();
-            changeCurrentIdeaVersion(easyIdeaVersionMap.get(ideaVersionList.get(0).getName()));
+        List<EasyIdeaVersion> ideaVersionList = getIdeaVersionList();
+        if (ideaVersionList.isEmpty()) {
+            // 没有安装 IDEA 时不影响启动：JDK 改为从 JAVA_HOME / 系统已安装的 JDK 中查找
+            log.info("未找到 IntelliJ IDEA 配置目录，编译将使用系统 JDK");
+            jdkMap = new HashMap<>();
+            return;
         }
+        changeCurrentIdeaVersion(ideaVersionList.get(0));
 
     }
 
@@ -95,6 +93,9 @@ public class EasyIdeaGlobalConfigManager {
     }
 
     public void changeCurrentIdeaVersion(EasyIdeaVersion version) {
+        if (version == null) {
+            return;
+        }
         saveCurrentIdeaVersion(version);
         this.currentIdeaVersion = version;
         jdkMap = EasyIdeaGlobalConfigReader.readJdkMap(this.currentIdeaVersion.getPath());
@@ -110,9 +111,9 @@ public class EasyIdeaGlobalConfigManager {
             }
             if (!name.equals("currentEnv")) {
                 if (currentEnv != null) {
-                    dbManager.update("update easy_current_env set current_env='" + name + "' where env_type='idea'");
+                    dbManager.updateWithParams("update easy_current_env set current_env=? where env_type='idea'", name);
                 } else {
-                    dbManager.update("insert into easy_current_env(current_env, env_type) values ('" + name + "','idea')");
+                    dbManager.updateWithParams("insert into easy_current_env(current_env, env_type) values (?,'idea')", name);
                 }
             }
         } catch (Exception e) {

@@ -35,7 +35,7 @@ public class MSVNProperties {
         try {
             String userDir = System.getProperty("user.dir");
             if(in == null) {
-                File configFile = new File(userDir + "\\svn.properties");
+                File configFile = new File(userDir, "svn.properties");
                 in = Files.newInputStream(configFile.toPath());
             }
             prop.load(in);

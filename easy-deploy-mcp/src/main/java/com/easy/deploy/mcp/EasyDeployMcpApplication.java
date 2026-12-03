@@ -1,5 +1,6 @@
 package com.easy.deploy.mcp;
 
+import com.easy.deploy.core.util.AppPaths;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -17,6 +18,8 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 public class EasyDeployMcpApplication {
 
     public static void main(String[] args) {
+        // MCP 客户端启动时的工作目录不固定，与桌面端使用同一套数据目录规则
+        AppPaths.applySpringDefaults("easy-deploy-mcp.log");
         SpringApplication app = new SpringApplication(EasyDeployMcpApplication.class);
         app.setWebApplicationType(WebApplicationType.NONE);
         app.run(args);

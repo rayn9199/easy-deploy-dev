@@ -1,5 +1,7 @@
 package com.easy.deploy.core.deploy.hook;
 
+import com.easy.deploy.core.util.OsUtils;
+
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.Session;
 import org.slf4j.Logger;
@@ -158,16 +160,14 @@ public class EasyHookExecutor {
     }
 
     /**
-     * 构建本地命令执行进程（Windows使用cmd，其他系统使用sh）
+     * 构建本地命令执行进程
+     * Windows 用 cmd /c；macOS 用登录 shell（加载 ~/.zprofile 等，从 Finder 启动时也能找到 mvn、npm）；Linux 用 sh -c
      */
     private static ProcessBuilder buildLocalProcess(String command) {
-        if (isWindows()) {
-            return new ProcessBuilder("cmd", "/c", command);
-        }
-        return new ProcessBuilder("sh", "-c", command);
+        return new ProcessBuilder(OsUtils.shellCommand(command));
     }
 
     private static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase().contains("win");
+        return OsUtils.isWindows();
     }
 }

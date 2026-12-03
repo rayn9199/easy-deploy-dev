@@ -33,7 +33,7 @@ public class EasyDeployLogPan {
         logArea =  new TextArea();
         logArea.setEditable(true);
         logArea.setPromptText("操作日志...");
-        logArea.setStyle("-fx-focus-color: transparent; -fx-font-family: 'Consolas', monospace;"); // 使用等宽字体
+        logArea.setStyle("-fx-focus-color: transparent; -fx-font-family: 'Consolas', 'Menlo', 'Monaco', monospace;"); // 使用等宽字体
         EasyFileDeployer.addMessageListener(message -> {
             Object messageObj = message.getSource();
             if (messageObj instanceof EasyLogMessage) {

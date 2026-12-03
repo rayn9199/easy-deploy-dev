@@ -32,7 +32,7 @@ public class LocalProperties {
         try {
             String userDir = System.getProperty("user.dir");
             if(in == null) {
-                File configFile = new File(userDir + "\\local.properties");
+                File configFile = new File(userDir, "local.properties");
                 in = Files.newInputStream(configFile.toPath());
             }
             prop.load(in);
@@ -69,7 +69,7 @@ public class LocalProperties {
             prop.store(new OutputStreamWriter(Files.newOutputStream(Paths.get("local.properties")), "GBK"), "项目目录");
         } catch (IOException e) {
             String userDir = System.getProperty("user.dir");
-            prop.store(new OutputStreamWriter(Files.newOutputStream(Paths.get(userDir + "\\local.properties")), "GBK"), "项目目录");
+            prop.store(new OutputStreamWriter(Files.newOutputStream(Paths.get(userDir, "local.properties")), "GBK"), "项目目录");
         }
     }
 

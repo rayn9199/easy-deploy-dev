@@ -20,11 +20,14 @@ EasyDeploy 是一个轻量级的部署工具，主要用于管理代码仓库、
 - **凭证管理**：AES/GCM 加密存储，旧格式密文自动迁移
 - **MCP Server**：7 个 MCP 工具，支持 dry-run 预演、路径黑名单、全量操作审计
 - **导入导出**：支持仓库配置和服务器配置的导入导出
+- **编译变更的 Java 文件**：右键文件选择“编译”。支持 Maven 多模块项目、只有 IDEA 配置的项目和 `src` + `lib` 结构的普通项目，见[支持的项目结构](#支持的项目结构)
+- **Windows 和 macOS**：桌面端、编译、钩子和打包脚本在两个系统上都可以使用。Linux 也能用，但测试较少
 
 ## 系统要求
 
-- Java 21 或更高版本
-- Maven 3.6+
+- 运行 EasyDeploy 需要 Java 21 或更高版本
+- 构建 EasyDeploy 需要 Maven 3.6+
+- 在应用内编译 Maven 项目时，本机需要安装 `mvn`。查找顺序：项目的 Maven Wrapper（`mvnw`）、`MAVEN_HOME`、`PATH`、Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）、IntelliJ IDEA 自带的 Maven。可以用 `-Deasy.deploy.mvn=/path/to/mvn` 指定
 
 ## 快速开始
 
@@ -56,6 +59,12 @@ java -jar easy-deploy-app/target/easy-deploy-0.1.jar
 
 Windows 下也可使用 `package-exe.bat` 通过 jpackage 生成免安装 EXE（内嵌 JRE）。
 
+macOS 下使用 `package-mac.sh` 通过 jpackage 生成 `dist/EasyDeploy.app`（内嵌 JRE），执行 `./package-mac.sh dmg` 生成 `.dmg`。
+脚本使用 `JAVA_HOME`，没有设置时使用 `/usr/libexec/java_home` 找到的 JDK 21。
+生成的应用没有签名，第一次打开时请在访达中右键点击它，选择“打开”。
+
+macOS 下刷新快捷键是 **Cmd+R**，**F5** 在两个系统上都可以用。
+
 ### 4. 运行 MCP Server（可选）
 
 ```bash
@@ -69,6 +78,46 @@ claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
 ```
 
 其他 MCP 客户端（Claude Desktop、Cursor 等）参考各自的 stdio server 配置方式，命令同上。
+
+## 支持的项目结构
+
+选择仓库时，以及按 F5（Cmd+R）刷新时，EasyDeploy 会读取当前仓库的模块结构，按以下顺序取第一个适用的来源：
+
+1. **Maven**（仓库根目录有 `pom.xml`）。直接解析 pom 文件，这一步不需要执行 `mvn`。支持：
+   - 多模块、多层嵌套的聚合项目，包括只在 profile 中声明的模块
+   - parent 继承：本地父 pom，或本地 Maven 仓库中的父 pom（例如 `spring-boot-starter-parent`）
+   - `${...}` 属性
+   - 自定义的 `sourceDirectory`、`outputDirectory`、`resources`
+   - `build-helper-maven-plugin` 增加的源码目录和资源目录
+   - `target/generated-sources` 下生成的源码
+   - `maven-compiler-plugin` 的 `source`、`target`、`release`、`encoding`、`parameters`、`annotationProcessorPaths`（例如 Lombok）
+   - `war` 模块（`src/main/webapp`）
+2. **IntelliJ IDEA**（`.idea/modules.xml`）。读取每个 `.iml` 文件中的源码目录、资源目录、输出目录、JDK、模块依赖、模块库和项目库。与 Maven 模块目录相同的 IDEA 模块会合并，JDK 以 IDEA 中的设置为准
+3. **普通结构**。两种配置都没有时，把仓库根目录当成一个模块：源码在 `src/main/java` 或 `src`，输出到 `out/production/<名称>`。`lib`、`libs`、`WEB-INF/lib` 目录下的 jar 会加入 classpath
+
+### 编译
+
+编译时用 `javac` 编译选中的那个 `.java` 文件。classpath 包括模块自己的输出目录，以及：
+
+- **Maven 模块**：Maven 解析出的依赖。EasyDeploy 对整个项目执行一次 `mvn compile dependency:build-classpath -Dmaven.main.skip=true`，不会真正编译或 install。同项目的其他模块解析为它们的 `target/classes` 目录。结果缓存在 `.easy-deploy-cache` 中，任何 `pom.xml` 改动后自动重新解析。第一次解析可能比较慢
+- **IDEA 模块**：所依赖模块的输出目录，以及模块的库
+
+JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上用 `/usr/libexec/java_home` 查找，然后依次是 `JAVA_HOME`、运行 EasyDeploy 的 JDK。版本低于模块语言级别的 JDK 会被跳过。
+
+引用其他模块的类时，那个模块需要至少编译过一次。如果被依赖模块的 `target/classes` 是空的，请先执行 `mvn compile`（或在 IDEA 中 Build）。
+
+### 发布路径
+
+远程路径相对于服务器的“项目根目录”，所有模块都发布到同一个根目录：
+
+| 本地文件 | 远程路径 |
+|---|---|
+| 源码目录下的 `.java` | 对应的 `.class` 及其内部类，按包路径，例如 `com/acme/order/OrderService.class` |
+| 源码目录或资源目录下的其他文件 | 相对该目录的路径，例如 `mapper/OrderMapper.xml` |
+| `war` 模块 `src/main/webapp` 下的文件 | 相对 `webapp` 的路径，例如 `WEB-INF/web.xml` |
+| 其他文件 | 相对仓库根目录的路径，去掉开头的 `src/` |
+
+这种结构适合服务器上的项目根目录是解压后的 `WEB-INF/classes`（或应用优先于 jar 加载的 classes 目录）的部署方式。
 
 ## 主要功能
 
@@ -137,6 +186,14 @@ claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
 
 项目使用 SQLite 作为本地数据库，配置信息存储在 `setting.db` 文件中。
 
+`setting.db`、`logs/`、`easy-deploy-package/`（打包输出的 zip）和 `.easy-deploy-cache/` 存放在数据目录中：
+
+- 指定了 `-Deasy.deploy.home=<目录>` 时，使用该目录
+- 否则，工作目录可写时使用工作目录（与旧版本一致，已有的 `setting.db` 不受影响）
+- 否则（例如在 macOS 访达中打开 `.app`），使用用户数据目录：macOS 为 `~/Library/Application Support/EasyDeploy`，Windows 为 `%APPDATA%\EasyDeploy`，Linux 为 `~/.local/share/EasyDeploy`
+
+桌面端和 MCP Server 使用同一套规则。要让两者共用一个 `setting.db`，请在同一个目录下启动，或为两者指定相同的 `-Deasy.deploy.home`。
+
 ### 主要配置表
 
 - `easy_repo`：仓库配置表
@@ -200,6 +257,13 @@ claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
 - 确认本地文件路径正确
 - 查看日志信息定位具体错误
 
+### 编译失败
+
+- “不在任何模块的源码目录下”：检查 `pom.xml` 或 IDEA 模块配置，修改后按 F5（Cmd+R）刷新
+- “无法解析 Maven 依赖”：在项目根目录执行 `mvn compile` 确认项目本身能构建；找不到 `mvn` 时用 `-Deasy.deploy.mvn` 指定
+- “程序包 xxx 不存在”：被依赖的模块还没编译过，先执行 `mvn compile` 或在 IDEA 中 Build
+- “找不到 javac”：安装 JDK，设置 `JAVA_HOME`，或在 IDEA 中为项目配置 SDK
+
 ### 备份恢复失败
 
 - 检查备份文件是否存在
@@ -208,7 +272,7 @@ claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
 
 ## 日志管理
 
-- 桌面端日志位于 `logs/easy-deploy.log`，MCP 日志位于 `logs/easy-deploy-mcp.log`
+- 桌面端日志位于数据目录下的 `logs/easy-deploy.log`，MCP 日志位于 `logs/easy-deploy-mcp.log`（数据目录见[配置说明](#配置说明)）
 - 支持按日期滚动的日志文件
 - 记录所有操作和错误信息
 

@@ -8,9 +8,9 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import com.easy.deploy.core.reader.constant.IdeaConstant;
+import com.easy.deploy.core.util.OsUtils;
+import com.easy.deploy.core.util.XmlUtils;
 
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.util.*;
 
@@ -21,15 +21,16 @@ public class EasyIdeaGlobalConfigReader {
 
     public static Map<String, EasyIdeaVersion> readIdeaVersions() {
         Map<String, EasyIdeaVersion> ideaVersionMap = new HashMap<>();
-        String ideaConfDirPath = userHome + "\\AppData\\Roaming\\JetBrains";
-        File ideaConfDir = new File(ideaConfDirPath);
+        // Windows: %APPDATA%/JetBrains；macOS: ~/Library/Application Support/JetBrains；Linux: ~/.config/JetBrains
+        File ideaConfDir = OsUtils.jetBrainsConfigDir();
         File[] subDirs = ideaConfDir.listFiles();
         if (subDirs == null) {
             return ideaVersionMap;
         }
         for (File subDir: subDirs) {
             String versionName = subDir.getName();
-            if (subDir.isFile() || (!versionName.contains("IntelliJIdea") && !versionName.contains("IdeaIC"))) {
+            if (subDir.isFile() || (!versionName.contains("IntelliJIdea") && !versionName.contains("IdeaIC")
+                    && !versionName.contains("IdeaIU"))) {
                 continue;
             }
             EasyIdeaVersion version = new EasyIdeaVersion();
@@ -47,11 +48,12 @@ public class EasyIdeaGlobalConfigReader {
     public static Map<String, String> readJdkMap(String ideaAbsPath) {
         Map<String, String> jdkMap = new HashMap<>();
 
-        File modulesXml = new File(ideaAbsPath + "\\options\\jdk.table.xml");
+        File modulesXml = new File(ideaAbsPath, "options" + File.separator + "jdk.table.xml");
+        if (!modulesXml.isFile()) {
+            return jdkMap;
+        }
         try {
-            // 解析 XML 文件
-            DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
-            Document document = builder.parse(modulesXml);
+            Document document = XmlUtils.parse(modulesXml);
             NodeList componentNodeList = document.getElementsByTagName("component");
             if (componentNodeList.getLength() == 0) {
                 return jdkMap;
@@ -80,12 +82,12 @@ public class EasyIdeaGlobalConfigReader {
                 if (jdkPath == null) {
                     continue;
                 }
-                jdkPath = jdkPath.replace("$USER_HOME$", userHome);
+                jdkPath = jdkPath.replace("$USER_HOME$", userHome).replace('/', File.separatorChar);
                 jdkMap.put(jdkName, jdkPath);
             }
 
         } catch (Exception e) {
-            e.printStackTrace();
+            log.warn("读取 IDEA JDK 配置失败: {}", modulesXml, e);
         }
         return jdkMap;
     }
