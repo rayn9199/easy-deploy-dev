@@ -56,7 +56,7 @@ public class GitCommitLogReader implements ICommitLogReader {
         List<CommitLogEntity> entityList = new ArrayList<>();
         RepositoryConfig repositoryConfig = multiRepoManager.getCurrentRepo().getRepositoryConfig();
         // 1. 打开本地 Git 仓库
-        File repoDir = new File( repositoryConfig.getLocalRepoRoot() + "\\.git");
+        File repoDir = new File(repositoryConfig.getLocalRepoRoot(), ".git");
         try (Repository repository = new FileRepositoryBuilder()
                 .setGitDir(repoDir)
                 .build();

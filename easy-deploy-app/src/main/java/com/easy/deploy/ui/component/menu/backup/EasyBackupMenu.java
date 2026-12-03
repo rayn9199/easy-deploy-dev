@@ -1,5 +1,6 @@
 package com.easy.deploy.ui.component.menu.backup;
 
+import com.easy.deploy.core.util.LocalUserResolver;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
 import javafx.collections.FXCollections;
@@ -191,10 +192,8 @@ public class EasyBackupMenu {
     private void loadBackupData() {
         try {
             // 获取当前用户名
-            String currentUser = System.getenv("USERNAME");
-            if (currentUser == null || currentUser.isEmpty()) {
-                currentUser = System.getProperty("user.name");
-            }
+            // 与发布时写入备份记录的用户名规则一致（Windows USERNAME，macOS/Linux USER）
+            String currentUser = LocalUserResolver.resolve("unknown");
 
             // 根据当前用户名查询备份任务
             List<EasyBackupTask> tasks = backupManager.queryTaskInfoByUser(currentUser);

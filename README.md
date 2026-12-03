@@ -27,11 +27,14 @@ Set up your servers in the desktop app, and an AI agent can use them right away.
 - **Package-only mode**: collect the selected files into a zip, laid out like the remote directory, without connecting to any server.
 - **Credential storage**: passwords are encrypted with AES/GCM. Old-format values are migrated on startup. See [Known limitations](#known-limitations).
 - **Import and export**: export and import repository and server settings.
+- **Compile changed Java files**: right-click a file and choose **编译 (Compile)**. Works with Maven multi-module projects, IDEA-only projects and plain `src` + `lib` projects. See [Supported project layouts](#supported-project-layouts).
+- **Windows and macOS**: the desktop app, compile step, hooks and packaging script work on both. Linux works too but is not tested as much.
 
 ## Requirements
 
-- Java 21 or later
-- Maven 3.6 or later
+- Java 21 or later to run EasyDeploy
+- Maven 3.6 or later to build it
+- To compile Maven projects from inside the app, `mvn` must be installed on the same machine. EasyDeploy looks for the project's Maven Wrapper (`mvnw`) first, then `MAVEN_HOME`, `PATH`, Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) and the Maven bundled with IntelliJ IDEA. Set `-Deasy.deploy.mvn=/path/to/mvn` to choose one.
 
 ## Quick start
 
@@ -58,6 +61,12 @@ mvn spring-boot:run -pl easy-deploy-app
 On Windows, `package-exe.bat` builds a standalone EXE with `jpackage` (it bundles a JRE).
 Edit `JAVA_HOME` and `MAVEN_HOME` at the top of the script first.
 
+On macOS, `package-mac.sh` builds `dist/EasyDeploy.app` with `jpackage` (it bundles a JRE). Run `./package-mac.sh dmg` to build a `.dmg` instead.
+It uses `JAVA_HOME`, or the JDK 21 that `/usr/libexec/java_home` finds.
+The app is not signed. On first start, right-click it in Finder and choose **Open**.
+
+On macOS, press **Cmd+R** to refresh. **F5** still works on both systems.
+
 ### First use
 
 1. On first start, the app asks you to add a repository. Choose a local Git or SVN working copy. The type is detected for you.
@@ -75,6 +84,47 @@ Edit `JAVA_HOME` and `MAVEN_HOME` at the top of the script first.
 5. Run the post-deploy hook, if set. If it fails, EasyDeploy shows a warning. It does not roll back.
 
 Backups are stored per user. You can see your own deployment records and roll back from the **备份管理 (Backup management)** menu.
+
+## Supported project layouts
+
+EasyDeploy reads the structure of the current repository when you select it, and again when you press F5 (Cmd+R).
+It uses the first source that applies:
+
+1. **Maven** (`pom.xml` in the repository root). EasyDeploy reads the pom files directly, so `mvn` is not needed for this step. It supports:
+   - multi-module and nested aggregator projects, including modules declared only in profiles
+   - parent inheritance, from a local parent pom or from the local Maven repository (for example `spring-boot-starter-parent`)
+   - `${...}` properties
+   - custom `sourceDirectory`, `outputDirectory` and `resources`
+   - extra source and resource directories from `build-helper-maven-plugin`
+   - generated sources under `target/generated-sources`
+   - `source`, `target`, `release`, `encoding`, `parameters` and `annotationProcessorPaths` (for example Lombok) from `maven-compiler-plugin`
+   - `war` modules (`src/main/webapp`)
+2. **IntelliJ IDEA** (`.idea/modules.xml`). EasyDeploy reads each `.iml` file: source and resource folders, output folder, JDK, module dependencies, module libraries and project libraries. IDEA modules with the same directory as a Maven module are merged, and the JDK chosen in IDEA wins.
+3. **Plain layout**. With neither file, the repository root is one module: `src/main/java` or `src`, output to `out/production/<name>`. Jars in `lib`, `libs` and `WEB-INF/lib` directories are added to the classpath.
+
+### Compile
+
+The compile step builds one changed `.java` file with `javac`. The classpath is the module's own output directory, plus:
+
+- **Maven modules**: the dependencies Maven resolves. EasyDeploy runs `mvn compile dependency:build-classpath -Dmaven.main.skip=true` once for the whole project. Nothing is compiled or installed. Sibling modules resolve to their `target/classes` directories. The result is cached in `.easy-deploy-cache` and is refreshed when any `pom.xml` changes. The first run can take a while.
+- **IDEA modules**: the output directories of the modules it depends on, and its libraries.
+
+The JDK comes from the module's SDK in IDEA. If IDEA has none, EasyDeploy uses `/usr/libexec/java_home` on macOS, then `JAVA_HOME`, then the JDK that runs EasyDeploy. It skips any JDK older than the module's language level.
+
+A module can only use classes from another module after that module has been compiled once. If `target/classes` of a dependency is empty, run `mvn compile` (or Build in IDEA) first.
+
+### Deployed paths
+
+Paths are relative to the server's project root directory. Every module deploys into the same root.
+
+| Local file | Remote path |
+|---|---|
+| `.java` in a source directory | the `.class` file and its inner classes, by package, for example `com/acme/order/OrderService.class` |
+| Other file in a source or resource directory | its path inside that directory, for example `mapper/OrderMapper.xml` |
+| File in a `war` module's `src/main/webapp` | its path inside `webapp`, for example `WEB-INF/web.xml` |
+| Any other file | its path from the repository root, without a leading `src/` |
+
+This layout fits a deployment where the server's project root is an exploded `WEB-INF/classes` (or a classes directory that the application loads before its jars).
 
 ## MCP server
 
@@ -121,6 +171,14 @@ Logs go to `logs/easy-deploy-mcp.log`. In stdio mode, standard output carries th
 
 EasyDeploy keeps its settings in a local SQLite database, `setting.db`.
 
+`setting.db`, `logs/`, `easy-deploy-package/` (zip output) and `.easy-deploy-cache/` are stored in the data directory:
+
+- If you set `-Deasy.deploy.home=<dir>`, that directory.
+- Otherwise the working directory, if it can be written to. This is how earlier versions worked, so an existing `setting.db` keeps working.
+- Otherwise, for example when you start the macOS `.app` from Finder, the user data directory: `~/Library/Application Support/EasyDeploy` on macOS, `%APPDATA%\EasyDeploy` on Windows, `~/.local/share/EasyDeploy` on Linux.
+
+The desktop app and the MCP server follow the same rule. To make them share one `setting.db`, start both from the same directory, or give both the same `-Deasy.deploy.home`.
+
 | Table | Content |
 |---|---|
 | `easy_repo` | Repositories |
@@ -139,7 +197,9 @@ Please read this before you use EasyDeploy on important servers.
 
 - **The encryption key is in the source code.** `SecurityConstant.RSA_KEY` is shared by every installation. Encryption keeps passwords from being readable at a glance in `setting.db`. It does not protect them from someone who has the file. Do not publish or share `setting.db`. Do not store high-privilege accounts. Pull requests are welcome, for example to generate a key for each machine.
 - **SSH host keys are not checked.** EasyDeploy connects with `StrictHostKeyChecking=no`, so it cannot detect a fake server (man-in-the-middle). Use it on networks you trust.
-- **The in-app compile step works on Windows only.** It compiles a changed `.java` file by running `cmd /c javac` with the IDEA module settings. Hooks use `cmd` on Windows and `sh` on other systems.
+- **The compile step builds one file at a time.** It does not compile the files that depend on the changed file. When you change a class that other modules use, compile those modules too, or run a full build.
+- **Maven profiles are not evaluated.** Modules from every profile are included, and settings inside profiles are ignored. Build extensions that rewrite the project model are not supported.
+- **Hooks** run with `cmd /c` on Windows, with your login shell (`$SHELL -l -c`) on macOS so that tools installed with Homebrew are on the `PATH`, and with `sh -c` on Linux.
 - **Hot reload needs a script on the server.** It calls `retransform.sh`, which EasyDeploy does not provide.
 - **Servers sign in with a user name and password only.** Key-based login is not supported.
 - **The desktop UI is in Chinese.**

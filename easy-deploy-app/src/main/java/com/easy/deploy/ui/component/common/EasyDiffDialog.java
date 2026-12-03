@@ -396,7 +396,7 @@ public class EasyDiffDialog {
         // 行号标签
         Label lineNumLabel = new Label(lineNum != null ? String.format("%4d", lineNum) : "    ");
         lineNumLabel.setStyle("-fx-text-fill: " + LINE_NUM_COLOR + "; " +
-                "-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12px; " +
+                "-fx-font-family: 'Consolas', 'Menlo', 'Monaco', 'Courier New', monospace; -fx-font-size: 12px; " +
                 "-fx-padding: 2 8; -fx-background-color: " + LINE_NUM_BG + "; " +
                 "-fx-border-color: #e0e0e0; -fx-border-width: 0 1 0 0;");
         lineNumLabel.setMinWidth(50);
@@ -405,14 +405,14 @@ public class EasyDiffDialog {
         // 前缀标签（+/-/空格）
         Label prefixLabel = new Label(prefix);
         prefixLabel.setStyle("-fx-text-fill: " + textColor + "; " +
-                "-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12px; " +
+                "-fx-font-family: 'Consolas', 'Menlo', 'Monaco', 'Courier New', monospace; -fx-font-size: 12px; " +
                 "-fx-font-weight: bold; -fx-padding: 2 2 2 5;");
         prefixLabel.setMinWidth(20);
 
         // 内容标签（支持右键复制）
         Label contentLabel = new Label(content);
         contentLabel.setStyle("-fx-text-fill: " + textColor + "; " +
-                "-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12px; " +
+                "-fx-font-family: 'Consolas', 'Menlo', 'Monaco', 'Courier New', monospace; -fx-font-size: 12px; " +
                 "-fx-padding: 2 5;");
         contentLabel.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(contentLabel, Priority.ALWAYS);

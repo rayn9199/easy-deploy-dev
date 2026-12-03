@@ -1,16 +1,17 @@
 package com.easy.deploy.core.compile;
 
-import com.easy.deploy.core.deploy.executor.EasyFileDeployer;
-import com.easy.deploy.core.reader.beans.CommitLogFile;
-import com.easy.deploy.core.reader.beans.idea.EasyIdeaConfig;
-import com.easy.deploy.core.reader.beans.idea.EasyModuleConfig;
-import com.easy.deploy.core.reader.manager.MultiRepoManager;
-import com.easy.deploy.core.reader.manager.idea.EasyIdeaProjectConfigManager;
-import com.easy.deploy.core.deploy.bean.EasyLogMessage;
+import com.easy.deploy.core.global.event.bean.EasyResult;
 import com.easy.deploy.core.global.event.constant.EasyEventConstant;
 import com.easy.deploy.core.global.event.notice.EasyNoticeEvent;
 import com.easy.deploy.core.global.event.notice.EasyNoticeListener;
-import com.easy.deploy.core.global.event.bean.EasyResult;
+import com.easy.deploy.core.reader.beans.CommitLogFile;
+import com.easy.deploy.core.reader.beans.idea.EasyIdeaConfig;
+import com.easy.deploy.core.reader.beans.idea.EasyModuleConfig;
+import com.easy.deploy.core.reader.beans.idea.ModuleFileLocation;
+import com.easy.deploy.core.reader.manager.MultiRepoManager;
+import com.easy.deploy.core.reader.manager.idea.EasyIdeaProjectConfigManager;
+import com.easy.deploy.core.reader.maven.MavenClasspathResolver;
+import com.easy.deploy.core.reader.maven.MavenProjectReader;
 import com.easy.deploy.util.SpringContextUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,92 +20,312 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
+/**
+ * 增量编译单个 .java 文件（Windows / macOS / Linux）
+ *
+ * classpath 组成：
+ * 1. 文件所属模块的输出目录；
+ * 2. Maven 模块：mvn 解析出的依赖（同级模块解析为它们的 target/classes，外部依赖为本地仓库 jar）；
+ * 3. IDEA 模块：.iml 中依赖的模块输出目录、模块库和项目库；
+ * 4. 项目中的 lib、libs、WEB-INF/lib 目录下的 jar（非 Maven 的老项目常见）。
+ *
+ * javac 参数写入临时参数文件（@argfile），避免 Windows 命令行长度限制，也不依赖 cmd 或 shell。
+ */
 public class EasyCompiler {
 
     private static final Logger log = LoggerFactory.getLogger(EasyCompiler.class);
     private static final List<EasyNoticeListener> resultListeners = new ArrayList<>();
+    private static final long COMPILE_TIMEOUT_SECONDS = 300;
+
+    /**
+     * 单线程执行：多个文件依次编译，避免同时触发多次 mvn 依赖解析
+     */
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "easy-compiler");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public static void compile(CommitLogFile source) {
-        new Thread(() -> {
-            MultiRepoManager multiRepoManager = SpringContextUtil.getBean(MultiRepoManager.class);
-            EasyIdeaProjectConfigManager easyIdeaProjectConfigManager = SpringContextUtil.getBean(EasyIdeaProjectConfigManager.class);
-            String localRepoRoot = multiRepoManager.getCurrentRepo().getRepositoryConfig().getLocalRepoRoot();
-            EasyIdeaConfig easyIdeaConfig = easyIdeaProjectConfigManager.getEasyIdeaConfig();
-            String localRelPath = source.getLocalRelPath();
-            String localAbsPath = source.getLocalAbsPath();
-            if (!new File(localAbsPath).exists()) {
-                logToUI("文件不存在或已被删除：" + localRelPath);
-                log.warn("编译文件不存在：{}", localAbsPath);
-                return;
-            }
-
-            // 查找文件所属模块，使用模块对应的输出目录和编译参数
-            EasyModuleConfig moduleConfig = easyIdeaProjectConfigManager.findModuleConfig(localAbsPath);
-            String classOutPutDir;
-            String javaVersion;
-            String jdkPath;
-            if (moduleConfig != null) {
-                classOutPutDir = moduleConfig.getClassOutPutDir();
-                javaVersion = moduleConfig.getLanguageLevel() != null ? moduleConfig.getLanguageLevel() : easyIdeaConfig.getLanguageLevel();
-                jdkPath = easyIdeaConfig.getJdkPath();
-                log.info("文件 {} 匹配到模块 {}，输出目录: {}", localAbsPath, moduleConfig.getModuleName(), classOutPutDir);
-            } else {
-                classOutPutDir = easyIdeaConfig.getClassOutPutDir();
-                javaVersion = easyIdeaConfig.getLanguageLevel();
-                jdkPath = easyIdeaConfig.getJdkPath();
-                log.info("文件 {} 未匹配到模块，使用默认输出目录: {}", localAbsPath, classOutPutDir);
-            }
-
-            logToUI("开始编译 " + localRelPath);
-            log.info("开始编译文件：{}", localAbsPath);
+        EXECUTOR.submit(() -> {
             try {
-                StringBuilder classPath = new StringBuilder();
-                classPath.append(".;%JAVA_HOME%\\lib\\dt.jar;%JAVA_HOME%\\lib\\tools.jar;.\\conf;");
-                classPath.append(classOutPutDir).append(";");
-                classPath.append(localRepoRoot).append("\\lib\\*").append(";");
-                if (jdkPath == null) {
-                    logToUI("编译失败，IDEA 设置可能不正确，请切换版本后重试！ ");
-                    log.error("编译失败：JDK 路径未配置");
-                    return;
-                }
-                classPath.append(jdkPath).append("\\lib\\*").append(";");
-                classPath.append(jdkPath).append("\\jre\\lib\\*").append(";");
-                String sourceFileAbsPath = localAbsPath.replaceAll("\\\\", "/");
-                ProcessBuilder processBuilder = new ProcessBuilder("cmd", "/c", "javac", "-encoding", "UTF-8", "-source", javaVersion, "-target", javaVersion, "-cp", classPath.toString(), "-d", classOutPutDir, sourceFileAbsPath);
-                Process process = processBuilder.start();
-                BufferedReader reader = new BufferedReader(new InputStreamReader(process.getErrorStream()));
-                String line;
-                StringBuilder errorMsg = new StringBuilder();
-                while ((line = reader.readLine()) != null) {
-                    log.debug(line);
-                    errorMsg.append(line).append("\n");
-                }
-                int exitCode = process.waitFor();
-                if (exitCode != 0) {
-                    logToUI("编译失败！");
-                    logToUI(errorMsg.toString());
-                    log.error("编译失败：{}", errorMsg.toString());
-                    EasyResult result = new EasyResult(EasyEventConstant.EASY_CODE_COMPILE, false);
-                    result.setData(source);
-                    fireCompileResultEvent(result);
-                } else {
-                    logToUI("编译成功！");
-                    log.info("编译成功：{}", localAbsPath);
-                    EasyResult result = new EasyResult(EasyEventConstant.EASY_CODE_COMPILE, true);
-                    result.setData(source);
-                    fireCompileResultEvent(result);
-                }
-            } catch (IOException | InterruptedException e) {
+                doCompile(source);
+            } catch (Exception e) {
                 logToUI("编译异常：" + e.getMessage());
                 log.error("编译异常", e);
-                EasyResult result = new EasyResult(EasyEventConstant.EASY_CODE_COMPILE, false);
-                result.setData(source);
-                fireCompileResultEvent(result);
+                fireResult(source, false);
             }
-        }).start();
+        });
+    }
+
+    private static void doCompile(CommitLogFile source) {
+        MultiRepoManager multiRepoManager = SpringContextUtil.getBean(MultiRepoManager.class);
+        EasyIdeaProjectConfigManager configManager = SpringContextUtil.getBean(EasyIdeaProjectConfigManager.class);
+        String localRepoRoot = multiRepoManager.getCurrentRepo().getRepositoryConfig().getLocalRepoRoot();
+        EasyIdeaConfig ideaConfig = configManager.getEasyIdeaConfig();
+        String localRelPath = source.getLocalRelPath();
+        String localAbsPath = source.getLocalAbsPath();
+        if (!new File(localAbsPath).exists()) {
+            logToUI("文件不存在或已被删除：" + localRelPath);
+            log.warn("编译文件不存在：{}", localAbsPath);
+            fireResult(source, false);
+            return;
+        }
+        if (!"java".equalsIgnoreCase(source.getExtension())) {
+            logToUI("不是 Java 文件，无需编译：" + localRelPath);
+            return;
+        }
+
+        ModuleFileLocation location = configManager.locate(localAbsPath);
+        if (location == null || location.getKind() != ModuleFileLocation.Kind.SOURCE) {
+            logToUI("编译失败：" + localRelPath + " 不在任何模块的源码目录下，请检查 pom.xml 或 IDEA 模块配置后按 F5 刷新");
+            log.warn("文件未匹配到模块源码目录: {}", localAbsPath);
+            fireResult(source, false);
+            return;
+        }
+        EasyModuleConfig module = location.getModule();
+        List<EasyModuleConfig> modules = ideaConfig.getModuleConfigList();
+        String languageLevel = module.getLanguageLevel() != null ? module.getLanguageLevel() : ideaConfig.getLanguageLevel();
+        String jdkHome = configManager.getJdkPath(module.getJdkName());
+        if (jdkHome == null) {
+            jdkHome = ideaConfig.getJdkPath();
+        }
+        String javac = JdkLocator.findJavac(jdkHome, languageLevel);
+        if (javac == null) {
+            logToUI("编译失败：找不到 javac。请安装 JDK，或设置 JAVA_HOME，或在 IDEA 中为项目配置 SDK");
+            fireResult(source, false);
+            return;
+        }
+
+        logToUI("开始编译 " + localRelPath + "（模块 " + module.getModuleName() + "）");
+        log.info("编译 {}，模块 {}，javac={}，语言级别={}", localAbsPath, module.getModuleName(), javac, languageLevel);
+
+        List<String> classpath = buildClasspath(module, modules, localRepoRoot, EasyCompiler::logToUI);
+        if (classpath == null) {
+            fireResult(source, false);
+            return;
+        }
+
+        File outputDir = new File(module.getClassOutPutDir());
+        if (!outputDir.isDirectory() && !outputDir.mkdirs()) {
+            logToUI("编译失败：无法创建输出目录 " + outputDir);
+            fireResult(source, false);
+            return;
+        }
+
+        List<String> args = new ArrayList<>();
+        args.add("-encoding");
+        args.add(module.getEncoding() != null ? module.getEncoding() : "UTF-8");
+        if (languageLevel != null && !languageLevel.isBlank()) {
+            int javacVersion = JdkLocator.jdkVersion(new File(javac).getParentFile().getParentFile());
+            if (module.isUseRelease() && javacVersion >= 9) {
+                args.add("--release");
+                args.add(languageLevel);
+            } else {
+                args.add("-source");
+                args.add(languageLevel);
+                args.add("-target");
+                args.add(languageLevel);
+            }
+        }
+        args.add("-nowarn");
+        args.addAll(module.getCompilerArgs());
+        args.add("-d");
+        args.add(outputDir.getAbsolutePath());
+        args.add("-cp");
+        args.add(String.join(File.pathSeparator, classpath));
+        // sourcepath 只放本模块的源码目录（含 generated-sources 等）：同模块中引用的类即使还没编译也能找到。
+        // 不放被依赖模块的源码：javac 会在源码比 .class 新时改读源码，而解析那些源码需要对方模块自己的依赖，容易失败。
+        args.add("-sourcepath");
+        args.add(String.join(File.pathSeparator, module.getSourceDirs()));
+        // 只编译选中的文件，sourcepath 中被引用的类不重新生成 .class
+        args.add("-implicit:none");
+        if (!module.getAnnotationProcessorPaths().isEmpty()) {
+            args.add("-processorpath");
+            List<String> processorPath = new ArrayList<>(module.getAnnotationProcessorPaths());
+            processorPath.addAll(classpath);
+            args.add(String.join(File.pathSeparator, processorPath));
+        }
+        args.add(localAbsPath);
+
+        CompileResult result = runJavac(javac, args, new File(module.getModuleDir()));
+        if (result.success) {
+            logToUI("编译成功！");
+            if (!result.output.isBlank()) {
+                log.debug("javac 输出:\n{}", result.output);
+            }
+            log.info("编译成功：{}", localAbsPath);
+            fireResult(source, true);
+        } else {
+            logToUI("编译失败！");
+            logToUI(result.output);
+            String hint = dependencyHint(module, modules);
+            if (hint != null && looksLikeMissingType(result.output)) {
+                logToUI(hint);
+            }
+            log.error("编译失败：{}", result.output);
+            fireResult(source, false);
+        }
+    }
+
+    /**
+     * 组装 classpath；Maven 依赖解析失败时返回 null（错误已输出到界面）
+     */
+    static List<String> buildClasspath(EasyModuleConfig module, List<EasyModuleConfig> modules, String localRepoRoot,
+                                       Consumer<String> output) {
+        LinkedHashSet<String> entries = new LinkedHashSet<>();
+        entries.add(module.getClassOutPutDir());
+
+        if (module.isMaven()) {
+            List<String> mavenClasspath = new MavenClasspathResolver().resolve(module, modules, output);
+            if (mavenClasspath == null) {
+                output.accept("编译失败：无法解析 Maven 依赖，请确认本机已安装 Maven 并且项目可以用 mvn compile 构建");
+                return null;
+            }
+            entries.addAll(mavenClasspath);
+        }
+
+        // IDEA 模块依赖（递归）和库
+        Map<String, EasyModuleConfig> byKey = new HashMap<>();
+        for (EasyModuleConfig m : modules) {
+            byKey.putIfAbsent(m.getModuleKey(), m);
+        }
+        Deque<EasyModuleConfig> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        queue.add(module);
+        while (!queue.isEmpty()) {
+            EasyModuleConfig current = queue.poll();
+            if (!visited.add(current.getModuleKey())) {
+                continue;
+            }
+            if (current != module && current.getClassOutPutDir() != null) {
+                entries.add(current.getClassOutPutDir());
+            }
+            entries.addAll(current.getLibraryPaths());
+            for (String key : current.getDependencyKeys()) {
+                EasyModuleConfig dep = byKey.get(key);
+                // Maven 模块间的依赖已由 mvn 解析，这里只处理 IDEA 模块依赖
+                if (dep != null && !(module.isMaven() && key.contains(":") && !key.startsWith("idea:"))) {
+                    queue.add(dep);
+                }
+            }
+        }
+
+        // 非 Maven 项目：lib、libs、WEB-INF/lib 目录
+        if (!module.isMaven()) {
+            for (String dir : MavenProjectReader.findLibDirs(localRepoRoot, 6)) {
+                entries.add(dir + File.separator + "*");
+            }
+        }
+        entries.removeIf(e -> e == null || e.isBlank());
+        return new ArrayList<>(entries);
+    }
+
+    /**
+     * 依赖的同项目模块中，输出目录为空的模块（还没编译过）
+     */
+    static String dependencyHint(EasyModuleConfig module, List<EasyModuleConfig> modules) {
+        Map<String, EasyModuleConfig> byKey = new HashMap<>();
+        for (EasyModuleConfig m : modules) {
+            byKey.putIfAbsent(m.getModuleKey(), m);
+        }
+        List<String> notCompiled = new ArrayList<>();
+        for (String key : module.getDependencyKeys()) {
+            EasyModuleConfig dep = byKey.get(key);
+            if (dep == null || dep.getClassOutPutDir() == null) {
+                continue;
+            }
+            String[] files = new File(dep.getClassOutPutDir()).list();
+            if (files == null || files.length == 0) {
+                notCompiled.add(dep.getModuleName());
+            }
+        }
+        if (notCompiled.isEmpty()) {
+            return "提示：如果引用了其他模块中新增或修改的类，请先编译那个模块的文件";
+        }
+        return "提示：依赖的模块 " + String.join("、", notCompiled)
+                + " 还没有编译输出，请先在项目根目录执行 mvn compile（或在 IDEA 中 Build）";
+    }
+
+    private static boolean looksLikeMissingType(String output) {
+        return output.contains("不存在") || output.contains("找不到符号")
+                || output.contains("does not exist") || output.contains("cannot find symbol");
+    }
+
+    private static CompileResult runJavac(String javac, List<String> args, File workDir) {
+        File argFile = null;
+        Process process = null;
+        try {
+            argFile = File.createTempFile("easy-javac-", ".args");
+            Files.write(argFile.toPath(), quoteArgs(args), StandardCharsets.UTF_8);
+            // 让 javac 用 UTF-8 输出错误信息（JDK 18+ 由 stdout/stderr.encoding 控制，旧版本由 file.encoding 控制）
+            ProcessBuilder pb = new ProcessBuilder(javac,
+                    "-J-Dfile.encoding=UTF-8", "-J-Dstdout.encoding=UTF-8", "-J-Dstderr.encoding=UTF-8",
+                    "@" + argFile.getAbsolutePath());
+            if (workDir.isDirectory()) {
+                pb.directory(workDir);
+            }
+            pb.redirectErrorStream(true);
+            process = pb.start();
+            StringBuilder output = new StringBuilder();
+            Charset charset = StandardCharsets.UTF_8;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), charset))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    output.append(line).append('\n');
+                }
+            }
+            if (!process.waitFor(COMPILE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return new CompileResult(false, "javac 执行超时");
+            }
+            return new CompileResult(process.exitValue() == 0, output.toString());
+        } catch (IOException e) {
+            return new CompileResult(false, "无法执行 javac（" + javac + "）：" + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new CompileResult(false, "编译被中断");
+        } finally {
+            if (process != null && process.isAlive()) {
+                process.destroyForcibly();
+            }
+            if (argFile != null && !argFile.delete()) {
+                argFile.deleteOnExit();
+            }
+        }
+    }
+
+    /**
+     * javac 参数文件格式：含空格或特殊字符的参数用双引号包住，反斜杠和双引号需要转义
+     */
+    static List<String> quoteArgs(List<String> args) {
+        List<String> lines = new ArrayList<>();
+        for (String arg : args) {
+            if (arg.isEmpty() || arg.matches(".*[\\s\"'\\\\#].*")) {
+                lines.add("\"" + arg.replace("\\", "\\\\").replace("\"", "\\\"") + "\"");
+            } else {
+                lines.add(arg);
+            }
+        }
+        return lines;
+    }
+
+    private record CompileResult(boolean success, String output) {
+    }
+
+    private static void fireResult(CommitLogFile source, boolean success) {
+        EasyResult result = new EasyResult(EasyEventConstant.EASY_CODE_COMPILE, success);
+        result.setData(source);
+        fireCompileResultEvent(result);
     }
 
     private static void logToUI(String message) {

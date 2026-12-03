@@ -211,7 +211,8 @@ public class MainFrame {
         Scene scene = new Scene(mainLayout, UIConstant.FRAME_WIDTH, UIConstant.FRAME_HEIGHT);
 
         scene.setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.F5) {
+            // F5，或 Cmd+R（macOS）/ Ctrl+R：Mac 键盘上 F5 需要配合 fn 键
+            if (event.getCode() == KeyCode.F5 || (event.getCode() == KeyCode.R && event.isShortcutDown())) {
                 refresh();
             }
         });
