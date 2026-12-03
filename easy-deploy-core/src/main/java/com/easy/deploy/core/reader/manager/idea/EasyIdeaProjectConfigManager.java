@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.manager.idea;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.idea.EasyIdeaConfig;
 import com.easy.deploy.core.reader.beans.idea.EasyModuleConfig;
 import com.easy.deploy.core.reader.beans.idea.ModuleFileLocation;
@@ -45,7 +47,7 @@ public class EasyIdeaProjectConfigManager {
         try {
             config = reader.read();
         } catch (Exception e) {
-            log.error("读取项目模块配置失败", e);
+            log.error(Messages.log("core.idea.log.projectFailed"), e);
             config = new EasyIdeaConfig();
         }
         if (easyIdeaGlobalConfigManager != null && config != null) {
@@ -57,7 +59,7 @@ public class EasyIdeaProjectConfigManager {
         this.easyIdeaConfig = config;
         if (config != null) {
             for (EasyModuleConfig module : config.getModuleConfigList()) {
-                log.info("模块: {}", module);
+                log.info(Messages.log("core.idea.log.module"), module);
             }
         }
     }

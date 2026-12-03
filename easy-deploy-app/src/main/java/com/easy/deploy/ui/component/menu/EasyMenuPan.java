@@ -1,5 +1,9 @@
 package com.easy.deploy.ui.component.menu;
 
+import com.easy.deploy.core.i18n.EasyLanguage;
+import com.easy.deploy.core.i18n.LanguageManager;
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
@@ -60,7 +64,7 @@ public class EasyMenuPan {
 
     private static final String REPO_SETTING_DIVIDER_LINE = "----------------";
 
-    private static final String CHECKBOX_REPO_SETTING = "仓库管理";
+    private static final String CHECKBOX_REPO_SETTING = Messages.get("menu.settings.repo");
 
     private final ConfigRegistry configRegistry;
     private final MultiRepoManager multiRepoManager;
@@ -83,7 +87,7 @@ public class EasyMenuPan {
             tempConfigRegistry = com.easy.deploy.util.SpringContextUtil.getBean(ConfigRegistry.class);
             tempMultiRepoManager = com.easy.deploy.util.SpringContextUtil.getBean(MultiRepoManager.class);
         } catch (Exception e) {
-            log.error("无法获取Spring Bean实例", e);
+            log.error(Messages.log("menu.log.beanUnavailable"), e);
         }
         this.configRegistry = tempConfigRegistry;
         this.multiRepoManager = tempMultiRepoManager;
@@ -117,14 +121,14 @@ public class EasyMenuPan {
         menuBar.setStyle("-fx-background-color: transparent;"); // 背景透明，与自定义标题栏融合
 
         // 刷新菜单
-        Menu fileMenu = new Menu("文件");
-        MenuItem refreshItem = new MenuItem("刷新");
+        Menu fileMenu = new Menu(Messages.get("menu.file"));
+        MenuItem refreshItem = new MenuItem(Messages.get("common.refresh"));
         refreshItem.setOnAction(e -> {
             fireRefreshEvent();
         });
         fileMenu.getItems().add(refreshItem);
 
-        MenuItem backupItem = new MenuItem("备份管理");
+        MenuItem backupItem = new MenuItem(Messages.get("menu.file.backup"));
         backupItem.setOnAction(e -> {
             com.easy.deploy.ui.component.menu.backup.EasyBackupMenu backupMenu =
                 new com.easy.deploy.ui.component.menu.backup.EasyBackupMenu(ownerStage);
@@ -133,16 +137,16 @@ public class EasyMenuPan {
         fileMenu.getItems().add(backupItem);
 
         // 创建设置菜单
-        Menu settingsMenu = new Menu("设置");
-        MenuItem preferencesItem = new MenuItem("仓库管理");
-        MenuItem ideaSettingItem = new MenuItem("IDEA设置");
-        MenuItem hostSettingItem = new MenuItem("服务器管理");
+        Menu settingsMenu = new Menu(Messages.get("menu.settings"));
+        MenuItem preferencesItem = new MenuItem(Messages.get("menu.settings.repo"));
+        MenuItem ideaSettingItem = new MenuItem(Messages.get("menu.settings.idea"));
+        MenuItem hostSettingItem = new MenuItem(Messages.get("menu.settings.host"));
         // 通过Spring Context Util获取RepoCredentialDAO实例
         com.easy.deploy.core.reader.manager.db.RepoCredentialDAO repoCredentialDAO = null;
         try {
             repoCredentialDAO = com.easy.deploy.util.SpringContextUtil.getBean(com.easy.deploy.core.reader.manager.db.RepoCredentialDAO.class);
         } catch (Exception e) {
-            log.error("无法获取RepoCredentialDAO实例", e);
+            log.error(Messages.log("menu.log.credentialDaoUnavailable"), e);
             // 不创建默认实例，因为这会导致DBManager未正确注入的问题
         }
         EasyIdeaProjectConfigManager easyIdeaProjectConfigManager = com.easy.deploy.util.SpringContextUtil.getBean(EasyIdeaProjectConfigManager.class);
@@ -156,12 +160,14 @@ public class EasyMenuPan {
         this.easyIdeaSettingMenu = new EasyIdeaSettingMenu(ownerStage);
 
         // 创建仓库密码设置菜单项
-        MenuItem credentialSettingItem = new MenuItem("仓库密码设置");
+        MenuItem credentialSettingItem = new MenuItem(Messages.get("menu.settings.credential"));
         // 分支管理菜单事件
         preferencesItem.setOnAction(e -> popupRepoSettingMenu());
         ideaSettingItem.setOnAction(e -> popupIdeaSettingMenu());
         credentialSettingItem.setOnAction(e -> popupRepoCredentialSettingMenu());
-        settingsMenu.getItems().addAll(preferencesItem, hostSettingItem, ideaSettingItem, credentialSettingItem);
+        MenuItem languageItem = new MenuItem(Messages.get("menu.settings.language"));
+        languageItem.setOnAction(e -> showLanguageDialog());
+        settingsMenu.getItems().addAll(preferencesItem, hostSettingItem, ideaSettingItem, credentialSettingItem, languageItem);
 
         this.hostSettingMenu = new EasyHostSettingMenu(ownerStage);
 
@@ -169,8 +175,8 @@ public class EasyMenuPan {
 //        settingsMenu.getItems().add(hostSettingItem);
 
         // 创建帮助菜单
-        Menu helpMenu = new Menu("帮助");
-        MenuItem aboutItem = new MenuItem("关于");
+        Menu helpMenu = new Menu(Messages.get("menu.help"));
+        MenuItem aboutItem = new MenuItem(Messages.get("menu.help.about"));
         aboutItem.setOnAction(e -> showAboutDialog());
         helpMenu.getItems().add(aboutItem);
 
@@ -255,11 +261,11 @@ public class EasyMenuPan {
                                 setStyle("-fx-background-color: rgb(204,231,254);-fx-border-color:rgb(133,193,245);-fx-text-fill: #242426;");
                             }
                             Object source = event.getSource();
-                            log.debug("鼠标进入事件源: {}", source);
+                            log.debug(Messages.log("menu.log.mouseEntered"), source);
                             LocalRepoInfo repo = null;
                             if (source instanceof LocalRepoInfo) {
                                 repo = (LocalRepoInfo) source;
-                                log.debug("仓库是否为末尾: {}", repo.isEnd());
+                                log.debug(Messages.log("menu.log.repoIsEnd"), repo.isEnd());
                             }
                             if (repo != null && repo.isEnd()) {  // 如果是分组标题
                                 setStyle(getStyle() + ";-fx-border-width: 0 0 1 0");
@@ -274,11 +280,11 @@ public class EasyMenuPan {
                                 setStyle("-fx-background-color: rgb(204,231,254);-fx-text-fill: #242426;");
                             }
                             Object source = event.getSource();
-                            log.debug("鼠标离开事件源: {}", source);
+                            log.debug(Messages.log("menu.log.mouseExited"), source);
                             LocalRepoInfo repo = null;
                             if (source instanceof LocalRepoInfo) {
                                 repo = (LocalRepoInfo) source;
-                                log.debug("仓库是否为末尾: {}", repo.isEnd());
+                                log.debug(Messages.log("menu.log.repoIsEnd"), repo.isEnd());
                             }
                             if (repo != null && repo.isEnd()) {  // 如果是分组标题
                                 setStyle(getStyle() + ";-fx-border-width: 0 0 1 0");
@@ -370,9 +376,81 @@ public class EasyMenuPan {
         return customTitleBar;
     }
 
+    /**
+     * 语言设置：跟随系统 / 简体中文 / English，保存到 setting.db，重启后生效
+     */
+    private void showLanguageDialog() {
+        LanguageManager languageManager;
+        try {
+            languageManager = com.easy.deploy.util.SpringContextUtil.getBean(LanguageManager.class);
+        } catch (Exception e) {
+            log.error(Messages.log("menu.log.languageManagerUnavailable"), e);
+            showErrorAlert(Messages.get("menu.language.loadFailed", e.getMessage()));
+            return;
+        }
+        EasyLanguage saved = languageManager.getSavedLanguage();
+
+        Stage dialog = new Stage();
+        dialog.setTitle(Messages.get("menu.language.title"));
+        dialog.initModality(javafx.stage.Modality.WINDOW_MODAL);
+        dialog.initOwner(ownerStage);
+
+        ToggleGroup group = new ToggleGroup();
+        RadioButton systemButton = new RadioButton(Messages.get("menu.language.system"));
+        systemButton.setUserData(EasyLanguage.SYSTEM);
+        // 语言名称始终用该语言本身书写，不翻译
+        RadioButton zhButton = new RadioButton("简体中文"); // i18n-ignore
+        zhButton.setUserData(EasyLanguage.ZH);
+        RadioButton enButton = new RadioButton("English");
+        enButton.setUserData(EasyLanguage.EN);
+        for (RadioButton button : List.of(systemButton, zhButton, enButton)) {
+            button.setToggleGroup(group);
+            if (button.getUserData() == saved) {
+                button.setSelected(true);
+            }
+        }
+
+        Label hint = new Label(Messages.get("menu.language.restartHint"));
+        hint.setWrapText(true);
+        hint.setStyle("-fx-text-fill: #666666;");
+
+        Button saveButton = new Button(Messages.get("common.save"));
+        saveButton.setDefaultButton(true);
+        Button cancelButton = new Button(Messages.get("common.cancel"));
+        cancelButton.setCancelButton(true);
+        cancelButton.setOnAction(e -> dialog.close());
+        saveButton.setOnAction(e -> {
+            EasyLanguage selected = group.getSelectedToggle() == null
+                    ? EasyLanguage.SYSTEM : (EasyLanguage) group.getSelectedToggle().getUserData();
+            dialog.close();
+            if (selected == saved) {
+                return;
+            }
+            try {
+                languageManager.saveLanguage(selected);
+            } catch (Exception ex) {
+                log.error(Messages.log("menu.log.languageSaveFailed"), selected, ex);
+                showErrorAlert(Messages.get("menu.language.saveFailed", ex.getMessage()));
+                return;
+            }
+            Alert alert = new Alert(Alert.AlertType.INFORMATION);
+            alert.initOwner(ownerStage);
+            alert.setTitle(Messages.get("menu.settings.language"));
+            alert.setHeaderText(null);
+            alert.setContentText(Messages.get("menu.language.saved"));
+            alert.showAndWait();
+        });
+
+        HBox buttons = new HBox(10, saveButton, cancelButton);
+        VBox root = new VBox(12, systemButton, zhButton, enButton, hint, buttons);
+        root.setPadding(new Insets(20));
+        dialog.setScene(new javafx.scene.Scene(root, 360, 220));
+        dialog.showAndWait();
+    }
+
     private void showAboutDialog() {
         Alert aboutAlert = new Alert(Alert.AlertType.INFORMATION);
-        aboutAlert.setTitle("关于");
+        aboutAlert.setTitle(Messages.get("menu.help.about"));
         aboutAlert.setHeaderText(null);
         aboutAlert.setContentText("EasyDeploy v1.0\nDeveloper: Rayn");
         aboutAlert.showAndWait();
@@ -472,7 +550,7 @@ public class EasyMenuPan {
                     easyIdeaProjectConfigManager.refresh();
                 }
             } catch (SQLException e) {
-                throw new RuntimeException("分支切换失败");
+                throw new RuntimeException(Messages.get("menu.repoSwitchFailed"));
             }
             fireRepoChangedEvent(anotherRepo);
         }
@@ -513,12 +591,12 @@ public class EasyMenuPan {
             if (this.repoCredentialSettingMenu != null) {
                 this.repoCredentialSettingMenu.popupSettingMenu();
             } else {
-                log.error("无法创建仓库密码设置界面");
-                showErrorAlert("无法创建仓库密码设置界面，请联系管理员");
+                log.error(Messages.log("menu.log.credentialDialogFailed"));
+                showErrorAlert(Messages.get("menu.credentialDialogFailed"));
             }
         } catch (Exception e) {
-            log.error("获取RepoCredentialDAO实例失败", e);
-            showErrorAlert("获取凭证设置服务失败: " + e.getMessage());
+            log.error(Messages.log("menu.log.credentialDaoFailed"), e);
+            showErrorAlert(Messages.get("menu.credentialServiceFailed", e.getMessage()));
         }
     }
 
@@ -527,7 +605,7 @@ public class EasyMenuPan {
      */
     private void showErrorAlert(String message) {
         javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR);
-        alert.setTitle("错误");
+        alert.setTitle(Messages.get("common.error"));
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();

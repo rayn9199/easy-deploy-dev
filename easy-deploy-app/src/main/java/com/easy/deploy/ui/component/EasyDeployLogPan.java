@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.deploy.executor.EasyFileDeployer;
 import com.easy.deploy.core.deploy.executor.ZipFileUploader;
 import javafx.application.Platform;
@@ -32,7 +34,7 @@ public class EasyDeployLogPan {
         queue = new LinkedBlockingQueue<>();
         logArea =  new TextArea();
         logArea.setEditable(true);
-        logArea.setPromptText("操作日志...");
+        logArea.setPromptText(Messages.get("ui.logPrompt"));
         logArea.setStyle("-fx-focus-color: transparent; -fx-font-family: 'Consolas', 'Menlo', 'Monaco', monospace;"); // 使用等宽字体
         EasyFileDeployer.addMessageListener(message -> {
             Object messageObj = message.getSource();
@@ -67,7 +69,7 @@ public class EasyDeployLogPan {
 
                 });
             } catch (Exception e) {
-                log.error("打印日志任务异常", e);
+                log.error(Messages.log("ui.log.logTaskFailed"), e);
             }
         }
     }

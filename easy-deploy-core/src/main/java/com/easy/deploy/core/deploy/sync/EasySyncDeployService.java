@@ -1,5 +1,6 @@
 package com.easy.deploy.core.deploy.sync;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
 import com.easy.deploy.core.deploy.util.SftpUtils;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
@@ -57,7 +58,7 @@ public class EasySyncDeployService {
     public EasySyncDeployResult deploy(HostServerConfig host, List<String> localFiles,
                                        String remoteDir, boolean dryRun) {
         if (localFiles == null || localFiles.isEmpty()) {
-            throw new EasySshException("localFiles 参数不能为空");
+            throw new EasySshException(Messages.get("sync.localFilesRequired"));
         }
         String targetDir = remoteDir;
 
@@ -69,34 +70,32 @@ public class EasySyncDeployService {
                 Path path = Paths.get(localFile);
                 if (!Files.isRegularFile(path)) {
                     item.setPrecheckOk(false);
-                    item.setError("本地文件不存在或不是普通文件");
+                    item.setError(Messages.get("sync.localFileMissing"));
                 } else {
                     item.setSize(Files.size(path));
                     item.setRemotePath(targetDir + "/" + path.getFileName().toString());
                 }
             } catch (Exception e) {
                 item.setPrecheckOk(false);
-                item.setError("本地文件检查失败: " + e.getMessage());
+                item.setError(Messages.get("sync.localFileCheckFailed", e.getMessage()));
             }
             result.getFiles().add(item);
         }
 
         if (dryRun) {
-            result.setMessage("预演模式：未连接服务器、未执行任何写操作。"
-                    + "确认无误后以 dryRun=false 重新调用，届时将先自动备份再上传。");
+            result.setMessage(Messages.get("sync.dryRun"));
             return result;
         }
 
         boolean allPrecheckOk = result.getFiles().stream().allMatch(EasySyncDeployFileItem::isPrecheckOk);
         if (!allPrecheckOk) {
             result.setSuccess(false);
-            result.setMessage("存在本地文件预检失败，已中止部署，未执行任何远程写操作");
+            result.setMessage(Messages.get("sync.precheckFailed"));
             return result;
         }
 
         if (host.getBackupDir() == null || host.getBackupDir().isBlank()) {
-            throw new EasySshException("服务器 " + host.getIp()
-                    + " 未配置备份目录(backupDir)，安全带策略禁止无备份部署");
+            throw new EasySshException(Messages.get("sync.backupDirMissing", host.getIp()));
         }
 
         return doDeploy(host, targetDir, result);
@@ -116,7 +115,7 @@ public class EasySyncDeployService {
             // 共用备份账本：一次部署对应一个备份任务
             String taskId = backupManager.createBackupTask(host.getIp(), host.getPort(), host.getUsername());
             if (taskId == null) {
-                throw new EasySshException("创建备份任务失败，安全带策略已中止部署");
+                throw new EasySshException(Messages.get("sync.backupTaskFailed"));
             }
             String backupRoot = buildBackupRoot(host);
 
@@ -134,8 +133,8 @@ public class EasySyncDeployService {
                                         + " " + EasySshClient.escapeShellArg(backupPath),
                                 sshReadTimeoutMs);
                         if (cpResult.getExitCode() != 0) {
-                            throw new EasySshException("备份命令执行失败(exit=" + cpResult.getExitCode()
-                                    + "): " + cpResult.getStderr());
+                            throw new EasySshException(Messages.get("sync.backupCommandFailed",
+                                    cpResult.getExitCode(), cpResult.getStderr()));
                         }
                         backupManager.saveBackupFileInfo(taskId, remotePath, backupPath);
                         item.setBackedUpTo(backupPath);
@@ -150,7 +149,7 @@ public class EasySyncDeployService {
                     item.setUploaded(true);
                     successCount++;
                 } catch (Exception e) {
-                    log.warn("部署文件失败: {} -> {}, {}", item.getLocalFile(), item.getRemotePath(), e.getMessage());
+                    log.warn(Messages.log("sync.log.deployFileFailed"), item.getLocalFile(), item.getRemotePath(), e.getMessage());
                     item.setUploaded(false);
                     item.setError(e.getMessage());
                 }
@@ -159,7 +158,7 @@ public class EasySyncDeployService {
             result.setBackupTaskId(taskId);
             result.setBackupDir(backupRoot);
             result.setSuccess(successCount == items.size());
-            result.setMessage("共 " + items.size() + " 个文件，成功 " + successCount + " 个。");
+            result.setMessage(Messages.get("sync.result", items.size(), successCount));
             return result;
         } finally {
             sshClient.closeQuietly(sftp);

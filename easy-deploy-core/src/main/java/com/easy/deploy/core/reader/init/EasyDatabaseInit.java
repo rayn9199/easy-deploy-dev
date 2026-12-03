@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.init;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -30,10 +32,10 @@ public class EasyDatabaseInit {
     public void init() {
         try {
             createTables();
-            log.info("数据库初始化完成");
+            log.info(Messages.log("data.db.log.initDone"));
         } catch (SQLException e) {
-            log.error("数据库初始化失败", e);
-            throw new RuntimeException("数据库初始化失败", e);
+            log.error(Messages.log("data.db.log.initFailed"), e);
+            throw new RuntimeException(Messages.get("data.db.initFailed"), e);
         }
     }
 
@@ -101,12 +103,12 @@ public class EasyDatabaseInit {
 
             if (!task_id_exists) {
                 dbManager.update("ALTER TABLE easy_backup_file_list ADD COLUMN task_id TEXT");
-                log.info("已添加task_id列到easy_backup_file_list表");
+                log.info(Messages.log("data.db.log.taskIdAdded"));
             } else {
-                log.debug("task_id列已存在于easy_backup_file_list表中");
+                log.debug(Messages.log("data.db.log.taskIdExists"));
             }
         } catch (Exception e) {
-            log.error("检查或添加task_id列时出错", e);
+            log.error(Messages.log("data.db.log.taskIdError"), e);
         }
 
         // 创建仓库凭证表
@@ -135,7 +137,7 @@ public class EasyDatabaseInit {
             ")");
         dbManager.update("CREATE UNIQUE INDEX IF NOT EXISTS idx_host_hook_host_id ON easy_host_hook(host_id)");
 
-        log.debug("数据库表结构创建/验证完成");
+        log.debug(Messages.log("data.db.log.schemaDone"));
     }
 
 }

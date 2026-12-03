@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -19,7 +21,7 @@ public class EasySearchPane {
     public HBox show() {
         this.searchField = new TextField();
         this.searchField.setMinWidth(UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH);
-        this.searchField.setPromptText("支持使用&和|搜索，表示and和or，可组合使用，&优先级高于|，不支持括号");
+        this.searchField.setPromptText(Messages.get("ui.searchPrompt"));
         this.searchField.setStyle("-fx-focus-color: transparent; -fx-padding: 5 0 5 5;");
         this.searchField.focusedProperty().addListener((obs, oldValue, newValue) -> {
 //            if (newValue) {

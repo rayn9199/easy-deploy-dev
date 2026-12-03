@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.menu.idea;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
 import com.easy.deploy.core.reader.beans.idea.EasyIdeaVersion;
 import com.easy.deploy.core.reader.manager.MultiRepoManager;
@@ -32,7 +34,7 @@ public class EasyIdeaSettingMenu {
         Stage settingsStage = new Stage();
 
         // 设置窗口的标题
-        settingsStage.setTitle("IDEA管理");
+        settingsStage.setTitle(Messages.get("idea.title"));
 
         // 设置窗口为模态窗口（阻塞主窗口的交互）
         settingsStage.initModality(Modality.WINDOW_MODAL);
@@ -49,7 +51,7 @@ public class EasyIdeaSettingMenu {
         gridPane.setVgap(10);
 
         // 添加控件
-        Label repoNameLabel = new Label("IDEA版本:");
+        Label repoNameLabel = new Label(Messages.get("idea.version"));
         ComboBox<EasyIdeaVersion> ideaVersionCombox = new ComboBox<>();
         // 设置单元格工厂来定义如何显示Idea版本名称
         ideaVersionCombox.setCellFactory(param -> new ListCell<EasyIdeaVersion>() {
@@ -87,7 +89,7 @@ public class EasyIdeaSettingMenu {
         } else {
             ideaVersionCombox.setValue(currentIdeaVersion);
         }
-        Label localDirLabel = new Label("IDEA配置目录：");
+        Label localDirLabel = new Label(Messages.get("idea.configDir"));
         Label localDirTextLabel = new Label();
         localDirTextLabel.setText(ideaVersionList.get(0).getPath());
         ideaVersionCombox.setOnAction(event -> {
@@ -100,7 +102,7 @@ public class EasyIdeaSettingMenu {
         gridPane.add(localDirLabel, 0, 1);
         gridPane.add(localDirTextLabel, 1, 1);
 
-        Button saveButton = new Button("保存设置");
+        Button saveButton = new Button(Messages.get("common.saveSettings"));
         gridPane.add(saveButton, 1, 4, 3, 1);
 
 
@@ -111,9 +113,9 @@ public class EasyIdeaSettingMenu {
             com.easy.deploy.util.SpringContextUtil.getBean(EasyIdeaProjectConfigManager.class).refresh();
             settingsStage.close();
             Alert alert = new Alert(Alert.AlertType.INFORMATION);
-            alert.setTitle("保存成功");
+            alert.setTitle(Messages.get("common.saveSuccess"));
             alert.setHeaderText(null);
-            alert.setContentText("设置已保存！");
+            alert.setContentText(Messages.get("common.settingsSaved"));
             alert.showAndWait();
         });
 

@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.idea;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.idea.EasyIdeaVersion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,7 +89,7 @@ public class EasyIdeaGlobalConfigReader {
             }
 
         } catch (Exception e) {
-            log.warn("读取 IDEA JDK 配置失败: {}", modulesXml, e);
+            log.warn(Messages.log("core.idea.log.jdkTableFailed"), modulesXml, e);
         }
         return jdkMap;
     }

@@ -1,5 +1,7 @@
 package com.easy.deploy.core.global.event;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -81,7 +83,7 @@ public class EventBus {
             try {
                 ((Consumer<T>) handler).accept(event);
             } catch (Exception e) {
-                log.error("事件处理异常: {}", e.getMessage(), e);
+                log.error(Messages.log("core.event.log.handlerError"), e.getMessage(), e);
             }
         }
     }

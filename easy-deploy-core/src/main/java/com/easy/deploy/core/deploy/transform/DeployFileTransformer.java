@@ -1,5 +1,6 @@
 package com.easy.deploy.core.deploy.transform;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
 import com.easy.deploy.core.reader.beans.CommitLogFile;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
@@ -68,7 +69,7 @@ public class DeployFileTransformer {
                     : fallbackRelativePath(sourceFilePath, localRepoRoot);
             deployFile.setRemoteFilePath(remote);
             if (location == null) {
-                log.debug("文件不在任何模块目录下，按仓库相对路径发布: {} -> {}", sourceFilePath, remote);
+                log.debug(Messages.log("deploy.log.outsideModule"), sourceFilePath, remote);
             }
             return result;
         }

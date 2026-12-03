@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.svn;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.CommitLogEntity;
 import com.easy.deploy.core.reader.beans.CommitLogFile;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
@@ -47,7 +49,7 @@ public class SVNCommitLogReader implements ICommitLogReader {
                 commitLogEntities.add(svnEntityToCommitEntity(svnLogEntry));
             }
         } catch (Exception e) {
-            log.error("读取 SVN 提交日志失败", e);
+            log.error(Messages.log("core.svn.log.readLogFailed"), e);
         }
         return commitLogEntities;
     }
@@ -66,7 +68,7 @@ public class SVNCommitLogReader implements ICommitLogReader {
             SVNInfo svnInfo = clientManager.getWCClient().doInfo(new File(repoConfig.getLocalRepoRoot()), null);
             repositoryURL = svnInfo.getURL();
         } catch (Exception e) {
-            log.error("获取 SVN 仓库信息失败", e);
+            log.error(Messages.log("core.svn.log.repoInfoFailed"), e);
         }
         if (repositoryURL == null) {
             return Collections.emptyList();
@@ -83,7 +85,7 @@ public class SVNCommitLogReader implements ICommitLogReader {
                         }
                     });
         } catch (Exception e) {
-            log.error("获取 SVN 日志条目失败", e);
+            log.error(Messages.log("core.svn.log.entryFailed"), e);
         }
         return svnLogEntries;
     }

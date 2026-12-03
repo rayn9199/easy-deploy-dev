@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.manager.idea;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.idea.EasyIdeaVersion;
 import com.easy.deploy.core.reader.idea.EasyIdeaGlobalConfigReader;
 import com.easy.deploy.core.reader.manager.db.DBManager;
@@ -61,7 +63,7 @@ public class EasyIdeaGlobalConfigManager {
         List<EasyIdeaVersion> ideaVersionList = getIdeaVersionList();
         if (ideaVersionList.isEmpty()) {
             // 没有安装 IDEA 时不影响启动：JDK 改为从 JAVA_HOME / 系统已安装的 JDK 中查找
-            log.info("未找到 IntelliJ IDEA 配置目录，编译将使用系统 JDK");
+            log.info(Messages.log("core.idea.log.notInstalled"));
             jdkMap = new HashMap<>();
             return;
         }

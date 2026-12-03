@@ -1,6 +1,7 @@
 package com.easy.deploy.ui.component.menu.host;
 
 import com.easy.deploy.core.global.event.bean.EasyResult;
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.global.event.constant.EasyEventConstant;
 import com.easy.deploy.core.global.event.manager.EasyNoticeEventManager;
 import com.easy.deploy.core.global.event.notice.EasyNoticeEvent;
@@ -70,7 +71,7 @@ public class EasyHostSettingMenu {
             tempConfigRegistry = com.easy.deploy.util.SpringContextUtil.getBean(ConfigRegistry.class);
             tempMultiEnvManager = com.easy.deploy.util.SpringContextUtil.getBean(MultiEnvManager.class);
         } catch (Exception e) {
-            log.error("无法获取Spring Bean实例", e);
+            log.error(Messages.log("host.log.springBeanUnavailable"), e);
         }
         this.configRegistry = tempConfigRegistry;
         this.multiEnvManager = tempMultiEnvManager;
@@ -81,7 +82,7 @@ public class EasyHostSettingMenu {
         settingsStage = new Stage();
 
         // 设置窗口的标题
-        settingsStage.setTitle("服务器管理");
+        settingsStage.setTitle(Messages.get("host.title"));
 
         // 设置窗口为模态窗口（阻塞主窗口的交互）
         settingsStage.initModality(Modality.WINDOW_MODAL);
@@ -129,9 +130,9 @@ public class EasyHostSettingMenu {
         groupListView = new ListView<>(leftItems);
         groupListView.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
         // 顶部新增和删除按钮
-        Button groupAddButton = new Button("新建分组");
+        Button groupAddButton = new Button(Messages.get("host.group.add"));
         groupAddButton.setStyle("-fx-border-color: transparent;-fx-font-size:12;");
-        Button groupDeleteButton = new Button("删除分组");
+        Button groupDeleteButton = new Button(Messages.get("host.group.delete"));
         groupDeleteButton.setStyle("-fx-border-color: transparent;-fx-font-size:12;");
 
         // 新增分组按钮
@@ -174,19 +175,19 @@ public class EasyHostSettingMenu {
 
     private VBox createHostListPane() {
         // 表格实现
-        TableColumn<HostServerConfig, String> nameColumn = new TableColumn<>("服务器名称");
+        TableColumn<HostServerConfig, String> nameColumn = new TableColumn<>(Messages.get("host.column.name"));
         nameColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getDisplayName()));
 
         TableColumn<HostServerConfig, String> ipColumn = new TableColumn<>("ip");
         ipColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getIp()));
 
-        TableColumn<HostServerConfig, String> usernameColumn = new TableColumn<>("用户名");
+        TableColumn<HostServerConfig, String> usernameColumn = new TableColumn<>(Messages.get("host.column.username"));
         usernameColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getUsername()));
 
-        TableColumn<HostServerConfig, String> baseDirColumn = new TableColumn<>("项目根目录");
+        TableColumn<HostServerConfig, String> baseDirColumn = new TableColumn<>(Messages.get("host.column.baseDir"));
         baseDirColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getBaseDir()));
 
-        TableColumn<HostServerConfig, String> backupDirColumn = new TableColumn<>("备份根目录");
+        TableColumn<HostServerConfig, String> backupDirColumn = new TableColumn<>(Messages.get("host.column.backupDir"));
         backupDirColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getBackupDir()));
 
         tableView.getColumns().setAll(nameColumn, ipColumn, usernameColumn, baseDirColumn, backupDirColumn);
@@ -197,9 +198,9 @@ public class EasyHostSettingMenu {
             }
         });
         // 顶部新增和删除按钮
-        Button addRightButton = new Button("新增");
-        Button editHostButton = new Button("编辑");
-        Button deleteRightButton = new Button("删除");
+        Button addRightButton = new Button(Messages.get("common.add"));
+        Button editHostButton = new Button(Messages.get("common.edit"));
+        Button deleteRightButton = new Button(Messages.get("common.delete"));
 
         // 右侧按钮功能
         addRightButton.setOnAction(e -> popupHostPan(false));
@@ -214,15 +215,15 @@ public class EasyHostSettingMenu {
     }
 
     private HBox createBottomPane(Stage primaryStage) {
-        Button exportButton = new Button("导出配置");
+        Button exportButton = new Button(Messages.get("common.export"));
         exportButton.setStyle("-fx-background-color: #4CAF50; -fx-text-fill: white;");
         exportButton.setOnAction(e -> exportHosts());
 
-        Button importButton = new Button("导入配置");
+        Button importButton = new Button(Messages.get("common.import"));
         importButton.setStyle("-fx-background-color: #2196F3; -fx-text-fill: white;");
         importButton.setOnAction(e -> importHosts());
 
-        Button closeButton = new Button("关闭");
+        Button closeButton = new Button(Messages.get("common.close"));
         closeButton.setOnAction(e -> primaryStage.close());
 
         HBox leftButtons = new HBox(10, exportButton, importButton);
@@ -248,14 +249,14 @@ public class EasyHostSettingMenu {
     private void exportHosts() {
         Map<String, MultiEnvHostServerConfig> hostServerConfigMap = configRegistry.getHostServerConfigMap();
         if (hostServerConfigMap.isEmpty()) {
-            showAlert(Alert.AlertType.WARNING, "导出提示", "没有可导出的服务器配置！");
+            showAlert(Alert.AlertType.WARNING, Messages.get("host.export.title"), Messages.get("host.export.empty"));
             return;
         }
 
         FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("导出服务器配置");
+        fileChooser.setTitle(Messages.get("host.export.dialogTitle"));
         fileChooser.setInitialFileName("servers_export.json");
-        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON文件", "*.json"));
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Messages.get("host.file.json"), "*.json"));
 
         File file = fileChooser.showSaveDialog(settingsStage);
         if (file != null) {
@@ -264,10 +265,10 @@ public class EasyHostSettingMenu {
                 try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
                     writer.write(json);
                 }
-                showAlert(Alert.AlertType.INFORMATION, "导出成功", "服务器配置已成功导出到:\n" + file.getAbsolutePath());
+                showAlert(Alert.AlertType.INFORMATION, Messages.get("host.export.successTitle"), Messages.get("host.export.success", file.getAbsolutePath()));
             } catch (Exception e) {
-                log.error("导出服务器配置失败", e);
-                showAlert(Alert.AlertType.ERROR, "导出失败", "导出过程中发生错误:\n" + e.getMessage());
+                log.error(Messages.log("host.log.exportFailed"), e);
+                showAlert(Alert.AlertType.ERROR, Messages.get("host.export.failedTitle"), Messages.get("host.export.failed", e.getMessage()));
             }
         }
     }
@@ -324,8 +325,8 @@ public class EasyHostSettingMenu {
      */
     private void importHosts() {
         FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("导入服务器配置");
-        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON文件", "*.json"));
+        fileChooser.setTitle(Messages.get("host.import.dialogTitle"));
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Messages.get("host.file.json"), "*.json"));
 
         File file = fileChooser.showOpenDialog(settingsStage);
         if (file != null) {
@@ -334,7 +335,7 @@ public class EasyHostSettingMenu {
                 List<HostImportData> importDataList = parseImportJson(json);
 
                 if (importDataList.isEmpty()) {
-                    showAlert(Alert.AlertType.WARNING, "导入提示", "文件中没有有效的服务器配置！");
+                    showAlert(Alert.AlertType.WARNING, Messages.get("host.import.title"), Messages.get("host.import.empty"));
                     return;
                 }
 
@@ -342,8 +343,8 @@ public class EasyHostSettingMenu {
                 showImportPreviewDialog(importDataList);
 
             } catch (Exception e) {
-                log.error("导入服务器配置失败", e);
-                showAlert(Alert.AlertType.ERROR, "导入失败", "导入过程中发生错误:\n" + e.getMessage());
+                log.error(Messages.log("host.log.importFailed"), e);
+                showAlert(Alert.AlertType.ERROR, Messages.get("host.import.failedTitle"), Messages.get("host.import.failed", e.getMessage()));
             }
         }
     }
@@ -475,25 +476,25 @@ public class EasyHostSettingMenu {
      */
     private void showImportPreviewDialog(List<HostImportData> importDataList) {
         Stage previewStage = new Stage();
-        previewStage.setTitle("导入预览");
+        previewStage.setTitle(Messages.get("host.import.previewTitle"));
         previewStage.initModality(Modality.WINDOW_MODAL);
         previewStage.initOwner(settingsStage);
 
         VBox content = new VBox(10);
         content.setPadding(new Insets(15));
 
-        Label infoLabel = new Label("即将导入以下 " + importDataList.size() + " 个服务器配置:");
+        Label infoLabel = new Label(Messages.get("host.import.previewInfo", importDataList.size()));
         infoLabel.setStyle("-fx-font-weight: bold;");
 
         // 创建预览表格
         TableView<HostImportData> previewTable = new TableView<>();
         previewTable.setPrefHeight(250);
 
-        TableColumn<HostImportData, String> envCol = new TableColumn<>("环境");
+        TableColumn<HostImportData, String> envCol = new TableColumn<>(Messages.get("host.import.column.env"));
         envCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().env));
         envCol.setPrefWidth(80);
 
-        TableColumn<HostImportData, String> nameCol = new TableColumn<>("名称");
+        TableColumn<HostImportData, String> nameCol = new TableColumn<>(Messages.get("host.import.column.name"));
         nameCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().displayName));
         nameCol.setPrefWidth(120);
 
@@ -501,7 +502,7 @@ public class EasyHostSettingMenu {
         ipCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().ip));
         ipCol.setPrefWidth(120);
 
-        TableColumn<HostImportData, String> userCol = new TableColumn<>("用户名");
+        TableColumn<HostImportData, String> userCol = new TableColumn<>(Messages.get("host.column.username"));
         userCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().username));
         userCol.setPrefWidth(100);
 
@@ -509,20 +510,20 @@ public class EasyHostSettingMenu {
         previewTable.setItems(FXCollections.observableArrayList(importDataList));
 
         // 导入选项
-        CheckBox skipExisting = new CheckBox("跳过已存在的服务器 (根据IP+端口+用户名判断)");
+        CheckBox skipExisting = new CheckBox(Messages.get("host.import.skipExisting"));
         skipExisting.setSelected(true);
 
         HBox buttonBox = new HBox(10);
         buttonBox.setAlignment(Pos.CENTER_RIGHT);
 
-        Button confirmButton = new Button("确认导入");
+        Button confirmButton = new Button(Messages.get("host.import.confirm"));
         confirmButton.setStyle("-fx-background-color: #4CAF50; -fx-text-fill: white;");
         confirmButton.setOnAction(e -> {
             executeImport(importDataList, skipExisting.isSelected());
             previewStage.close();
         });
 
-        Button cancelButton = new Button("取消");
+        Button cancelButton = new Button(Messages.get("common.cancel"));
         cancelButton.setOnAction(e -> previewStage.close());
 
         buttonBox.getChildren().addAll(confirmButton, cancelButton);
@@ -592,16 +593,77 @@ public class EasyHostSettingMenu {
         refreshHost();
         fireHostChangedListener();
 
-        String message = "导入完成!\n成功导入: " + imported + " 个\n跳过: " + skipped + " 个";
-        showAlert(Alert.AlertType.INFORMATION, "导入结果", message);
+        String message = Messages.get("host.import.result", imported, skipped);
+        showAlert(Alert.AlertType.INFORMATION, Messages.get("host.import.resultTitle"), message);
     }
 
     private void showAlert(Alert.AlertType type, String title, String message) {
+        showAlert(null, type, title, message);
+    }
+
+    /**
+     * 弹出提示；指定 owner 时提示框显示在该窗口之上（macOS 上模态子窗口会遮住无 owner 的提示框）
+     */
+    private void showAlert(Stage owner, Alert.AlertType type, String title, String message) {
         Alert alert = new Alert(type);
+        if (owner != null) {
+            alert.initOwner(owner);
+        }
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private static String trim(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    /**
+     * 校验服务器表单，返回第一条错误信息，全部通过返回 null
+     */
+    static String validateHost(String env, String ip, String port, String username, String password,
+                               String baseDir, String backupDir) {
+        if (env == null || env.isBlank()) {
+            return Messages.get("host.validate.noGroup");
+        }
+        if (ip.isEmpty()) {
+            return Messages.get("host.validate.ip");
+        }
+        int portNumber;
+        try {
+            portNumber = Integer.parseInt(port);
+        } catch (NumberFormatException e) {
+            return Messages.get("host.validate.port");
+        }
+        if (portNumber < 1 || portNumber > 65535) {
+            return Messages.get("host.validate.portRange");
+        }
+        if (username.isEmpty()) {
+            return Messages.get("host.validate.username");
+        }
+        if (password == null || password.isEmpty()) {
+            return Messages.get("host.validate.password");
+        }
+        if (!baseDir.startsWith("/")) {
+            return Messages.get("host.validate.baseDir");
+        }
+        if (!backupDir.startsWith("/")) {
+            return Messages.get("host.validate.backupDir");
+        }
+        if (baseDir.contains("${") || backupDir.contains("${")) {
+            return Messages.get("host.validate.placeholder");
+        }
+        return null;
+    }
+
+    private static String rootMessage(Throwable e) {
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String message = root.getMessage();
+        return message == null ? root.getClass().getSimpleName() : message;
     }
 
     /**
@@ -623,7 +685,7 @@ public class EasyHostSettingMenu {
         Stage addHostEnvStage = new Stage();
 
         // 设置窗口的标题
-        addHostEnvStage.setTitle("新增环境");
+        addHostEnvStage.setTitle(Messages.get("host.group.addTitle"));
 
         // 设置窗口为模态窗口（阻塞主窗口的交互）
         addHostEnvStage.initModality(Modality.WINDOW_MODAL);
@@ -639,8 +701,8 @@ public class EasyHostSettingMenu {
                 if (envName.equals(newEvnName)) {
                     // 创建一个信息提示弹框
                     Alert alert = new Alert(Alert.AlertType.ERROR);
-                    alert.setTitle("提示");
-                    alert.setHeaderText("操作失败，该分支名称已存在");
+                    alert.setTitle(Messages.get("common.tip"));
+                    alert.setHeaderText(Messages.get("host.group.exists"));
 //                    alert.setContentText("分支已存在");
                     // 显示弹框
                     alert.showAndWait();
@@ -674,9 +736,20 @@ public class EasyHostSettingMenu {
 
     public void popupHostPan(boolean isEdit) {
         HostServerConfig selectedHost = tableView.getSelectionModel().getSelectedItem();
+        String title = groupListView.getSelectionModel().getSelectedItem();
+        // 服务器必须属于一个分组（easy_host.env 不能为空）
+        if (!isEdit && (title == null || title.isBlank())) {
+            showAlert(this.settingsStage, Alert.AlertType.WARNING, Messages.get("common.tip"),
+                    leftItems.isEmpty() ? Messages.get("host.validate.noGroupYet")
+                            : Messages.get("host.validate.noGroup"));
+            return;
+        }
+        if (isEdit && selectedHost == null) {
+            showAlert(this.settingsStage, Alert.AlertType.WARNING, Messages.get("common.tip"), Messages.get("host.validate.selectHost"));
+            return;
+        }
         // 创建一个新的窗口（Stage）
         Stage settingsStage = new Stage();
-        String title = groupListView.getSelectionModel().getSelectedItem();
 
         // 设置窗口的标题
         settingsStage.setTitle(title);
@@ -698,7 +771,7 @@ public class EasyHostSettingMenu {
         int row = 0;
 
         // 添加控件
-        Label repoNameLabel = new Label("服务器名称:");
+        Label repoNameLabel = new Label(Messages.get("host.form.name"));
         TextField hostNameTextField = new TextField();
         gridPane.add(repoNameLabel, 0, row);
         gridPane.add(hostNameTextField, 1, row);
@@ -707,7 +780,7 @@ public class EasyHostSettingMenu {
         }
         row ++;
 
-        Label ipLabel = new Label("服务器IP:");
+        Label ipLabel = new Label(Messages.get("host.form.ip"));
         TextField hostIPTextField = new TextField();
         gridPane.add(ipLabel, 0, row);
         gridPane.add(hostIPTextField, 1, row);
@@ -716,7 +789,7 @@ public class EasyHostSettingMenu {
         }
         row ++;
 
-        Label portLabel = new Label("服务器端口:");
+        Label portLabel = new Label(Messages.get("host.form.port"));
         TextField portTextField = new TextField();
 
         portTextField.setTextFormatter(new TextFormatter<>(new IntegerStringConverter(), 22, change -> {
@@ -740,7 +813,7 @@ public class EasyHostSettingMenu {
         }
         row ++;
 
-        Label usernameLabel = new Label("用户名:");
+        Label usernameLabel = new Label(Messages.get("host.form.username"));
         TextField usernameField = new TextField();
         gridPane.add(usernameLabel, 0, row);
         gridPane.add(usernameField, 1, row);
@@ -749,7 +822,7 @@ public class EasyHostSettingMenu {
         }
         row ++;
 
-        Label passwordLabel = new Label("密码:");
+        Label passwordLabel = new Label(Messages.get("host.form.password"));
         PasswordField passwordField = new PasswordField();
         passwordField.setMinWidth(300);
         Label passwordHint = new Label();
@@ -761,12 +834,12 @@ public class EasyHostSettingMenu {
             try {
                 password = RSAUtils.decrypt(selectedHost.getPassword());
             } catch (Exception e) {
-                log.error("解密密码失败", e);
+                log.error(Messages.log("host.log.decryptFailed"), e);
             }
             if (password != null) {
                 passwordField.setText(password);
             } else {
-                passwordHint.setText("已保存密码可能被篡改，请重新填写！");
+                passwordHint.setText(Messages.get("host.form.passwordTampered"));
             }
         }
         passwordField.textProperty().addListener((obs, oldValue, newValue) -> {
@@ -774,7 +847,7 @@ public class EasyHostSettingMenu {
         });
         row ++;
 
-        Label baseDirLabel = new Label("部署根目录:");
+        Label baseDirLabel = new Label(Messages.get("host.form.baseDir"));
         TextField baseDirField = new TextField();
         gridPane.add(baseDirLabel, 0, row);
         gridPane.add(baseDirField, 1, row);
@@ -785,7 +858,7 @@ public class EasyHostSettingMenu {
         }
         row ++;
 
-        Label backupDirLabel = new Label("备份根目录:");
+        Label backupDirLabel = new Label(Messages.get("host.form.backupDir"));
         TextField backupDirField = new TextField();
         gridPane.add(backupDirLabel, 0, row);
         gridPane.add(backupDirField, 1, row);
@@ -803,17 +876,17 @@ public class EasyHostSettingMenu {
         }
 
         // 增量同步开关（默认开启）：只上传有变化的文件
-        Label incrementalSyncLabel = new Label("增量同步:");
-        CheckBox incrementalSyncCheckBox = new CheckBox("只上传有变化的文件");
+        Label incrementalSyncLabel = new Label(Messages.get("host.form.incrementalSync"));
+        CheckBox incrementalSyncCheckBox = new CheckBox(Messages.get("host.form.incrementalSyncHint"));
         incrementalSyncCheckBox.setSelected(savedHookConfig == null || savedHookConfig.isIncrementalSyncEnabled());
         gridPane.add(incrementalSyncLabel, 0, row);
         gridPane.add(incrementalSyncCheckBox, 1, row);
         row ++;
 
         // 前置钩子：本地执行，备份前执行，失败中止部署
-        Label preHookLabel = new Label("前置钩子(本地):");
+        Label preHookLabel = new Label(Messages.get("host.form.preHook"));
         TextField preHookField = new TextField();
-        preHookField.setPromptText("如：mvn package -DskipTests");
+        preHookField.setPromptText(Messages.get("host.form.preHookPrompt"));
         gridPane.add(preHookLabel, 0, row);
         gridPane.add(preHookField, 1, row);
         if (savedHookConfig != null && savedHookConfig.getPreHook() != null) {
@@ -822,9 +895,9 @@ public class EasyHostSettingMenu {
         row ++;
 
         // 后置钩子：远程SSH执行，全部文件上传完成后执行
-        Label postHookLabel = new Label("后置钩子(远程):");
+        Label postHookLabel = new Label(Messages.get("host.form.postHook"));
         TextField postHookField = new TextField();
-        postHookField.setPromptText("如：systemctl restart xxx");
+        postHookField.setPromptText(Messages.get("host.form.postHookPrompt"));
         gridPane.add(postHookLabel, 0, row);
         gridPane.add(postHookField, 1, row);
         if (savedHookConfig != null && savedHookConfig.getPostHook() != null) {
@@ -833,7 +906,7 @@ public class EasyHostSettingMenu {
         row ++;
 
         // 钩子超时时间（秒）
-        Label hookTimeoutLabel = new Label("钩子超时(秒):");
+        Label hookTimeoutLabel = new Label(Messages.get("host.form.hookTimeout"));
         TextField hookTimeoutField = new TextField();
         hookTimeoutField.setText(String.valueOf(savedHookConfig != null
                 ? savedHookConfig.getHookTimeoutSeconds() : EasyHostHookConfig.DEFAULT_TIMEOUT_SECONDS));
@@ -854,34 +927,43 @@ public class EasyHostSettingMenu {
         gridPane.add(hookTimeoutField, 1, row);
         row ++;
 
-        Button saveButton = new Button("保存设置");
+        Button saveButton = new Button(Messages.get("common.saveSettings"));
         gridPane.add(saveButton, 1, row, 3, 1);
 
 
         saveButton.setOnAction(event -> {
-            String env = groupListView.getSelectionModel().getSelectedItem();
+            // 分组以打开窗口时选中的为准（窗口标题），编辑时以主机自身的分组为准
+            String env = isEdit && selectedHost != null ? selectedHost.getEnv() : title;
             // 获取数据
-            String hostname = hostNameTextField.getText();
-            String hostIP = hostIPTextField.getText();
-            String port = portTextField.getText();
-            String username = usernameField.getText();
+            String hostname = trim(hostNameTextField.getText());
+            String hostIP = trim(hostIPTextField.getText());
+            String port = trim(portTextField.getText());
+            String username = trim(usernameField.getText());
             String password = passwordField.getText();
-            String baseDir = baseDirField.getText();
-            String backupDir = backupDirField.getText();
+            String baseDir = trim(baseDirField.getText());
+            String backupDir = trim(backupDirField.getText());
 
+            String error = validateHost(env, hostIP, port, username, password, baseDir, backupDir);
+            if (error != null) {
+                showAlert(settingsStage, Alert.AlertType.WARNING, Messages.get("host.save.title"), error);
+                return;
+            }
+
+            int hostId;
             try {
                 password = RSAUtils.encrypt(password);
+                if (isEdit) {
+                    multiEnvManager.updateHost(selectedHost.getId(), env, hostname, hostIP, Integer.parseInt(port), username, password, baseDir, backupDir);
+                    hostId = selectedHost.getId();
+                } else {
+                    multiEnvManager.addHost(env, hostname, hostIP, Integer.parseInt(port), username, password, baseDir, backupDir);
+                    // 新增后回查主机ID，用于保存钩子配置
+                    hostId = findHostId(env, hostIP, username);
+                }
             } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-            int hostId = -1;
-            if (isEdit) {
-                multiEnvManager.updateHost(selectedHost.getId(), env, hostname, hostIP, Integer.parseInt(port), username, password, baseDir, backupDir);
-                hostId = selectedHost.getId();
-            } else {
-                multiEnvManager.addHost(env, hostname, hostIP, Integer.parseInt(port), username, password, baseDir, backupDir);
-                // 新增后回查主机ID，用于保存钩子配置
-                hostId = findHostId(env, hostIP, username);
+                log.error(Messages.log("host.log.saveFailed"), env, hostIP, e);
+                showAlert(settingsStage, Alert.AlertType.ERROR, Messages.get("common.saveFailed"), Messages.get("host.save.failed", rootMessage(e)));
+                return;
             }
             // 保存钩子配置（前置/后置钩子、超时时间、增量同步开关）
             saveHookConfig(hostId, preHookField.getText(), postHookField.getText(),
@@ -889,19 +971,14 @@ public class EasyHostSettingMenu {
             refreshHost();
             fireHostChangedListener();
 
-            // 打印保存的数据（可以改为实际保存到配置文件的逻辑）
             settingsStage.close();
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
-            alert.setTitle("保存成功");
-            alert.setHeaderText(null);
-            alert.setContentText(isEdit ? "修改成功！" : "新增成功！");
-            alert.showAndWait();
+            showAlert(this.settingsStage, Alert.AlertType.INFORMATION, Messages.get("common.saveSuccess"), isEdit ? Messages.get("host.save.updated") : Messages.get("host.save.added"));
         });
 
         // 创建场景和设置
         Scene scene = new Scene(gridPane, 600, 480);
 
-        Button closeButton = new Button("Close");
+        Button closeButton = new Button(Messages.get("common.close"));
         closeButton.setOnAction(event -> settingsStage.close()); // 关闭设置窗口
         layout.getChildren().addAll( closeButton);
 
@@ -934,7 +1011,7 @@ public class EasyHostSettingMenu {
         try {
             return hostHookDAO.findByHostId(hostId);
         } catch (Exception e) {
-            log.warn("查询主机钩子配置失败: hostId={}", hostId, e);
+            log.warn(Messages.log("host.log.loadHookFailed"), hostId, e);
             return null;
         }
     }
@@ -945,7 +1022,7 @@ public class EasyHostSettingMenu {
     private void saveHookConfig(int hostId, String preHook, String postHook, String hookTimeout, boolean incrementalSyncEnabled) {
         HostHookDAO hostHookDAO = getHostHookDAO();
         if (hostHookDAO == null || hostId <= 0) {
-            log.warn("无法保存钩子配置: hostId={}", hostId);
+            log.warn(Messages.log("host.log.hookNotSaved"), hostId);
             return;
         }
         try {
@@ -960,8 +1037,8 @@ public class EasyHostSettingMenu {
             hookConfig.setIncrementalSyncEnabled(incrementalSyncEnabled);
             hostHookDAO.saveOrUpdate(hookConfig);
         } catch (Exception e) {
-            log.error("保存钩子配置失败: hostId={}", hostId, e);
-            showAlert(Alert.AlertType.ERROR, "保存提示", "钩子配置保存失败:\n" + e.getMessage());
+            log.error(Messages.log("host.log.saveHookFailed"), hostId, e);
+            showAlert(Alert.AlertType.ERROR, Messages.get("host.save.title"), Messages.get("host.save.hookFailed", e.getMessage()));
         }
     }
 
@@ -976,7 +1053,7 @@ public class EasyHostSettingMenu {
         try {
             hostHookDAO.deleteByHostId(hostId);
         } catch (Exception e) {
-            log.warn("删除钩子配置失败: hostId={}", hostId, e);
+            log.warn(Messages.log("host.log.deleteHookFailed"), hostId, e);
         }
     }
 
@@ -989,7 +1066,7 @@ public class EasyHostSettingMenu {
             Integer id = hostDAO.findIdByEnvIpUsername(env, ip, username);
             return id != null ? id : -1;
         } catch (Exception e) {
-            log.error("回查主机ID失败: env={}, ip={}", env, ip, e);
+            log.error(Messages.log("host.log.findHostIdFailed"), env, ip, e);
             return -1;
         }
     }
@@ -1001,7 +1078,7 @@ public class EasyHostSettingMenu {
         try {
             return com.easy.deploy.util.SpringContextUtil.getBean(HostHookDAO.class);
         } catch (Exception e) {
-            log.error("无法获取HostHookDAO实例", e);
+            log.error(Messages.log("host.log.hookDaoUnavailable"), e);
             return null;
         }
     }

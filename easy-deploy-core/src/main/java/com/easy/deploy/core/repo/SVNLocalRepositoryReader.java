@@ -1,5 +1,7 @@
 package com.easy.deploy.core.repo;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.global.event.alert.EasyGlobalAlertUtils;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
 import com.easy.deploy.core.reader.constant.EasyRepoConstant;
@@ -48,13 +50,13 @@ public class SVNLocalRepositoryReader implements ILocalRepositoryReader{
                 try {
                     password = RSAUtils.decrypt(multiRepositoryConfig.getRepositoryConfig().getPassword());
                 } catch (Exception e) {
-                    log.error("解密 SVN 密码失败", e);
+                    log.error(Messages.log("core.svn.log.decryptFailed"), e);
                 }
                 repoInfo.setPassword(password);
             }
         } catch (SVNException e) {
             EasyGlobalAlertUtils.fireAlertEvent(e.getMessage());
-            log.error("读取 SVN 本地仓库状态失败", e);
+            log.error(Messages.log("core.svn.log.localRepoFailed"), e);
         }
         return repoInfo;
 

@@ -1,5 +1,7 @@
 package com.easy.deploy.core.compile;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.global.event.bean.EasyResult;
 import com.easy.deploy.core.global.event.constant.EasyEventConstant;
 import com.easy.deploy.core.global.event.notice.EasyNoticeEvent;
@@ -60,8 +62,8 @@ public class EasyCompiler {
             try {
                 doCompile(source);
             } catch (Exception e) {
-                logToUI("编译异常：" + e.getMessage());
-                log.error("编译异常", e);
+                logToUI(Messages.get("core.compile.error", e.getMessage()));
+                log.error(Messages.log("core.compile.log.error"), e);
                 fireResult(source, false);
             }
         });
@@ -75,20 +77,20 @@ public class EasyCompiler {
         String localRelPath = source.getLocalRelPath();
         String localAbsPath = source.getLocalAbsPath();
         if (!new File(localAbsPath).exists()) {
-            logToUI("文件不存在或已被删除：" + localRelPath);
-            log.warn("编译文件不存在：{}", localAbsPath);
+            logToUI(Messages.get("core.compile.fileMissing", localRelPath));
+            log.warn(Messages.log("core.compile.log.fileMissing"), localAbsPath);
             fireResult(source, false);
             return;
         }
         if (!"java".equalsIgnoreCase(source.getExtension())) {
-            logToUI("不是 Java 文件，无需编译：" + localRelPath);
+            logToUI(Messages.get("core.compile.notJava", localRelPath));
             return;
         }
 
         ModuleFileLocation location = configManager.locate(localAbsPath);
         if (location == null || location.getKind() != ModuleFileLocation.Kind.SOURCE) {
-            logToUI("编译失败：" + localRelPath + " 不在任何模块的源码目录下，请检查 pom.xml 或 IDEA 模块配置后按 F5 刷新");
-            log.warn("文件未匹配到模块源码目录: {}", localAbsPath);
+            logToUI(Messages.get("core.compile.notInModule", localRelPath));
+            log.warn(Messages.log("core.compile.log.notInModule"), localAbsPath);
             fireResult(source, false);
             return;
         }
@@ -101,13 +103,13 @@ public class EasyCompiler {
         }
         String javac = JdkLocator.findJavac(jdkHome, languageLevel);
         if (javac == null) {
-            logToUI("编译失败：找不到 javac。请安装 JDK，或设置 JAVA_HOME，或在 IDEA 中为项目配置 SDK");
+            logToUI(Messages.get("core.compile.noJavac"));
             fireResult(source, false);
             return;
         }
 
-        logToUI("开始编译 " + localRelPath + "（模块 " + module.getModuleName() + "）");
-        log.info("编译 {}，模块 {}，javac={}，语言级别={}", localAbsPath, module.getModuleName(), javac, languageLevel);
+        logToUI(Messages.get("core.compile.start", localRelPath, module.getModuleName()));
+        log.info(Messages.log("core.compile.log.start"), localAbsPath, module.getModuleName(), javac, languageLevel);
 
         List<String> classpath = buildClasspath(module, modules, localRepoRoot, EasyCompiler::logToUI);
         if (classpath == null) {
@@ -117,7 +119,7 @@ public class EasyCompiler {
 
         File outputDir = new File(module.getClassOutPutDir());
         if (!outputDir.isDirectory() && !outputDir.mkdirs()) {
-            logToUI("编译失败：无法创建输出目录 " + outputDir);
+            logToUI(Messages.get("core.compile.outputDirFailed", outputDir));
             fireResult(source, false);
             return;
         }
@@ -159,20 +161,20 @@ public class EasyCompiler {
 
         CompileResult result = runJavac(javac, args, new File(module.getModuleDir()));
         if (result.success) {
-            logToUI("编译成功！");
+            logToUI(Messages.get("core.compile.success"));
             if (!result.output.isBlank()) {
-                log.debug("javac 输出:\n{}", result.output);
+                log.debug(Messages.log("core.compile.log.javacOutput"), result.output);
             }
-            log.info("编译成功：{}", localAbsPath);
+            log.info(Messages.log("core.compile.log.success"), localAbsPath);
             fireResult(source, true);
         } else {
-            logToUI("编译失败！");
+            logToUI(Messages.get("core.compile.failed"));
             logToUI(result.output);
             String hint = dependencyHint(module, modules);
             if (hint != null && looksLikeMissingType(result.output)) {
                 logToUI(hint);
             }
-            log.error("编译失败：{}", result.output);
+            log.error(Messages.log("core.compile.log.failed"), result.output);
             fireResult(source, false);
         }
     }
@@ -188,7 +190,7 @@ public class EasyCompiler {
         if (module.isMaven()) {
             List<String> mavenClasspath = new MavenClasspathResolver().resolve(module, modules, output);
             if (mavenClasspath == null) {
-                output.accept("编译失败：无法解析 Maven 依赖，请确认本机已安装 Maven 并且项目可以用 mvn compile 构建");
+                output.accept(Messages.get("core.compile.mavenFailed"));
                 return null;
             }
             entries.addAll(mavenClasspath);
@@ -250,14 +252,13 @@ public class EasyCompiler {
             }
         }
         if (notCompiled.isEmpty()) {
-            return "提示：如果引用了其他模块中新增或修改的类，请先编译那个模块的文件";
+            return Messages.get("core.compile.hint.otherModule");
         }
-        return "提示：依赖的模块 " + String.join("、", notCompiled)
-                + " 还没有编译输出，请先在项目根目录执行 mvn compile（或在 IDEA 中 Build）";
+        return Messages.get("core.compile.hint.notCompiled", String.join(Messages.get("core.compile.listSeparator"), notCompiled));
     }
 
     private static boolean looksLikeMissingType(String output) {
-        return output.contains("不存在") || output.contains("找不到符号")
+        return output.contains("不存在") || output.contains("找不到符号") // i18n-ignore: 匹配 javac 输出
                 || output.contains("does not exist") || output.contains("cannot find symbol");
     }
 
@@ -286,14 +287,14 @@ public class EasyCompiler {
             }
             if (!process.waitFor(COMPILE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
-                return new CompileResult(false, "javac 执行超时");
+                return new CompileResult(false, Messages.get("core.compile.javacTimeout"));
             }
             return new CompileResult(process.exitValue() == 0, output.toString());
         } catch (IOException e) {
-            return new CompileResult(false, "无法执行 javac（" + javac + "）：" + e.getMessage());
+            return new CompileResult(false, Messages.get("core.compile.javacFailed", javac, e.getMessage()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new CompileResult(false, "编译被中断");
+            return new CompileResult(false, Messages.get("core.compile.interrupted"));
         } finally {
             if (process != null && process.isAlive()) {
                 process.destroyForcibly();

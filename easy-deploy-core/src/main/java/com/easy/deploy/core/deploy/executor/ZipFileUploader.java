@@ -1,5 +1,6 @@
 package com.easy.deploy.core.deploy.executor;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.util.AppPaths;
 import com.easy.deploy.core.util.OsUtils;
 
@@ -78,8 +79,8 @@ public class ZipFileUploader {
                     codeDir.mkdirs();
                 }
 
-                fireDeployEvent("开始打包，共 " + easyDeployFileList.size() + " 个文件");
-                log.info("开始打包，共 {} 个文件，暂存目录: {}", easyDeployFileList.size(), outputCodeDir);
+                fireDeployEvent(Messages.get("zip.start", easyDeployFileList.size()));
+                log.info(Messages.log("zip.log.start"), easyDeployFileList.size(), outputCodeDir);
 
                 // 1. 将文件按远程路径结构复制到暂存目录
                 int successCount = 0;
@@ -92,7 +93,7 @@ public class ZipFileUploader {
                         failCount++;
                     }
                 }
-                fireDeployEvent("文件收集完成，成功 " + successCount + " 个，失败 " + failCount + " 个");
+                fireDeployEvent(Messages.get("zip.collected", successCount, failCount));
 
                 // 2. 输出文件清单
                 printFileList();
@@ -101,17 +102,17 @@ public class ZipFileUploader {
                 String zipFilePath = PACKAGE_OUTPUT_DIR + File.separator + repoName + "_" + time + ".zip";
                 generateDeskFile(zipFilePath);
                 zipDirectory(codeDir, zipFilePath);
-                fireDeployEvent("打包完成：" + zipFilePath);
-                log.info("打包完成: {}", zipFilePath);
+                fireDeployEvent(Messages.get("zip.done", zipFilePath));
+                log.info(Messages.log("zip.log.done"), zipFilePath);
 
                 // 4. 清理临时暂存目录
                 deleteCodeDir(codeDir);
-                fireDeployEvent("临时目录已清理");
+                fireDeployEvent(Messages.get("zip.tempCleaned"));
 
                 firePackageSuccessEvent();
             } catch (Exception e) {
-                fireDeployEvent("打包失败：" + e.getMessage());
-                log.error("打包失败", e);
+                fireDeployEvent(Messages.get("zip.failed", e.getMessage()));
+                log.error(Messages.log("zip.log.failed"), e);
                 firePackageFailedEvent(e);
             }
         });
@@ -128,8 +129,8 @@ public class ZipFileUploader {
         }
         File sourceFile = new File(localBinaryFileAbsPath);
         if (!sourceFile.exists() || !sourceFile.isFile()) {
-            fireDeployEvent("文件不存在，跳过：" + localBinaryFileAbsPath);
-            log.warn("文件不存在，跳过: {}", localBinaryFileAbsPath);
+            fireDeployEvent(Messages.get("zip.fileMissing", localBinaryFileAbsPath));
+            log.warn(Messages.log("zip.log.fileMissing"), localBinaryFileAbsPath);
             return false;
         }
         // 远程路径转换为本地路径格式
@@ -141,12 +142,12 @@ public class ZipFileUploader {
         }
         try {
             Files.copy(sourceFile.toPath(), destFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            fireDeployEvent("已收集：" + remoteFilePath);
-            log.debug("已收集文件: {} -> {}", localBinaryFileAbsPath, destFile.getAbsolutePath());
+            fireDeployEvent(Messages.get("zip.fileCollected", remoteFilePath));
+            log.debug(Messages.log("zip.log.fileCollected"), localBinaryFileAbsPath, destFile.getAbsolutePath());
             return true;
         } catch (IOException e) {
-            fireDeployEvent("收集失败：" + remoteFilePath + " " + e.getMessage());
-            log.error("收集文件失败: {}", localBinaryFileAbsPath, e);
+            fireDeployEvent(Messages.get("zip.fileCollectFailed", remoteFilePath, e.getMessage()));
+            log.error(Messages.log("zip.log.fileCollectFailed"), localBinaryFileAbsPath, e);
             return false;
         }
     }
@@ -160,7 +161,7 @@ public class ZipFileUploader {
              ZipOutputStream zos = new ZipOutputStream(bos)) {
              zipDirectoryRecursive(sourceDir, sourceDir, zos);
         }
-        fireDeployEvent("zip 文件已生成：" + zipFilePath);
+        fireDeployEvent(Messages.get("zip.zipCreated", zipFilePath));
     }
 
     private void zipDirectoryRecursive(File rootDir, File currentDir, ZipOutputStream zos) throws IOException {
@@ -227,7 +228,7 @@ public class ZipFileUploader {
 
     private void printFileList() {
         fireDeployEvent("--------------------------------------------------------------------------------------------------------------------------------");
-        fireDeployEvent("文件清单：");
+        fireDeployEvent(Messages.get("zip.fileList"));
         boolean success = false;
         // Windows 优先用系统 tree 命令；其他系统没有统一的 tree 命令，直接用 Java 输出
         if (OsUtils.isWindows()) {
@@ -235,7 +236,7 @@ public class ZipFileUploader {
                 printFileListWithCmd();
                 success = true;
             } catch (IOException | InterruptedException e) {
-                log.debug("tree 命令执行失败，改用 Java 输出", e);
+                log.debug(Messages.log("zip.log.treeFailed"), e);
             }
         }
         if (!success) {
@@ -243,7 +244,7 @@ public class ZipFileUploader {
                 printFileListWithJava();
             } catch (Exception e) {
                 e.printStackTrace();
-                fireDeployEvent("文件输出失败，查看控制台输出");
+                fireDeployEvent(Messages.get("zip.fileListFailed"));
             }
         }
     }
@@ -275,7 +276,7 @@ public class ZipFileUploader {
     public static void printDirectoryTree(StringBuilder tree, File folder, String indent) {
         // 检查是否为目录
         if (!folder.isDirectory()) {
-            throw new IllegalArgumentException("目录不存在");
+            throw new IllegalArgumentException(Messages.get("zip.dirMissing"));
         }
 
         // 获取目录下的所有文件和子目录

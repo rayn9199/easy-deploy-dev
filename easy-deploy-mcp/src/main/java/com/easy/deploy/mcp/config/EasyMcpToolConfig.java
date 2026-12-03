@@ -6,6 +6,7 @@ import com.easy.deploy.mcp.tool.EasyRemoteReadTool;
 import com.easy.deploy.mcp.tool.EasyServerQueryTool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.spec.McpServerTransportProvider;
+import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,14 +22,16 @@ public class EasyMcpToolConfig {
      * 由 MCP Server 自动装配注册为工具
      */
     @Bean
-    public MethodToolCallbackProvider easyMcpToolCallbackProvider(
+    public ToolCallbackProvider easyMcpToolCallbackProvider(
             EasyServerQueryTool serverQueryTool,
             EasyRemoteReadTool remoteReadTool,
             EasyDeployTool deployTool,
             EasyBackupTool backupTool) {
-        return MethodToolCallbackProvider.builder()
+        MethodToolCallbackProvider provider = MethodToolCallbackProvider.builder()
                 .toolObjects(serverQueryTool, remoteReadTool, deployTool, backupTool)
                 .build();
+        // @Tool / @ToolParam 的 description 写的是消息键，这里换成当前语言的文字
+        return LocalizedToolCallbacks.wrap(provider);
     }
 
     /**

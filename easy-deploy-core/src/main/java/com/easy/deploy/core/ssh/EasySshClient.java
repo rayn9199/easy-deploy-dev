@@ -1,5 +1,6 @@
 package com.easy.deploy.core.ssh;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.security.RSAUtils;
 import com.jcraft.jsch.ChannelExec;
@@ -44,10 +45,10 @@ public class EasySshClient {
             session.connect(connectTimeoutMs);
             return session;
         } catch (JSchException e) {
-            throw new EasySshException("SSH连接失败 " + host.getIp() + ":" + host.getPort()
-                    + " - " + e.getMessage(), e);
+            throw new EasySshException(Messages.get("ssh.connectFailed",
+                    host.getIp(), host.getPort(), e.getMessage()), e);
         } catch (NumberFormatException e) {
-            throw new EasySshException("服务器端口配置非法: " + host.getPort(), e);
+            throw new EasySshException(Messages.get("ssh.invalidPort", host.getPort()), e);
         }
     }
 
@@ -60,7 +61,7 @@ public class EasySshClient {
             sftp.connect(connectTimeoutMs);
             return sftp;
         } catch (JSchException e) {
-            throw new EasySshException("SFTP通道打开失败: " + e.getMessage(), e);
+            throw new EasySshException(Messages.get("ssh.sftpOpenFailed", e.getMessage()), e);
         }
     }
 
@@ -86,7 +87,7 @@ public class EasySshClient {
             long deadline = System.currentTimeMillis() + timeoutMs;
             while (!exec.isClosed()) {
                 if (System.currentTimeMillis() > deadline) {
-                    throw new EasySshException("远程命令执行超时(" + timeoutMs + "ms): " + command);
+                    throw new EasySshException(Messages.get("ssh.commandTimeout", timeoutMs, command));
                 }
                 Thread.sleep(50);
             }
@@ -98,9 +99,9 @@ public class EasySshClient {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new EasySshException("远程命令执行被中断: " + command, e);
+            throw new EasySshException(Messages.get("ssh.commandInterrupted", command), e);
         } catch (JSchException e) {
-            throw new EasySshException("远程命令执行失败: " + command + " - " + e.getMessage(), e);
+            throw new EasySshException(Messages.get("ssh.commandFailed", command, e.getMessage()), e);
         } finally {
             if (exec != null && exec.isConnected()) {
                 exec.disconnect();
@@ -117,7 +118,7 @@ public class EasySshClient {
                 sftp.disconnect();
             }
         } catch (Exception e) {
-            log.debug("SFTP通道关闭异常(忽略): {}", e.getMessage());
+            log.debug(Messages.log("ssh.log.sftpCloseError"), e.getMessage());
         }
     }
 
@@ -130,7 +131,7 @@ public class EasySshClient {
                 session.disconnect();
             }
         } catch (Exception e) {
-            log.debug("SSH会话关闭异常(忽略): {}", e.getMessage());
+            log.debug(Messages.log("ssh.log.sessionCloseError"), e.getMessage());
         }
     }
 
@@ -155,7 +156,7 @@ public class EasySshClient {
         try {
             return RSAUtils.decrypt(password);
         } catch (Exception e) {
-            log.warn("服务器密码解密失败，按明文处理");
+            log.warn(Messages.log("ssh.log.decryptFailed"));
             return password;
         }
     }

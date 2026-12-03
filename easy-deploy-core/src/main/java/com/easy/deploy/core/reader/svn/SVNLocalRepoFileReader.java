@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.svn;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.CommitLogFile;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
 import com.easy.deploy.core.reader.constant.EasyCommitActionEnum;
@@ -77,7 +79,7 @@ public class SVNLocalRepoFileReader implements ILocalRepoFileReader {
                         list.add(localFile);
                     }, null);
         } catch (SVNException e) {
-            log.error("读取 SVN 本地仓库文件状态失败", e);
+            log.error(Messages.log("core.svn.log.localStatusFailed"), e);
         }
         return list;
     }

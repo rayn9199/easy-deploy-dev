@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.compile.EasyCompiler;
 import com.easy.deploy.core.deploy.transform.DeployFileTransformer;
 import com.easy.deploy.core.reader.beans.CommitLogFile;
@@ -38,11 +40,11 @@ public class EasyLocalFileListPan {
     public void show() {
         selectedFileList = new ArrayList<>();
         this.tableView = new TableView<>();
-        this.tableView.setPlaceholder(new Label("暂无数据"));
+        this.tableView.setPlaceholder(new Label(Messages.get("ui.noData")));
 
         // 右键菜单
         ContextMenu contextMenu = new ContextMenu();
-        MenuItem compileItem = new MenuItem("编译");
+        MenuItem compileItem = new MenuItem(Messages.get("file.compile"));
         compileItem.setOnAction(e -> {
             ObservableList<CommitLogFile> selectedItems = this.tableView.getSelectionModel().getSelectedItems();
             for (CommitLogFile commitLogFile : selectedItems) {
@@ -51,7 +53,7 @@ public class EasyLocalFileListPan {
         });
 
         // 代码对比菜单项
-        MenuItem diffItem = new MenuItem("代码对比");
+        MenuItem diffItem = new MenuItem(Messages.get("file.diff"));
         diffItem.setOnAction(e -> {
             CommitLogFile selectedFile = this.tableView.getSelectionModel().getSelectedItem();
             if (selectedFile != null) {

@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.common;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.CommitLogFile;
 import com.easy.deploy.core.reader.beans.DiffContent;
 import com.easy.deploy.core.reader.factory.EasyRepoReaderFactory;
@@ -100,7 +102,7 @@ public class EasyDiffDialog {
     public void show() {
         Stage dialogStage = new Stage();
         String fileName = PathUtils.getFileName(commitLogFile.getLocalAbsPath());
-        dialogStage.setTitle("代码对比 - " + fileName);
+        dialogStage.setTitle(Messages.get("diff.title", fileName));
         dialogStage.initModality(Modality.WINDOW_MODAL);
         dialogStage.initOwner(ownerStage);
 
@@ -151,7 +153,7 @@ public class EasyDiffDialog {
         HBox toolBar = createToolBar();
 
         // 文件路径标签
-        Label pathLabel = new Label("文件: " + commitLogFile.getLocalAbsPath());
+        Label pathLabel = new Label(Messages.get("diff.file", commitLogFile.getLocalAbsPath()));
         pathLabel.setStyle("-fx-text-fill: #666666; -fx-font-size: 12px; -fx-padding: 5 10;");
         pathLabel.setMaxWidth(Double.MAX_VALUE);
 
@@ -174,7 +176,7 @@ public class EasyDiffDialog {
             if (!changePositions.isEmpty()) {
                 jumpToChange(0);
             } else {
-                positionLabel.setText("无改动");
+                positionLabel.setText(Messages.get("diff.noChanges"));
             }
         });
     }
@@ -187,14 +189,14 @@ public class EasyDiffDialog {
         toolBar.setAlignment(Pos.CENTER_RIGHT);
 
         // 上一个改动按钮
-        Button prevBtn = new Button("▲ 上一个");
+        Button prevBtn = new Button(Messages.get("diff.previous"));
         prevBtn.setStyle(BTN_STYLE);
         prevBtn.setOnMouseEntered(e -> prevBtn.setStyle(BTN_HOVER_STYLE));
         prevBtn.setOnMouseExited(e -> prevBtn.setStyle(BTN_STYLE));
         prevBtn.setOnAction(e -> jumpToPrevChange());
 
         // 下一个改动按钮
-        Button nextBtn = new Button("▼ 下一个");
+        Button nextBtn = new Button(Messages.get("diff.next"));
         nextBtn.setStyle(BTN_STYLE);
         nextBtn.setOnMouseEntered(e -> nextBtn.setStyle(BTN_HOVER_STYLE));
         nextBtn.setOnMouseExited(e -> nextBtn.setStyle(BTN_STYLE));
@@ -321,7 +323,7 @@ public class EasyDiffDialog {
         // 给内容区域添加右键菜单（复制全部）
         String allContentStr = allContent.toString();
         ContextMenu paneContextMenu = new ContextMenu();
-        MenuItem copyAllItem = new MenuItem("复制全部内容");
+        MenuItem copyAllItem = new MenuItem(Messages.get("diff.copyAll"));
         copyAllItem.setOnAction(e -> {
             Clipboard clipboard = Clipboard.getSystemClipboard();
             ClipboardContent clipboardContent = new ClipboardContent();
@@ -419,7 +421,7 @@ public class EasyDiffDialog {
 
         // 添加右键复制菜单
         ContextMenu contextMenu = new ContextMenu();
-        MenuItem copyItem = new MenuItem("复制本行");
+        MenuItem copyItem = new MenuItem(Messages.get("diff.copyLine"));
         copyItem.setOnAction(e -> {
             Clipboard clipboard = Clipboard.getSystemClipboard();
             ClipboardContent clipboardContent = new ClipboardContent();

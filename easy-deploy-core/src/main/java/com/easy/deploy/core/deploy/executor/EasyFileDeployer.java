@@ -5,6 +5,7 @@ import com.easy.deploy.core.deploy.bean.EasyDeployFile;
 import com.easy.deploy.core.deploy.event.EasyDeployEvent;
 import com.easy.deploy.core.deploy.event.EasyDeployListener;
 import com.easy.deploy.core.deploy.hook.EasyHookExecutor;
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.hook.EasyHookResult;
 import com.easy.deploy.core.deploy.incremental.EasyChangeSummary;
 import com.easy.deploy.core.deploy.incremental.EasyFileChangeDetector;
@@ -70,14 +71,14 @@ public class EasyFileDeployer {
     }
 
     public static void deploy(List<EasyDeployFile> easyDeployFileList, List<HostServerConfig> selectedHostList, boolean hostDeploy) {
-        log.info("开始部署, 文件数量: {}, 主机数量: {}, 热部署: {}", easyDeployFileList.size(), selectedHostList.size(), hostDeploy);
+        log.info(Messages.log("deploy.log.start"), easyDeployFileList.size(), selectedHostList.size(), hostDeploy);
         for (HostServerConfig serverHost: selectedHostList) {
             SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd/HHmmssSSS");
             String time = sdf.format(new Date());
             String remoteBackupDir = serverHost.getBackupDir() + "/" + LocalUserResolver.resolve("unknown") + "/" + time;
             pool.execute(() -> {
                 boolean allSuccess = true;
-                log.info("开始部署到主机: {}({}:{})", serverHost.getDisplayName(), serverHost.getIp(), serverHost.getPort());
+                log.info(Messages.log("deploy.log.hostStart"), serverHost.getDisplayName(), serverHost.getIp(), serverHost.getPort());
                 try {
                     // 加载主机钩子配置（未配置时使用默认：增量同步开启、无钩子，行为与旧版本一致）
                     EasyHostHookConfig hookConfig = loadHookConfig(serverHost);
@@ -86,17 +87,17 @@ public class EasyFileDeployer {
                     if (hookConfig.hasPreHook()) {
                         EasyHookResult preHookResult = runPreHook(serverHost, hookConfig);
                         if (!preHookResult.isSuccess()) {
-                            fireDeployEvent("【错误】" + serverHost.getDisplayName() + " 前置钩子执行失败，已中止部署：" + preHookResult.getErrorMessage());
+                            fireDeployEvent(Messages.get("deploy.preHookFailed", serverHost.getDisplayName(), preHookResult.getErrorMessage()));
                             String outputTail = tailLines(preHookResult.getOutput(), 5);
                             if (!outputTail.isEmpty()) {
-                                fireDeployEvent("【错误】前置钩子输出（末尾）：\n" + outputTail);
+                                fireDeployEvent(Messages.get("deploy.preHookOutputTail", outputTail));
                             }
-                            log.error("主机 {} 前置钩子执行失败，中止部署: {}", serverHost.getDisplayName(), preHookResult.getErrorMessage());
-                            fireHostDeployFailedEvent(new RuntimeException("前置钩子执行失败: " + preHookResult.getErrorMessage()));
+                            log.error(Messages.log("deploy.log.preHookFailed"), serverHost.getDisplayName(), preHookResult.getErrorMessage());
+                            fireHostDeployFailedEvent(new RuntimeException(Messages.get("deploy.preHookFailedShort", preHookResult.getErrorMessage())));
                             return;
                         }
-                        fireDeployEvent(serverHost.getDisplayName() + " 前置钩子执行成功");
-                        log.info("主机 {} 前置钩子执行成功", serverHost.getDisplayName());
+                        fireDeployEvent(Messages.get("deploy.preHookSucceeded", serverHost.getDisplayName()));
+                        log.info(Messages.log("deploy.log.preHookSucceeded"), serverHost.getDisplayName());
                     }
 
                     JSch jsch = new JSch();
@@ -106,25 +107,25 @@ public class EasyFileDeployer {
                     session.setTimeout(10000);
                     session.setConfig("StrictHostKeyChecking", "no");
                     session.connect();
-                    log.debug("SSH会话连接成功: {}", serverHost.getDisplayName());
+                    log.debug(Messages.log("deploy.log.sshConnected"), serverHost.getDisplayName());
 
                     // 创建SSH通道
                     Channel channel = session.openChannel("sftp");
                     channel.connect();
                     ChannelSftp sftp = (ChannelSftp) channel;
-                    fireDeployEvent(serverHost.getDisplayName() + " 开始发布");
+                    fireDeployEvent(Messages.get("deploy.hostStart", serverHost.getDisplayName()));
                     boolean hotDeployAllSuccess = true;
                     String taskId = easyBackupManager.createBackupTask(serverHost.getIp(), serverHost.getPort(), serverHost.getUsername());
-                    log.debug("创建备份任务: taskId={}", taskId);
+                    log.debug(Messages.log("deploy.log.backupTaskCreated"), taskId);
 
                     // 增量同步：上传前与远程对比，只上传有变化的文件（新增+变更）
                     List<EasyDeployFile> filesToDeploy = easyDeployFileList;
                     if (hookConfig.isIncrementalSyncEnabled()) {
                         EasyChangeSummary changeSummary = new EasyFileChangeDetector().detect(session, sftp, serverHost, easyDeployFileList);
-                        fireDeployEvent(serverHost.getDisplayName() + " 增量同步检测：" + changeSummary.summaryText());
+                        fireDeployEvent(Messages.get("deploy.incrementalSummary", serverHost.getDisplayName(), changeSummary.summaryText()));
                         filesToDeploy = changeSummary.filesToUpload();
                         if (filesToDeploy.isEmpty()) {
-                            fireDeployEvent(serverHost.getDisplayName() + " 所有文件与远程一致，无需上传");
+                            fireDeployEvent(Messages.get("deploy.allUpToDate", serverHost.getDisplayName()));
                         }
                     }
 
@@ -148,44 +149,44 @@ public class EasyFileDeployer {
                         if (allSuccess) {
                             EasyHookResult postHookResult = runPostHook(serverHost, hookConfig, session);
                             if (postHookResult.isSuccess()) {
-                                fireDeployEvent(serverHost.getDisplayName() + " 后置钩子执行成功");
-                                log.info("主机 {} 后置钩子执行成功", serverHost.getDisplayName());
+                                fireDeployEvent(Messages.get("deploy.postHookSucceeded", serverHost.getDisplayName()));
+                                log.info(Messages.log("deploy.log.postHookSucceeded"), serverHost.getDisplayName());
                             } else {
-                                fireDeployEvent("【警告】" + serverHost.getDisplayName() + " 后置钩子执行失败（不影响已上传文件）：" + postHookResult.getErrorMessage());
+                                fireDeployEvent(Messages.get("deploy.postHookFailed", serverHost.getDisplayName(), postHookResult.getErrorMessage()));
                                 String outputTail = tailLines(postHookResult.getOutput(), 5);
                                 if (!outputTail.isEmpty()) {
-                                    fireDeployEvent("【警告】后置钩子输出（末尾）：\n" + outputTail);
+                                    fireDeployEvent(Messages.get("deploy.postHookOutputTail", outputTail));
                                 }
-                                log.warn("主机 {} 后置钩子执行失败: {}", serverHost.getDisplayName(), postHookResult.getErrorMessage());
+                                log.warn(Messages.log("deploy.log.postHookFailed"), serverHost.getDisplayName(), postHookResult.getErrorMessage());
                             }
                         } else {
-                            fireDeployEvent("【警告】" + serverHost.getDisplayName() + " 存在上传失败的文件，已跳过后置钩子");
-                            log.warn("主机 {} 存在上传失败的文件，跳过后置钩子", serverHost.getDisplayName());
+                            fireDeployEvent(Messages.get("deploy.postHookSkipped", serverHost.getDisplayName()));
+                            log.warn(Messages.log("deploy.log.postHookSkipped"), serverHost.getDisplayName());
                         }
                     }
 
                     if (hostDeploy && !hotDeployAllSuccess) {
-                        fireDeployEvent(serverHost.getDisplayName() + " 热部署未全部成功，请手动重启服务。");
-                        log.warn("主机 {} 热部署未全部成功", serverHost.getDisplayName());
+                        fireDeployEvent(Messages.get("deploy.hotDeployPartial", serverHost.getDisplayName()));
+                        log.warn(Messages.log("deploy.log.hotDeployPartial"), serverHost.getDisplayName());
                     } else if (hostDeploy) {
-                        fireDeployEvent(serverHost.getDisplayName() + " 发布完成，热部署完成。");
-                        log.info("主机 {} 发布完成，热部署完成", serverHost.getDisplayName());
+                        fireDeployEvent(Messages.get("deploy.hostDoneWithHotDeploy", serverHost.getDisplayName()));
+                        log.info(Messages.log("deploy.log.hostDoneWithHotDeploy"), serverHost.getDisplayName());
                     } else {
-                        fireDeployEvent(serverHost.getDisplayName() + (allSuccess ? "发布完成。" : "部分文件发布失败，请检查。"));
-                        log.info("主机 {} 发布完成, 全部成功={}", serverHost.getDisplayName(), allSuccess);
+                        fireDeployEvent(Messages.get(allSuccess ? "deploy.hostDone" : "deploy.hostPartiallyFailed", serverHost.getDisplayName()));
+                        log.info(Messages.log("deploy.log.hostDone"), serverHost.getDisplayName(), allSuccess);
                     }
 
                     sftp.exit();
                     channel.disconnect();
                     session.disconnect();
-                    log.debug("SSH会话关闭: {}", serverHost.getDisplayName());
+                    log.debug(Messages.log("deploy.log.sshClosed"), serverHost.getDisplayName());
                 } catch (JSchException e) {
                     fireDeployEvent(serverHost.getDisplayName() + " " + e.getMessage());
-                    log.error("SSH连接异常: host={}", serverHost.getDisplayName(), e);
+                    log.error(Messages.log("deploy.log.sshError"), serverHost.getDisplayName(), e);
                     fireHostDeployFailedEvent(e);
                 } catch (Exception e) {
                     fireDeployEvent(serverHost.getDisplayName() + " " + e.getMessage());
-                    log.error("部署异常: host={}", serverHost.getDisplayName(), e);
+                    log.error(Messages.log("deploy.log.deployError"), serverHost.getDisplayName(), e);
                     fireHostDeployFailedEvent(e);
                 } finally {
                     fireHostDeploySuccessEvent();
@@ -207,7 +208,7 @@ public class EasyFileDeployer {
             EasyHostHookConfig hookConfig = hostHookDAO.findByHostId(serverHost.getId());
             return hookConfig != null ? hookConfig : defaultConfig;
         } catch (Exception e) {
-            log.warn("查询主机钩子配置失败，使用默认配置: hostId={}", serverHost.getId(), e);
+            log.warn(Messages.log("deploy.log.hookConfigLoadFailed"), serverHost.getId(), e);
             return defaultConfig;
         }
     }
@@ -217,20 +218,20 @@ public class EasyFileDeployer {
      */
     private static EasyHookResult runPreHook(HostServerConfig serverHost, EasyHostHookConfig hookConfig) {
         String workDir = resolveLocalRepoRoot();
-        fireDeployEvent(serverHost.getDisplayName() + " 开始执行前置钩子（本地）：" + hookConfig.getPreHook());
-        log.info("开始执行前置钩子: host={}, command={}, workDir={}", serverHost.getDisplayName(), hookConfig.getPreHook(), workDir);
+        fireDeployEvent(Messages.get("deploy.preHookStart", serverHost.getDisplayName(), hookConfig.getPreHook()));
+        log.info(Messages.log("deploy.log.preHookStart"), serverHost.getDisplayName(), hookConfig.getPreHook(), workDir);
         return EasyHookExecutor.executeLocal(hookConfig.getPreHook(), workDir, hookConfig.getHookTimeoutSeconds(),
-                line -> log.debug("前置钩子输出: {}", line));
+                line -> log.debug(Messages.log("deploy.log.preHookOutput"), line));
     }
 
     /**
      * 执行后置钩子（远程SSH执行）
      */
     private static EasyHookResult runPostHook(HostServerConfig serverHost, EasyHostHookConfig hookConfig, Session session) {
-        fireDeployEvent(serverHost.getDisplayName() + " 开始执行后置钩子（远程）：" + hookConfig.getPostHook());
-        log.info("开始执行后置钩子: host={}, command={}", serverHost.getDisplayName(), hookConfig.getPostHook());
+        fireDeployEvent(Messages.get("deploy.postHookStart", serverHost.getDisplayName(), hookConfig.getPostHook()));
+        log.info(Messages.log("deploy.log.postHookStart"), serverHost.getDisplayName(), hookConfig.getPostHook());
         return EasyHookExecutor.executeRemote(session, hookConfig.getPostHook(), hookConfig.getHookTimeoutSeconds(),
-                line -> log.debug("后置钩子输出: {}", line));
+                line -> log.debug(Messages.log("deploy.log.postHookOutput"), line));
     }
 
     /**
@@ -245,7 +246,7 @@ public class EasyFileDeployer {
                 }
             }
         } catch (Exception e) {
-            log.warn("获取本地仓库根目录失败", e);
+            log.warn(Messages.log("deploy.log.repoRootFailed"), e);
         }
         return null;
     }
@@ -270,7 +271,7 @@ public class EasyFileDeployer {
         String remoteFilePath = serverHost.getBaseDir() + "/" + file.getRemoteFilePath();
         String remoteBackupPath = remoteBackupDir + "/" + file.getRemoteFilePath();
         fireDeployEvent(serverHost.getDisplayName() + " " + remoteFilePath + "-> " + remoteBackupPath);
-        log.debug("备份文件: {} -> {}", remoteFilePath, remoteBackupPath);
+        log.debug(Messages.log("deploy.log.backupFile"), remoteFilePath, remoteBackupPath);
         boolean backupSuccess = false;
         // 使用SftpUtils统一处理目录创建
         SftpUtils.ensureParentDirExists(sftp, remoteBackupPath);
@@ -282,18 +283,18 @@ public class EasyFileDeployer {
             String command = String.format("cp -p '%s' '%s'", remoteFilePath, remoteBackupPath);
             exec.setCommand(command);
             exec.connect();
-            fireDeployEvent(serverHost.getDisplayName() + " " + remoteFilePath + " 备份成功");
-            log.info("备份成功: {}->{}", remoteFilePath, remoteBackupPath);
+            fireDeployEvent(Messages.get("deploy.backupSucceeded", serverHost.getDisplayName(), remoteFilePath));
+            log.info(Messages.log("deploy.log.backupSucceeded"), remoteFilePath, remoteBackupPath);
             backupSuccess = true;
         } catch (SftpException e) {
             // 文件不存在，直接上传
-            fireDeployEvent(serverHost.getDisplayName() + " " + remoteFilePath + " 无需备份");
-            log.debug("文件不存在，无需备份: {}", remoteFilePath);
+            fireDeployEvent(Messages.get("deploy.backupNotNeeded", serverHost.getDisplayName(), remoteFilePath));
+            log.debug(Messages.log("deploy.log.backupNotNeeded"), remoteFilePath);
         } catch (JSchException e) {
-            fireDeployEvent(serverHost.getDisplayName() + " " + remoteFilePath + " 备份失败");
-            log.error("备份失败: {}", remoteFilePath, e);
+            fireDeployEvent(Messages.get("deploy.backupFailed", serverHost.getDisplayName(), remoteFilePath));
+            log.error(Messages.log("deploy.log.backupFailed"), remoteFilePath, e);
         } catch (Exception e) {
-            log.error("备份异常: host={}, file={}", serverHost.getDisplayName(), remoteFilePath, e);
+            log.error(Messages.log("deploy.log.backupError"), serverHost.getDisplayName(), remoteFilePath, e);
         }
         if (backupSuccess) {
             easyBackupManager.saveBackupFileInfo(taskId, remoteFilePath, remoteBackupPath);
@@ -311,21 +312,21 @@ public class EasyFileDeployer {
         // 上传文件
         File local = new File(file.getLocalBinaryFileAbsPath());
         if (local.isFile()) {
-            fireDeployEvent(serverHost.getDisplayName() + " " + file.getLocalBinaryFileAbsPath() + " 开始上传");
-            log.debug("开始上传文件: {} -> {}", file.getLocalBinaryFileAbsPath(), remoteFilePath);
+            fireDeployEvent(Messages.get("deploy.uploadStart", serverHost.getDisplayName(), file.getLocalBinaryFileAbsPath()));
+            log.debug(Messages.log("deploy.log.uploadStart"), file.getLocalBinaryFileAbsPath(), remoteFilePath);
             sftp.put(Files.newInputStream(local.toPath()), remoteFilePath);
-            fireDeployEvent(serverHost.getDisplayName() + " " + file.getLocalBinaryFileAbsPath() + " 上传成功");
-            log.info("上传成功: {}", remoteFilePath);
+            fireDeployEvent(Messages.get("deploy.uploadSucceeded", serverHost.getDisplayName(), file.getLocalBinaryFileAbsPath()));
+            log.info(Messages.log("deploy.log.uploadSucceeded"), remoteFilePath);
         } else {
-            fireDeployEvent(serverHost.getDisplayName() + " " + file.getLocalBinaryFileAbsPath() + " 本地文件不存在或不是文件");
-            log.warn("本地文件不存在: {}", file.getLocalBinaryFileAbsPath());
+            fireDeployEvent(Messages.get("deploy.localFileMissing", serverHost.getDisplayName(), file.getLocalBinaryFileAbsPath()));
+            log.warn(Messages.log("deploy.log.localFileMissing"), file.getLocalBinaryFileAbsPath());
             return false;
         }
         return true;
     }
 
     public static boolean hotLoadingAfterDeploy(HostServerConfig host, EasyDeployFile easyDeployFile, Session session) throws JSchException, IOException {
-        log.debug("开始热部署: host={}, file={}", host.getDisplayName(), easyDeployFile.getRemoteFilePath());
+        log.debug(Messages.log("deploy.log.hotDeployStart"), host.getDisplayName(), easyDeployFile.getRemoteFilePath());
         try {
             Channel execChannel;
             ChannelExec exec;
@@ -338,18 +339,18 @@ public class EasyFileDeployer {
             BufferedReader br = new BufferedReader(new InputStreamReader(inputStream, "GBK"));
             String s;
             while ((s = br.readLine()) != null) {
-                log.debug("热部署输出: {}", s);
-                if (s.contains("更新成功") || s.contains("还未加载进JVM，直接替换即可，无需后续操作!")) {
-                    fireDeployEvent(host.getDisplayName() + " " + easyDeployFile.getRemoteFilePath() + " 热部署成功");
-                    log.info("热部署成功: {}", easyDeployFile.getRemoteFilePath());
+                log.debug(Messages.log("deploy.log.hotDeployOutput"), s);
+                if (s.contains("更新成功") || s.contains("还未加载进JVM，直接替换即可，无需后续操作!")) { // i18n-ignore: retransform.sh 输出的协议文字
+                    fireDeployEvent(Messages.get("deploy.hotDeploySucceeded", host.getDisplayName(), easyDeployFile.getRemoteFilePath()));
+                    log.info(Messages.log("deploy.log.hotDeploySucceeded"), easyDeployFile.getRemoteFilePath());
                     break;
                 }
                 // 如果GBK解析失败，重新使用UTF-8转码
                 s = new String(s.getBytes("GBK"), StandardCharsets.UTF_8);
-                log.debug("热部署输出(UTF-8): {}", s);
-                if (s.contains("更新成功") || s.contains("还未加载进JVM，直接替换即可，无需后续操作!")) {
-                    fireDeployEvent(host.getDisplayName() + " " + easyDeployFile.getRemoteFilePath() + " 热部署成功");
-                    log.info("热部署成功: {}", easyDeployFile.getRemoteFilePath());
+                log.debug(Messages.log("deploy.log.hotDeployOutputUtf8"), s);
+                if (s.contains("更新成功") || s.contains("还未加载进JVM，直接替换即可，无需后续操作!")) { // i18n-ignore: retransform.sh 输出的协议文字
+                    fireDeployEvent(Messages.get("deploy.hotDeploySucceeded", host.getDisplayName(), easyDeployFile.getRemoteFilePath()));
+                    log.info(Messages.log("deploy.log.hotDeploySucceeded"), easyDeployFile.getRemoteFilePath());
                     break;
                 }
             }
@@ -357,8 +358,8 @@ public class EasyFileDeployer {
             execChannel.disconnect();
             return true;
         } catch (Exception e) {
-            fireDeployEvent(host.getDisplayName() + " " + easyDeployFile.getRemoteFilePath() + " 热部署失败");
-            log.error("热部署失败: host={}, file={}", host.getDisplayName(), easyDeployFile.getRemoteFilePath(), e);
+            fireDeployEvent(Messages.get("deploy.hotDeployFailed", host.getDisplayName(), easyDeployFile.getRemoteFilePath()));
+            log.error(Messages.log("deploy.log.hotDeployFailed"), host.getDisplayName(), easyDeployFile.getRemoteFilePath(), e);
         }
         return false;
     }

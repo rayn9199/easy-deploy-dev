@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.security;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.init.EasyDatabaseInit;
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import jakarta.annotation.PostConstruct;
@@ -45,9 +47,9 @@ public class CredentialMigration {
             total += migrateTable(table[0]);
         }
         if (total > 0) {
-            log.info("凭证密文迁移完成，共升级 {} 条为AES/GCM格式", total);
+            log.info(Messages.log("data.migration.log.done"), total);
         } else {
-            log.debug("凭证密文迁移：无需升级的记录");
+            log.debug(Messages.log("data.migration.log.nothing"));
         }
     }
 
@@ -90,7 +92,7 @@ public class CredentialMigration {
             }
         } catch (Exception e) {
             // 迁移失败不阻断启动（表可能不存在等场景），读取方仍兼容旧格式
-            log.warn("凭证密文迁移跳过，表: {}, 原因: {}", table, e.getMessage());
+            log.warn(Messages.log("data.migration.log.skipped"), table, e.getMessage());
         }
         return migrated;
     }

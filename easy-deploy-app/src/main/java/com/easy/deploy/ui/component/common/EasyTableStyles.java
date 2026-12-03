@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.common;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.constant.EasyCommitActionEnum;
 import javafx.scene.control.*;
 import javafx.util.Callback;
@@ -119,7 +121,7 @@ public final class EasyTableStyles {
      * 创建日期单元格工厂（默认格式）
      */
     public static <T> Callback<TableColumn<T, Date>, TableCell<T, Date>> createDateCellFactory() {
-        return createDateCellFactory("yyyy年MM月dd日 HH:mm:ss");
+        return createDateCellFactory(Messages.get("ui.dateTimePattern"));
     }
 
     /**

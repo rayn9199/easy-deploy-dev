@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.maven;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.util.OsUtils;
 import com.easy.deploy.core.util.XmlUtils;
 import org.slf4j.Logger;
@@ -43,7 +45,7 @@ public final class MavenEnvironment {
                     return new File(repo);
                 }
             } catch (Exception e) {
-                log.debug("读取 settings.xml 失败: {}", settings, e);
+                log.debug(Messages.log("core.maven.log.settingsFailed"), settings, e);
             }
         }
         return new File(OsUtils.userHome(), ".m2" + File.separator + "repository");

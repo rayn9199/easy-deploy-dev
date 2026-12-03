@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.manager.db;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.config.EasyHostHookConfig;
 import org.springframework.stereotype.Repository;
 
@@ -22,7 +24,7 @@ public class HostHookDAO extends BaseDAO {
             try {
                 INSTANCE = com.easy.deploy.util.SpringContextUtil.getBean(HostHookDAO.class);
             } catch (Exception e) {
-                throw new RuntimeException("无法从Spring上下文获取HostHookDAO实例", e);
+                throw new RuntimeException(Messages.get("data.dao.noHostHookDao"), e);
             }
         }
         return INSTANCE;

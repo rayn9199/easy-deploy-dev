@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.manager.db;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
 import com.easy.deploy.core.reader.beans.config.RepositoryConfig;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +41,7 @@ public class RepoDAO {
             try {
                 INSTANCE = com.easy.deploy.util.SpringContextUtil.getBean(RepoDAO.class);
             } catch (Exception e) {
-                throw new RuntimeException("无法从Spring上下文获取RepoDAO实例", e);
+                throw new RuntimeException(Messages.get("data.dao.noRepoDao"), e);
             }
         }
         return INSTANCE;

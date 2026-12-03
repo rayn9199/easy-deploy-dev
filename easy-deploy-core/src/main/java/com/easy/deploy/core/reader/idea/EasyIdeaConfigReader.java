@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.idea;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
 import com.easy.deploy.core.reader.beans.idea.EasyIdeaConfig;
 import com.easy.deploy.core.reader.beans.idea.EasyModuleConfig;
@@ -71,9 +73,9 @@ public class EasyIdeaConfigReader {
         if (MavenProjectReader.isMavenProject(root)) {
             try {
                 mavenModules = new MavenProjectReader().read(root);
-                log.info("读取到 {} 个 Maven 模块: {}", mavenModules.size(), root);
+                log.info(Messages.log("core.idea.log.mavenModules"), mavenModules.size(), root);
             } catch (Exception e) {
-                log.error("读取 Maven 项目失败: {}", root, e);
+                log.error(Messages.log("core.idea.log.mavenFailed"), root, e);
             }
         }
 
@@ -86,7 +88,7 @@ public class EasyIdeaConfigReader {
                     ideaModules.add(moduleConfig);
                 }
             } catch (Exception e) {
-                log.error("读取 IDEA 模块失败: {}", imlPath, e);
+                log.error(Messages.log("core.idea.log.moduleFailed"), imlPath, e);
             }
         }
         String projectSdk = readProjectSDK(root);
@@ -212,7 +214,7 @@ public class EasyIdeaConfigReader {
                 }
             }
         } catch (Exception e) {
-            log.warn("解析 modules.xml 失败: {}", modulesXml, e);
+            log.warn(Messages.log("core.idea.log.modulesXmlFailed"), modulesXml, e);
         }
         return imlFilePathList;
     }
@@ -256,7 +258,7 @@ public class EasyIdeaConfigReader {
                 }
             }
         } catch (Exception e) {
-            log.warn("解析 misc.xml 失败: {}", miscXml, e);
+            log.warn(Messages.log("core.idea.log.miscXmlFailed"), miscXml, e);
         }
         return null;
     }
@@ -392,7 +394,7 @@ public class EasyIdeaConfigReader {
                     }
                 }
             } catch (Exception e) {
-                log.debug("解析库文件失败: {}", file, e);
+                log.debug(Messages.log("core.idea.log.libraryFailed"), file, e);
             }
         }
         return Collections.emptyList();

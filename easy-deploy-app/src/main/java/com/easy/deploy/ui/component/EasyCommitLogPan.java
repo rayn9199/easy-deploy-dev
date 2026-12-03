@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import com.easy.deploy.core.reader.beans.CommitLogEntity;
 import com.easy.deploy.core.reader.beans.CommitLogFile;
 import com.easy.deploy.core.reader.constant.EasyCommitActionEnum;
@@ -36,7 +38,7 @@ public class EasyCommitLogPan {
     public void show() {
         this.obsCommitLogList = FXCollections.observableArrayList(new ArrayList<>());
         this.tableView = new TableView<>(this.obsCommitLogList);
-        this.tableView.setPlaceholder(new Label("暂无数据"));
+        this.tableView.setPlaceholder(new Label(Messages.get("ui.noData")));
         this.tableView.setStyle("-fx-focus-color: transparent; ");
 
         // 多选模式

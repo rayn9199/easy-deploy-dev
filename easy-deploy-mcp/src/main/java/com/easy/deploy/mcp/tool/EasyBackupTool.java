@@ -1,5 +1,6 @@
 package com.easy.deploy.mcp.tool;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.bean.EasyBackupFile;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
@@ -37,15 +38,15 @@ public class EasyBackupTool {
     }
 
     @Tool(name = "list_backups",
-            description = "查询所有部署备份记录（备份任务ID、时间、目标服务器、备份文件清单）。rollback 工具使用此处返回的 taskId 进行回滚。密码等敏感信息不会返回。")
+            description = "mcp.tool.listBackups.description")
     public Map<String, Object> listBackups() {
         return auditService.audited("list_backups", Collections.emptyMap(), this::doListBackups);
     }
 
     @Tool(name = "rollback",
-            description = "按备份任务ID回滚：把该次部署时自动备份的远程文件恢复到原位置（SSH执行 cp -p 覆盖回写）。回滚前请先用 list_backups 确认 taskId 对应的文件清单。")
+            description = "mcp.tool.rollback.description")
     public Map<String, Object> rollback(
-            @ToolParam(required = true, description = "备份任务ID：list_backups 返回的 taskId") String backupTaskId) {
+            @ToolParam(required = true, description = "mcp.tool.rollback.param.backupTaskId") String backupTaskId) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("backupTaskId", backupTaskId);
         return auditService.audited("rollback", params, () -> doRollback(backupTaskId));
@@ -90,7 +91,7 @@ public class EasyBackupTool {
 
     private Map<String, Object> doRollback(String backupTaskId) {
         if (backupTaskId == null || backupTaskId.isBlank()) {
-            throw new EasyMcpException("backupTaskId 参数不能为空，请先调用 list_backups 查看可用备份");
+            throw new EasyMcpException(Messages.get("mcp.backup.taskIdRequired"));
         }
         EasyBackupManager.RestoreResult restoreResult = backupManager.restore(backupTaskId.trim());
         Map<String, Object> result = new LinkedHashMap<>();

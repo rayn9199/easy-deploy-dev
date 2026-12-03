@@ -1,5 +1,7 @@
 package com.easy.deploy.core.reader.prop;
 
+import com.easy.deploy.core.i18n.Messages;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,32 +47,32 @@ public class HostProperties {
             prop.load(in);
             String hostName = prop.getProperty("host.name");
             if(hostName == null || hostName.length() == 0) {
-                log.error("host.name未配置");
+                log.error(Messages.log("data.props.log.hostName"));
                 System.exit(0);
             }
             String hostIP = prop.getProperty("host.ip");
             if(hostIP == null || hostIP.length() == 0) {
-                log.error("host.ip未配置");
+                log.error(Messages.log("data.props.log.hostIp"));
                 System.exit(0);
             }
             String hostUser = prop.getProperty("host.user");
             if(hostUser == null || hostUser.length() == 0) {
-                log.error("host.user未配置");
+                log.error(Messages.log("data.props.log.hostUser"));
                 System.exit(0);
             }
             String hostPwd = prop.getProperty("host.pwd");
             if(hostPwd == null || hostPwd.length() == 0) {
-                log.error("host.pwd未配置");
+                log.error(Messages.log("data.props.log.hostPwd"));
                 System.exit(0);
             }
             String hostDeployBaseDir = prop.getProperty("host.deploy.baseDir");
             if(hostDeployBaseDir == null || hostDeployBaseDir.length() == 0) {
-                log.error("host.deploy.baseDir未配置");
+                log.error(Messages.log("data.props.log.baseDir"));
                 System.exit(0);
             }
             String hostDeployBackupDir = prop.getProperty("host.deploy.backupDir");
             if(hostDeployBackupDir == null || hostDeployBackupDir.length() == 0) {
-                log.error("host.deploy.backupDir未配置");
+                log.error(Messages.log("data.props.log.backupDir"));
                 System.exit(0);
             }
             hostName = new String(hostName.getBytes(StandardCharsets.ISO_8859_1), "GBK");
@@ -82,7 +84,7 @@ public class HostProperties {
             String[] hostDeployBackupDirs = hostDeployBackupDir.split(",");
             int length = hostNames.length;
             if (hostIps.length < length || hostUsers.length < length || hostPwds.length < length) {
-                log.warn("host.properties信息长度不一致");
+                log.warn(Messages.log("data.props.log.lengthMismatch"));
             }
             hostNameList = Arrays.asList(hostNames);
             hostIPList = Arrays.asList(hostIps);
@@ -92,7 +94,7 @@ public class HostProperties {
             hostDeployBackupDirList = Arrays.asList(hostDeployBackupDirs);
 
         } catch (Exception e) {
-            log.error("配置加载失败:host.properties", e);
+            log.error(Messages.log("data.props.log.hostLoadFailed"), e);
             System.exit(0);
         }
     }

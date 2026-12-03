@@ -1,5 +1,6 @@
 package com.easy.deploy.ui.component.menu.backup;
 
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.util.LocalUserResolver;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
@@ -42,7 +43,7 @@ public class EasyBackupMenu {
     public void popupBackupMenu() {
         // 创建新的窗口
         Stage backupStage = new Stage();
-        backupStage.setTitle("备份管理");
+        backupStage.setTitle(Messages.get("backup.ui.title"));
         backupStage.initModality(Modality.WINDOW_MODAL);
         backupStage.initOwner(ownerStage);
         
@@ -55,17 +56,17 @@ public class EasyBackupMenu {
         tableView.setPrefHeight(400);
         
         // 创建列
-        TableColumn<EasyBackupTask, String> taskIdCol = new TableColumn<>("任务ID");
+        TableColumn<EasyBackupTask, String> taskIdCol = new TableColumn<>(Messages.get("backup.ui.column.taskId"));
         taskIdCol.setCellValueFactory(cellData -> 
             new javafx.beans.property.SimpleStringProperty(cellData.getValue().getTaskId()));
         
-        TableColumn<EasyBackupTask, String> backupTimeCol = new TableColumn<>("备份时间");
+        TableColumn<EasyBackupTask, String> backupTimeCol = new TableColumn<>(Messages.get("backup.ui.column.backupTime"));
         backupTimeCol.setCellValueFactory(cellData -> {
             String backupTime = cellData.getValue().getBackupTime();
             return new javafx.beans.property.SimpleStringProperty(formatBackupTime(backupTime));
         });
         
-        TableColumn<EasyBackupTask, String> hostInfoCol = new TableColumn<>("服务器信息");
+        TableColumn<EasyBackupTask, String> hostInfoCol = new TableColumn<>(Messages.get("backup.ui.column.host"));
         hostInfoCol.setCellValueFactory(cellData -> {
             if (cellData.getValue().getHostInfo() != null) {
                 String displayName = cellData.getValue().getHostInfo().getDisplayName();
@@ -75,10 +76,10 @@ public class EasyBackupMenu {
                 info += " (" + ip + ":" + port + ")";
                 return new javafx.beans.property.SimpleStringProperty(info);
             }
-            return new javafx.beans.property.SimpleStringProperty("未知");
+            return new javafx.beans.property.SimpleStringProperty(Messages.get("backup.ui.unknown"));
         });
         
-        TableColumn<EasyBackupTask, String> fileCountCol = new TableColumn<>("文件数量");
+        TableColumn<EasyBackupTask, String> fileCountCol = new TableColumn<>(Messages.get("backup.ui.column.fileCount"));
         fileCountCol.setCellValueFactory(cellData -> {
             int count = cellData.getValue().getBackupFileList() != null ? 
                 cellData.getValue().getBackupFileList().size() : 0;
@@ -92,68 +93,67 @@ public class EasyBackupMenu {
         
         // 创建按钮面板
         HBox buttonBox = new HBox(10);
-        Button restoreButton = new Button("一键回退");
-        Button refreshButton = new Button("刷新");
-        Button closeButton = new Button("关闭");
+        Button restoreButton = new Button(Messages.get("backup.ui.restore"));
+        Button refreshButton = new Button(Messages.get("common.refresh"));
+        Button closeButton = new Button(Messages.get("common.close"));
         
         buttonBox.getChildren().addAll(restoreButton, refreshButton, closeButton);
         
         // 添加组件到布局
-        layout.getChildren().addAll(new Label("备份列表:"), tableView, buttonBox);
+        layout.getChildren().addAll(new Label(Messages.get("backup.ui.list")), tableView, buttonBox);
         
         // 回退按钮事件
         restoreButton.setOnAction(event -> {
             EasyBackupTask selectedTask = tableView.getSelectionModel().getSelectedItem();
             if (selectedTask != null) {
                 Alert confirmAlert = new Alert(Alert.AlertType.CONFIRMATION);
-                confirmAlert.setTitle("确认回退");
+                confirmAlert.setTitle(Messages.get("backup.ui.confirmTitle"));
                 confirmAlert.setHeaderText(null);
-                confirmAlert.setContentText("确定要回退到备份任务 " + selectedTask.getTaskId() +
-                    " 吗？此操作将覆盖当前文件！");
+                confirmAlert.setContentText(Messages.get("backup.ui.confirm", selectedTask.getTaskId()));
 
                 var result = confirmAlert.showAndWait();
                 if (result.isPresent() && result.get() == ButtonType.OK) {
                     try {
-                        log.info("开始执行备份回退操作，任务ID: {}", selectedTask.getTaskId());
+                        log.info(Messages.log("backup.ui.log.restoreStart"), selectedTask.getTaskId());
                         EasyBackupManager.RestoreResult resultObj = backupManager.restore(selectedTask.getTaskId());
 
                         if (resultObj.isSuccess()) {
                             // 构建成功信息
-                            StringBuilder successMsg = new StringBuilder("备份回退操作已完成！\n\n");
+                            StringBuilder successMsg = new StringBuilder(Messages.get("backup.ui.restoreDone")).append("\n\n");
                             if (!resultObj.getSuccessFiles().isEmpty()) {
-                                successMsg.append("成功恢复的文件 (").append(resultObj.getSuccessFiles().size()).append(" 个):\n");
+                                successMsg.append(Messages.get("backup.ui.restoredFiles", resultObj.getSuccessFiles().size())).append("\n");
                                 for (String file : resultObj.getSuccessFiles()) {
                                     successMsg.append("  - ").append(file).append("\n");
                                 }
                             }
 
-                            showAlert(Alert.AlertType.INFORMATION, "成功", successMsg.toString());
+                            showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), successMsg.toString());
                         } else {
                             // 构建失败信息
-                            StringBuilder failMsg = new StringBuilder("备份回退操作部分失败：\n\n");
+                            StringBuilder failMsg = new StringBuilder(Messages.get("backup.ui.restorePartial")).append("\n\n");
                             if (!resultObj.getFailedFiles().isEmpty()) {
-                                failMsg.append("失败的文件 (").append(resultObj.getFailedFiles().size()).append(" 个):\n");
+                                failMsg.append(Messages.get("backup.ui.failedFiles", resultObj.getFailedFiles().size())).append("\n");
                                 for (String file : resultObj.getFailedFiles()) {
                                     failMsg.append("  - ").append(file).append("\n");
                                 }
                             }
 
                             if (!resultObj.getSuccessFiles().isEmpty()) {
-                                failMsg.append("\n成功恢复的文件 (").append(resultObj.getSuccessFiles().size()).append(" 个):\n");
+                                failMsg.append("\n").append(Messages.get("backup.ui.restoredFiles", resultObj.getSuccessFiles().size())).append("\n");
                                 for (String file : resultObj.getSuccessFiles()) {
                                     failMsg.append("  - ").append(file).append("\n");
                                 }
                             }
 
-                            showAlert(Alert.AlertType.WARNING, "部分失败", failMsg.toString());
+                            showAlert(Alert.AlertType.WARNING, Messages.get("backup.ui.partialTitle"), failMsg.toString());
                         }
                     } catch (Exception e) {
-                        log.error("备份回退失败: {}", e.getMessage(), e);
-                        showAlert(Alert.AlertType.ERROR, "错误", "备份回退失败: " + e.getMessage());
+                        log.error(Messages.log("backup.ui.log.restoreFailed"), e.getMessage(), e);
+                        showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("backup.ui.restoreFailed", e.getMessage()));
                     }
                 }
             } else {
-                showAlert(Alert.AlertType.WARNING, "警告", "请选择要回退的备份记录！");
+                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("backup.ui.selectTask"));
             }
         });
         
@@ -201,8 +201,8 @@ public class EasyBackupMenu {
             backupTaskList = FXCollections.observableArrayList(tasks);
             tableView.setItems(backupTaskList);
         } catch (Exception e) {
-            log.error("加载备份数据失败: {}", e.getMessage(), e);
-            showAlert(Alert.AlertType.ERROR, "错误", "加载备份数据失败: " + e.getMessage());
+            log.error(Messages.log("backup.ui.log.loadFailed"), e.getMessage(), e);
+            showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("backup.ui.loadFailed", e.getMessage()));
         }
     }
     
@@ -211,7 +211,7 @@ public class EasyBackupMenu {
      */
     private void showBackupDetails(EasyBackupTask task, Stage parentStage) {
         Stage detailStage = new Stage();
-        detailStage.setTitle("备份详情 - 任务ID: " + task.getTaskId());
+        detailStage.setTitle(Messages.get("backup.ui.detailTitle", task.getTaskId()));
         detailStage.initModality(Modality.WINDOW_MODAL);
         detailStage.initOwner(parentStage);
         
@@ -225,15 +225,15 @@ public class EasyBackupMenu {
         infoArea.setMaxHeight(150);
         
         StringBuilder info = new StringBuilder();
-        info.append("任务ID: ").append(task.getTaskId()).append("\n");
-        info.append("备份时间: ").append(formatBackupTime(task.getBackupTime())).append("\n");
+        info.append(Messages.get("backup.ui.detail.taskId", task.getTaskId())).append("\n");
+        info.append(Messages.get("backup.ui.detail.backupTime", formatBackupTime(task.getBackupTime()))).append("\n");
         if (task.getHostInfo() != null) {
-            info.append("服务器: ").append(task.getHostInfo().getDisplayName()).append("\n");
-            info.append("IP地址: ").append(task.getHostInfo().getIp()).append("\n");
-            info.append("端口: ").append(task.getHostInfo().getPort()).append("\n");
+            info.append(Messages.get("backup.ui.detail.host", task.getHostInfo().getDisplayName())).append("\n");
+            info.append(Messages.get("backup.ui.detail.ip", task.getHostInfo().getIp())).append("\n");
+            info.append(Messages.get("backup.ui.detail.port", task.getHostInfo().getPort())).append("\n");
         }
-        info.append("文件数量: ").append(task.getBackupFileList() != null ?
-            task.getBackupFileList().size() : 0).append("\n");
+        info.append(Messages.get("backup.ui.detail.fileCount", task.getBackupFileList() != null ?
+            task.getBackupFileList().size() : 0)).append("\n");
         
         infoArea.setText(info.toString());
         
@@ -243,17 +243,17 @@ public class EasyBackupMenu {
         fileTable.setPrefHeight(300);
         
         TableColumn<com.easy.deploy.core.deploy.bean.EasyBackupFile, String> sourceCol = 
-            new TableColumn<>("原文件路径");
+            new TableColumn<>(Messages.get("backup.ui.column.sourcePath"));
         sourceCol.setCellValueFactory(cellData -> 
             new javafx.beans.property.SimpleStringProperty(cellData.getValue().getSourcePath()));
         
         TableColumn<com.easy.deploy.core.deploy.bean.EasyBackupFile, String> backupCol = 
-            new TableColumn<>("备份文件路径");
+            new TableColumn<>(Messages.get("backup.ui.column.backupPath"));
         backupCol.setCellValueFactory(cellData -> 
             new javafx.beans.property.SimpleStringProperty(cellData.getValue().getBackupPath()));
         
         TableColumn<com.easy.deploy.core.deploy.bean.EasyBackupFile, String> timeCol =
-            new TableColumn<>("备份时间");
+            new TableColumn<>(Messages.get("backup.ui.column.backupTime"));
         timeCol.setCellValueFactory(cellData ->
             new javafx.beans.property.SimpleStringProperty(formatBackupTime(cellData.getValue().getBackupTime())));
         
@@ -263,11 +263,11 @@ public class EasyBackupMenu {
             fileTable.setItems(FXCollections.observableArrayList(task.getBackupFileList()));
         }
         
-        Button closeButton = new Button("关闭");
+        Button closeButton = new Button(Messages.get("common.close"));
         closeButton.setOnAction(event -> detailStage.close());
         
-        layout.getChildren().addAll(new Label("备份信息:"), infoArea, 
-            new Label("备份文件列表:"), fileTable, closeButton);
+        layout.getChildren().addAll(new Label(Messages.get("backup.ui.info")), infoArea, 
+            new Label(Messages.get("backup.ui.fileList")), fileTable, closeButton);
         
         Scene scene = new Scene(layout, 800, 500);
         detailStage.setScene(scene);
@@ -290,9 +290,9 @@ public class EasyBackupMenu {
                 java.time.Instant.ofEpochMilli(time),
                 java.time.ZoneId.systemDefault()
             );
-            return dateTime.format(java.time.format.DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm:ss"));
+            return dateTime.format(java.time.format.DateTimeFormatter.ofPattern(Messages.get("backup.ui.timeFormat")));
         } catch (NumberFormatException e) {
-            log.warn("无法解析时间戳: {}", timestamp, e);
+            log.warn(Messages.log("backup.ui.log.badTimestamp"), timestamp, e);
             return timestamp; // 如果解析失败，返回原始值
         }
     }
