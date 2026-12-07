@@ -3,6 +3,12 @@ package com.easy.deploy.core.reader.beans.config;
 import java.util.Objects;
 
 public class HostServerConfig {
+
+    /** 密码认证 */
+    public static final String AUTH_TYPE_PASSWORD = "password";
+    /** SSH 私钥认证 */
+    public static final String AUTH_TYPE_KEY = "key";
+
     private String env;
     private String ip;
     private String port;
@@ -12,6 +18,16 @@ public class HostServerConfig {
     private String baseDir;
     private String backupDir;
     private int id;
+    /** 认证方式：password / key，缺省按 password */
+    private String authType;
+    /** 私钥文件路径（authType=key 时使用） */
+    private String privateKeyPath;
+    /** 私钥口令（密文存储，可空） */
+    private String passphrase;
+
+    public boolean isKeyAuth() {
+        return AUTH_TYPE_KEY.equals(authType);
+    }
 
     public String getEnv() {
         return env;
@@ -83,6 +99,30 @@ public class HostServerConfig {
 
     public void setId(int id) {
         this.id = id;
+    }
+
+    public String getAuthType() {
+        return authType;
+    }
+
+    public void setAuthType(String authType) {
+        this.authType = authType;
+    }
+
+    public String getPrivateKeyPath() {
+        return privateKeyPath;
+    }
+
+    public void setPrivateKeyPath(String privateKeyPath) {
+        this.privateKeyPath = privateKeyPath;
+    }
+
+    public String getPassphrase() {
+        return passphrase;
+    }
+
+    public void setPassphrase(String passphrase) {
+        this.passphrase = passphrase;
     }
 
     @Override

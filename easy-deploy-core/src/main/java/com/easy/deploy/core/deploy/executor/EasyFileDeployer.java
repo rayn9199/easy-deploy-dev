@@ -1,6 +1,6 @@
 package com.easy.deploy.core.deploy.executor;
 
-import com.jcraft.jsch.*;
+import com.easy.deploy.config.DeployProperties;
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
 import com.easy.deploy.core.deploy.event.EasyDeployEvent;
 import com.easy.deploy.core.deploy.event.EasyDeployListener;
@@ -16,9 +16,13 @@ import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
 import com.easy.deploy.core.reader.manager.MultiRepoManager;
 import com.easy.deploy.core.reader.manager.db.HostHookDAO;
-import com.easy.deploy.core.reader.security.RSAUtils;
+import com.easy.deploy.core.ssh.EasySshClient;
+import com.easy.deploy.core.ssh.EasySshExecResult;
 import com.easy.deploy.core.util.LocalUserResolver;
 import com.easy.deploy.core.deploy.bean.EasyLogMessage;
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,12 +36,21 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 文件部署执行器
  * Spring Bean管理
+ *
+ * 并发模型：主机间由静态线程池并行；单主机内文件级并发上传，
+ * 每个上传工作线程持有独立的SFTP通道（JSch通道非线程安全），共享SSH会话。
  */
 @Service
 public class EasyFileDeployer {
@@ -45,15 +58,19 @@ public class EasyFileDeployer {
     private static final Logger log = LoggerFactory.getLogger(EasyFileDeployer.class);
     private static final ThreadPoolExecutor pool = new ThreadPoolExecutor(5, 10, 10, TimeUnit.SECONDS, new ArrayBlockingQueue<>(20));
 
-    private static final List<EasyDeployListener> messageListeners = new ArrayList<>();
-    private static final List<EasyDeployListener> hostDeploySuccessListeners = new ArrayList<>();
-    private static final List<EasyDeployListener> hostDeployFailedListeners = new ArrayList<>();
+    private static final List<EasyDeployListener> messageListeners = new CopyOnWriteArrayList<>();
+    private static final List<EasyDeployListener> hostDeploySuccessListeners = new CopyOnWriteArrayList<>();
+    private static final List<EasyDeployListener> hostDeployFailedListeners = new CopyOnWriteArrayList<>();
 
     private static EasyBackupManager easyBackupManager;
 
     private static HostHookDAO hostHookDAO;
 
     private static MultiRepoManager multiRepoManager;
+
+    private static EasySshClient easySshClient;
+
+    private static DeployProperties deployProperties;
 
     @Autowired
     public void setEasyBackupManager(EasyBackupManager easyBackupManager) {
@@ -70,129 +87,210 @@ public class EasyFileDeployer {
         EasyFileDeployer.multiRepoManager = multiRepoManager;
     }
 
+    @Autowired
+    public void setEasySshClient(EasySshClient easySshClient) {
+        EasyFileDeployer.easySshClient = easySshClient;
+    }
+
+    @Autowired
+    public void setDeployProperties(DeployProperties deployProperties) {
+        EasyFileDeployer.deployProperties = deployProperties;
+    }
+
+    private static int uploadConcurrency() {
+        return deployProperties != null ? Math.max(1, deployProperties.getUploadConcurrency()) : 1;
+    }
+
     public static void deploy(List<EasyDeployFile> easyDeployFileList, List<HostServerConfig> selectedHostList, boolean hostDeploy) {
         log.info(Messages.log("deploy.log.start"), easyDeployFileList.size(), selectedHostList.size(), hostDeploy);
         for (HostServerConfig serverHost: selectedHostList) {
             SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd/HHmmssSSS");
             String time = sdf.format(new Date());
             String remoteBackupDir = serverHost.getBackupDir() + "/" + LocalUserResolver.resolve("unknown") + "/" + time;
-            pool.execute(() -> {
-                boolean allSuccess = true;
-                log.info(Messages.log("deploy.log.hostStart"), serverHost.getDisplayName(), serverHost.getIp(), serverHost.getPort());
-                try {
-                    // 加载主机钩子配置（未配置时使用默认：增量同步开启、无钩子，行为与旧版本一致）
-                    EasyHostHookConfig hookConfig = loadHookConfig(serverHost);
+            pool.execute(() -> deployToHost(easyDeployFileList, serverHost, remoteBackupDir, hostDeploy));
+        }
+    }
 
-                    // 前置钩子：本地执行，备份前执行，失败则中止部署
-                    if (hookConfig.hasPreHook()) {
-                        EasyHookResult preHookResult = runPreHook(serverHost, hookConfig);
-                        if (!preHookResult.isSuccess()) {
-                            fireDeployEvent(Messages.get("deploy.preHookFailed", serverHost.getDisplayName(), preHookResult.getErrorMessage()));
-                            String outputTail = tailLines(preHookResult.getOutput(), 5);
-                            if (!outputTail.isEmpty()) {
-                                fireDeployEvent(Messages.get("deploy.preHookOutputTail", outputTail));
-                            }
-                            log.error(Messages.log("deploy.log.preHookFailed"), serverHost.getDisplayName(), preHookResult.getErrorMessage());
-                            fireHostDeployFailedEvent(new RuntimeException(Messages.get("deploy.preHookFailedShort", preHookResult.getErrorMessage())));
-                            return;
-                        }
-                        fireDeployEvent(Messages.get("deploy.preHookSucceeded", serverHost.getDisplayName()));
-                        log.info(Messages.log("deploy.log.preHookSucceeded"), serverHost.getDisplayName());
+    private static void deployToHost(List<EasyDeployFile> easyDeployFileList, HostServerConfig serverHost,
+                                     String remoteBackupDir, boolean hostDeploy) {
+        boolean allSuccess = true;
+        boolean failed = false;
+        Session session = null;
+        ChannelSftp sftp = null;
+        log.info(Messages.log("deploy.log.hostStart"), serverHost.getDisplayName(), serverHost.getIp(), serverHost.getPort());
+        try {
+            // 加载主机钩子配置（未配置时使用默认：增量同步开启、无钩子，行为与旧版本一致）
+            EasyHostHookConfig hookConfig = loadHookConfig(serverHost);
+
+            // 前置钩子：本地执行，备份前执行，失败则中止部署
+            if (hookConfig.hasPreHook()) {
+                EasyHookResult preHookResult = runPreHook(serverHost, hookConfig);
+                if (!preHookResult.isSuccess()) {
+                    fireDeployEvent(Messages.get("deploy.preHookFailed", serverHost.getDisplayName(), preHookResult.getErrorMessage()));
+                    String outputTail = tailLines(preHookResult.getOutput(), 5);
+                    if (!outputTail.isEmpty()) {
+                        fireDeployEvent(Messages.get("deploy.preHookOutputTail", outputTail));
                     }
+                    log.error(Messages.log("deploy.log.preHookFailed"), serverHost.getDisplayName(), preHookResult.getErrorMessage());
+                    failed = true;
+                    fireHostDeployFailedEvent(new RuntimeException(Messages.get("deploy.preHookFailedShort", preHookResult.getErrorMessage())));
+                    return;
+                }
+                fireDeployEvent(Messages.get("deploy.preHookSucceeded", serverHost.getDisplayName()));
+                log.info(Messages.log("deploy.log.preHookSucceeded"), serverHost.getDisplayName());
+            }
 
-                    JSch jsch = new JSch();
-                    // 创建SSH会话
-                    Session session = jsch.getSession(serverHost.getUsername(), serverHost.getIp(), Integer.parseInt(serverHost.getPort()));
-                    session.setPassword(RSAUtils.decrypt(serverHost.getPassword()));
-                    session.setTimeout(10000);
-                    session.setConfig("StrictHostKeyChecking", "no");
-                    session.connect();
-                    log.debug(Messages.log("deploy.log.sshConnected"), serverHost.getDisplayName());
+            // 统一SSH入口：主机密钥校验、密码/私钥认证均在 EasySshClient 内处理
+            session = easySshClient.openSession(serverHost);
+            log.debug(Messages.log("deploy.log.sshConnected"), serverHost.getDisplayName());
+            sftp = easySshClient.openSftp(session);
 
-                    // 创建SSH通道
-                    Channel channel = session.openChannel("sftp");
-                    channel.connect();
-                    ChannelSftp sftp = (ChannelSftp) channel;
-                    fireDeployEvent(Messages.get("deploy.hostStart", serverHost.getDisplayName()));
-                    boolean hotDeployAllSuccess = true;
-                    String taskId = easyBackupManager.createBackupTask(serverHost.getIp(), serverHost.getPort(), serverHost.getUsername());
-                    log.debug(Messages.log("deploy.log.backupTaskCreated"), taskId);
+            fireDeployEvent(Messages.get("deploy.hostStart", serverHost.getDisplayName()));
+            String taskId = easyBackupManager.createBackupTask(serverHost.getIp(), serverHost.getPort(), serverHost.getUsername());
+            log.debug(Messages.log("deploy.log.backupTaskCreated"), taskId);
 
-                    // 增量同步：上传前与远程对比，只上传有变化的文件（新增+变更）
-                    List<EasyDeployFile> filesToDeploy = easyDeployFileList;
-                    if (hookConfig.isIncrementalSyncEnabled()) {
-                        EasyChangeSummary changeSummary = new EasyFileChangeDetector().detect(session, sftp, serverHost, easyDeployFileList);
-                        fireDeployEvent(Messages.get("deploy.incrementalSummary", serverHost.getDisplayName(), changeSummary.summaryText()));
-                        filesToDeploy = changeSummary.filesToUpload();
-                        if (filesToDeploy.isEmpty()) {
-                            fireDeployEvent(Messages.get("deploy.allUpToDate", serverHost.getDisplayName()));
+            // 增量同步：上传前与远程对比，只上传有变化的文件（新增+变更）
+            List<EasyDeployFile> filesToDeploy = easyDeployFileList;
+            if (hookConfig.isIncrementalSyncEnabled()) {
+                EasyChangeSummary changeSummary = new EasyFileChangeDetector()
+                        .detect(session, easySshClient, serverHost, easyDeployFileList, uploadConcurrency());
+                fireDeployEvent(Messages.get("deploy.incrementalSummary", serverHost.getDisplayName(), changeSummary.summaryText()));
+                filesToDeploy = changeSummary.filesToUpload();
+                if (filesToDeploy.isEmpty()) {
+                    fireDeployEvent(Messages.get("deploy.allUpToDate", serverHost.getDisplayName()));
+                }
+            }
+
+            // 备份修改的文件并并发上传（增量同步开启时，只处理变更集，被跳过的文件不进备份清单）
+            UploadOutcome outcome = uploadFiles(serverHost, filesToDeploy, taskId, remoteBackupDir, session, hostDeploy);
+            allSuccess = outcome.allSuccess;
+
+            // 后置钩子：远程SSH执行，全部文件上传完成后执行，失败只告警不回滚
+            if (hookConfig.hasPostHook()) {
+                if (allSuccess) {
+                    EasyHookResult postHookResult = runPostHook(serverHost, hookConfig, session);
+                    if (postHookResult.isSuccess()) {
+                        fireDeployEvent(Messages.get("deploy.postHookSucceeded", serverHost.getDisplayName()));
+                        log.info(Messages.log("deploy.log.postHookSucceeded"), serverHost.getDisplayName());
+                    } else {
+                        fireDeployEvent(Messages.get("deploy.postHookFailed", serverHost.getDisplayName(), postHookResult.getErrorMessage()));
+                        String outputTail = tailLines(postHookResult.getOutput(), 5);
+                        if (!outputTail.isEmpty()) {
+                            fireDeployEvent(Messages.get("deploy.postHookOutputTail", outputTail));
                         }
+                        log.warn(Messages.log("deploy.log.postHookFailed"), serverHost.getDisplayName(), postHookResult.getErrorMessage());
                     }
+                } else {
+                    fireDeployEvent(Messages.get("deploy.postHookSkipped", serverHost.getDisplayName()));
+                    log.warn(Messages.log("deploy.log.postHookSkipped"), serverHost.getDisplayName());
+                }
+            }
 
-                    // 备份修改的文件（增量同步开启时，只处理变更集，被跳过的文件不进备份清单）
-                    for (EasyDeployFile file: filesToDeploy) {
-                        fileBackup(taskId, file, serverHost, remoteBackupDir, sftp, session);
-                        boolean deploySuccess = deployAfterBackup(file, serverHost, sftp);
+            if (hostDeploy && !outcome.hotAllSuccess) {
+                fireDeployEvent(Messages.get("deploy.hotDeployPartial", serverHost.getDisplayName()));
+                log.warn(Messages.log("deploy.log.hotDeployPartial"), serverHost.getDisplayName());
+            } else if (hostDeploy) {
+                fireDeployEvent(Messages.get("deploy.hostDoneWithHotDeploy", serverHost.getDisplayName()));
+                log.info(Messages.log("deploy.log.hostDoneWithHotDeploy"), serverHost.getDisplayName());
+            } else {
+                fireDeployEvent(Messages.get(allSuccess ? "deploy.hostDone" : "deploy.hostPartiallyFailed", serverHost.getDisplayName()));
+                log.info(Messages.log("deploy.log.hostDone"), serverHost.getDisplayName(), allSuccess);
+            }
+
+            // 部署成功后异步清理过期备份（失败仅记日志，不影响部署结果）
+            if (allSuccess) {
+                Thread cleaner = new Thread(() -> easyBackupManager.cleanExpiredBackups(), "easy-backup-cleaner");
+                cleaner.setDaemon(true);
+                cleaner.start();
+            }
+            log.debug(Messages.log("deploy.log.sshClosed"), serverHost.getDisplayName());
+        } catch (Exception e) {
+            fireDeployEvent(serverHost.getDisplayName() + " " + e.getMessage());
+            log.error(Messages.log("deploy.log.deployError"), serverHost.getDisplayName(), e);
+            failed = true;
+            fireHostDeployFailedEvent(e);
+        } finally {
+            easySshClient.closeQuietly(sftp);
+            easySshClient.closeQuietly(session);
+            // 每台主机只触发一次完成事件：成功路径到此处才报成功，失败路径已报失败
+            if (!failed) {
+                fireHostDeploySuccessEvent();
+            }
+        }
+    }
+
+    /**
+     * 单台主机的上传结果
+     */
+    private static class UploadOutcome {
+        boolean allSuccess = true;
+        boolean hotAllSuccess = true;
+    }
+
+    /**
+     * 并发上传文件：工作线程各自持有独立SFTP通道，按文件粒度执行 备份->上传->热部署
+     */
+    private static UploadOutcome uploadFiles(HostServerConfig serverHost, List<EasyDeployFile> filesToDeploy,
+                                             String taskId, String remoteBackupDir, Session session, boolean hostDeploy) {
+        UploadOutcome outcome = new UploadOutcome();
+        if (filesToDeploy.isEmpty()) {
+            return outcome;
+        }
+        int total = filesToDeploy.size();
+        int workers = Math.min(uploadConcurrency(), total);
+        AtomicInteger doneCount = new AtomicInteger();
+        AtomicBoolean allSuccess = new AtomicBoolean(true);
+        AtomicBoolean hotAllSuccess = new AtomicBoolean(true);
+
+        ExecutorService uploadPool = Executors.newFixedThreadPool(workers, runnable -> {
+            Thread thread = new Thread(runnable, "easy-upload-worker");
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (EasyDeployFile file : filesToDeploy) {
+                futures.add(uploadPool.submit(() -> {
+                    ChannelSftp workerSftp = null;
+                    try {
+                        workerSftp = easySshClient.openSftp(session);
+                        fileBackup(taskId, file, serverHost, remoteBackupDir, workerSftp, session);
+                        boolean deploySuccess = deployAfterBackup(file, serverHost, workerSftp);
                         if (!deploySuccess) {
-                            allSuccess = false;
+                            allSuccess.set(false);
                         }
+                        int finished = doneCount.incrementAndGet();
+                        fireDeployEvent(Messages.get("deploy.uploadProgress",
+                                serverHost.getDisplayName(), finished, total));
                         if (hostDeploy) {
                             boolean hotDeploySuccess = hotLoadingAfterDeploy(serverHost, file, session);
                             if (!hotDeploySuccess) {
-                                hotDeployAllSuccess = false;
+                                hotAllSuccess.set(false);
                             }
                         }
+                    } catch (Exception e) {
+                        allSuccess.set(false);
+                        fireDeployEvent(serverHost.getDisplayName() + " " + file.getRemoteFilePath() + " " + e.getMessage());
+                        log.error(Messages.log("deploy.log.deployError"), serverHost.getDisplayName(), e);
+                    } finally {
+                        easySshClient.closeQuietly(workerSftp);
                     }
-
-                    // 后置钩子：远程SSH执行，全部文件上传完成后执行，失败只告警不回滚
-                    if (hookConfig.hasPostHook()) {
-                        if (allSuccess) {
-                            EasyHookResult postHookResult = runPostHook(serverHost, hookConfig, session);
-                            if (postHookResult.isSuccess()) {
-                                fireDeployEvent(Messages.get("deploy.postHookSucceeded", serverHost.getDisplayName()));
-                                log.info(Messages.log("deploy.log.postHookSucceeded"), serverHost.getDisplayName());
-                            } else {
-                                fireDeployEvent(Messages.get("deploy.postHookFailed", serverHost.getDisplayName(), postHookResult.getErrorMessage()));
-                                String outputTail = tailLines(postHookResult.getOutput(), 5);
-                                if (!outputTail.isEmpty()) {
-                                    fireDeployEvent(Messages.get("deploy.postHookOutputTail", outputTail));
-                                }
-                                log.warn(Messages.log("deploy.log.postHookFailed"), serverHost.getDisplayName(), postHookResult.getErrorMessage());
-                            }
-                        } else {
-                            fireDeployEvent(Messages.get("deploy.postHookSkipped", serverHost.getDisplayName()));
-                            log.warn(Messages.log("deploy.log.postHookSkipped"), serverHost.getDisplayName());
-                        }
-                    }
-
-                    if (hostDeploy && !hotDeployAllSuccess) {
-                        fireDeployEvent(Messages.get("deploy.hotDeployPartial", serverHost.getDisplayName()));
-                        log.warn(Messages.log("deploy.log.hotDeployPartial"), serverHost.getDisplayName());
-                    } else if (hostDeploy) {
-                        fireDeployEvent(Messages.get("deploy.hostDoneWithHotDeploy", serverHost.getDisplayName()));
-                        log.info(Messages.log("deploy.log.hostDoneWithHotDeploy"), serverHost.getDisplayName());
-                    } else {
-                        fireDeployEvent(Messages.get(allSuccess ? "deploy.hostDone" : "deploy.hostPartiallyFailed", serverHost.getDisplayName()));
-                        log.info(Messages.log("deploy.log.hostDone"), serverHost.getDisplayName(), allSuccess);
-                    }
-
-                    sftp.exit();
-                    channel.disconnect();
-                    session.disconnect();
-                    log.debug(Messages.log("deploy.log.sshClosed"), serverHost.getDisplayName());
-                } catch (JSchException e) {
-                    fireDeployEvent(serverHost.getDisplayName() + " " + e.getMessage());
-                    log.error(Messages.log("deploy.log.sshError"), serverHost.getDisplayName(), e);
-                    fireHostDeployFailedEvent(e);
+                }));
+            }
+            for (Future<?> future : futures) {
+                try {
+                    future.get();
                 } catch (Exception e) {
-                    fireDeployEvent(serverHost.getDisplayName() + " " + e.getMessage());
+                    allSuccess.set(false);
                     log.error(Messages.log("deploy.log.deployError"), serverHost.getDisplayName(), e);
-                    fireHostDeployFailedEvent(e);
-                } finally {
-                    fireHostDeploySuccessEvent();
                 }
-            });
+            }
+        } finally {
+            uploadPool.shutdown();
         }
+        outcome.allSuccess = allSuccess.get();
+        outcome.hotAllSuccess = hotAllSuccess.get();
+        return outcome;
     }
 
     /**
@@ -267,37 +365,38 @@ public class EasyFileDeployer {
         return sb.toString().trim();
     }
 
-    private static void fileBackup(String taskId, EasyDeployFile file, HostServerConfig serverHost, String remoteBackupDir, ChannelSftp sftp, Session session) throws SftpException {
+    private static void fileBackup(String taskId, EasyDeployFile file, HostServerConfig serverHost,
+                                   String remoteBackupDir, ChannelSftp sftp, Session session) {
         String remoteFilePath = serverHost.getBaseDir() + "/" + file.getRemoteFilePath();
         String remoteBackupPath = remoteBackupDir + "/" + file.getRemoteFilePath();
         fireDeployEvent(serverHost.getDisplayName() + " " + remoteFilePath + "-> " + remoteBackupPath);
         log.debug(Messages.log("deploy.log.backupFile"), remoteFilePath, remoteBackupPath);
-        boolean backupSuccess = false;
-        // 使用SftpUtils统一处理目录创建
-        SftpUtils.ensureParentDirExists(sftp, remoteBackupPath);
         try {
             sftp.stat(remoteFilePath);
-            // 文件已存在，备份到指定目录
-            Channel execChannel = session.openChannel("exec");
-            ChannelExec exec = (ChannelExec) execChannel;
-            String command = String.format("cp -p '%s' '%s'", remoteFilePath, remoteBackupPath);
-            exec.setCommand(command);
-            exec.connect();
-            fireDeployEvent(Messages.get("deploy.backupSucceeded", serverHost.getDisplayName(), remoteFilePath));
-            log.info(Messages.log("deploy.log.backupSucceeded"), remoteFilePath, remoteBackupPath);
-            backupSuccess = true;
         } catch (SftpException e) {
-            // 文件不存在，直接上传
+            // 远端不存在：记录为新增文件（is_new=1），回滚时应删除而非还原
+            easyBackupManager.saveBackupFileInfo(taskId, remoteFilePath, remoteBackupPath, true);
             fireDeployEvent(Messages.get("deploy.backupNotNeeded", serverHost.getDisplayName(), remoteFilePath));
             log.debug(Messages.log("deploy.log.backupNotNeeded"), remoteFilePath);
-        } catch (JSchException e) {
-            fireDeployEvent(Messages.get("deploy.backupFailed", serverHost.getDisplayName(), remoteFilePath));
-            log.error(Messages.log("deploy.log.backupFailed"), remoteFilePath, e);
-        } catch (Exception e) {
-            log.error(Messages.log("deploy.log.backupError"), serverHost.getDisplayName(), remoteFilePath, e);
+            return;
         }
-        if (backupSuccess) {
-            easyBackupManager.saveBackupFileInfo(taskId, remoteFilePath, remoteBackupPath);
+        // 文件已存在，备份到指定目录（等待cp结束并检查退出码，避免备份未完成就覆盖）
+        try {
+            SftpUtils.ensureParentDirExists(sftp, remoteBackupPath);
+            String command = "cp -p " + EasySshClient.escapeShellArg(remoteFilePath)
+                    + " " + EasySshClient.escapeShellArg(remoteBackupPath);
+            EasySshExecResult result = easySshClient.exec(session, command, 60000);
+            if (result.getExitCode() == 0) {
+                easyBackupManager.saveBackupFileInfo(taskId, remoteFilePath, remoteBackupPath, false);
+                fireDeployEvent(Messages.get("deploy.backupSucceeded", serverHost.getDisplayName(), remoteFilePath));
+                log.info(Messages.log("deploy.log.backupSucceeded"), remoteFilePath, remoteBackupPath);
+            } else {
+                fireDeployEvent(Messages.get("deploy.backupFailed", serverHost.getDisplayName(), remoteFilePath));
+                log.error(Messages.log("deploy.log.backupFailedExit"), remoteFilePath, result.getExitCode(), result.getStderr());
+            }
+        } catch (Exception e) {
+            fireDeployEvent(Messages.get("deploy.backupFailed", serverHost.getDisplayName(), remoteFilePath));
+            log.error(Messages.log("deploy.log.backupError"), serverHost.getDisplayName(), remoteFilePath, e);
         }
     }
 
@@ -325,13 +424,10 @@ public class EasyFileDeployer {
         return true;
     }
 
-    public static boolean hotLoadingAfterDeploy(HostServerConfig host, EasyDeployFile easyDeployFile, Session session) throws JSchException, IOException {
+    public static boolean hotLoadingAfterDeploy(HostServerConfig host, EasyDeployFile easyDeployFile, Session session) throws IOException {
         log.debug(Messages.log("deploy.log.hotDeployStart"), host.getDisplayName(), easyDeployFile.getRemoteFilePath());
         try {
-            Channel execChannel;
-            ChannelExec exec;
-            execChannel = session.openChannel("exec");
-            exec = (ChannelExec) execChannel;
+            com.jcraft.jsch.ChannelExec exec = (com.jcraft.jsch.ChannelExec) session.openChannel("exec");
             String command = String.format("retransform.sh %s", easyDeployFile.getRemoteFilePath());
             exec.setCommand(command);
             exec.connect();
@@ -355,7 +451,6 @@ public class EasyFileDeployer {
                 }
             }
             exec.disconnect();
-            execChannel.disconnect();
             return true;
         } catch (Exception e) {
             fireDeployEvent(Messages.get("deploy.hotDeployFailed", host.getDisplayName(), easyDeployFile.getRemoteFilePath()));
@@ -385,13 +480,12 @@ public class EasyFileDeployer {
         hostDeploySuccessListeners.add(listener);
     }
 
-    public synchronized static void removeHostDeploySuccessListener(EasyDeployListener listener) {
+    public static void removeHostDeploySuccessListener(EasyDeployListener listener) {
         hostDeploySuccessListeners.remove(listener);
     }
 
-    public synchronized static void fireHostDeploySuccessEvent() {
-        List<EasyDeployListener> newList = new ArrayList<>(hostDeploySuccessListeners);
-        for (EasyDeployListener listener : newList) {
+    public static void fireHostDeploySuccessEvent() {
+        for (EasyDeployListener listener : hostDeploySuccessListeners) {
             listener.onMessage(new EasyDeployEvent(new EasyLogMessage("")));
         }
     }
@@ -400,13 +494,12 @@ public class EasyFileDeployer {
         hostDeployFailedListeners.add(listener);
     }
 
-    public synchronized static void removeHostDeployFailedListener(EasyDeployListener listener) {
+    public static void removeHostDeployFailedListener(EasyDeployListener listener) {
         hostDeployFailedListeners.remove(listener);
     }
 
-    public synchronized static void fireHostDeployFailedEvent(Exception e) {
-        List<EasyDeployListener> newList = new ArrayList<>(hostDeployFailedListeners);
-        for (EasyDeployListener listener : newList) {
+    public static void fireHostDeployFailedEvent(Exception e) {
+        for (EasyDeployListener listener : hostDeployFailedListeners) {
             listener.onMessage(new EasyDeployEvent(new EasyLogMessage(e.getMessage(), false)));
         }
     }

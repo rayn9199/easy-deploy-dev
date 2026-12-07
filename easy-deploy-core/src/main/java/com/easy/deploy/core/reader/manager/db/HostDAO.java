@@ -50,35 +50,9 @@ public class HostDAO extends BaseDAO {
     public Map<String, MultiEnvHostServerConfig> findAllGroupByEnv() {
         Map<String, MultiEnvHostServerConfig> result = new HashMap<>();
         String sql = "SELECT id, env, ip, port, display_name, username, password, " +
-                     "server_base_dir, backup_dir FROM easy_host";
+                     "server_base_dir, backup_dir, auth_type, private_key_path, passphrase FROM easy_host";
 
-        List<HostServerConfig> hosts = queryList(sql, rs -> {
-            try {
-                HostServerConfig config = new HostServerConfig();
-                config.setId(rs.getInt("id"));
-                config.setEnv(rs.getString("env"));
-                config.setIp(rs.getString("ip"));
-                config.setPort(rs.getString("port"));
-                config.setDisplayName(rs.getString("display_name"));
-                String userName = rs.getString("username");
-                config.setUsername(userName);
-                config.setPassword(rs.getString("password"));
-                String baseDir = rs.getString("server_base_dir");
-                String backupDir = rs.getString("backup_dir");
-                // 替换变量
-                if (baseDir != null) {
-                    baseDir = baseDir.replace("${hostUser}", userName != null ? userName : "");
-                }
-                if (backupDir != null) {
-                    backupDir = backupDir.replace("${hostUser}", userName != null ? userName : "");
-                }
-                config.setBaseDir(baseDir);
-                config.setBackupDir(backupDir);
-                return config;
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+        List<HostServerConfig> hosts = queryList(sql, HostDAO::mapRow);
 
         for (HostServerConfig host : hosts) {
             String env = host.getEnv();
@@ -99,53 +73,65 @@ public class HostDAO extends BaseDAO {
      */
     public List<HostServerConfig> findByEnv(String env) {
         String sql = "SELECT id, env, ip, port, display_name, username, password, " +
-                     "server_base_dir, backup_dir FROM easy_host WHERE env = ?";
-        return queryList(sql, rs -> {
-            try {
-                HostServerConfig config = new HostServerConfig();
-                config.setId(rs.getInt("id"));
-                config.setEnv(rs.getString("env"));
-                config.setIp(rs.getString("ip"));
-                config.setPort(rs.getString("port"));
-                config.setDisplayName(rs.getString("display_name"));
-                String userName = rs.getString("username");
-                config.setUsername(userName);
-                config.setPassword(rs.getString("password"));
-                String baseDir = rs.getString("server_base_dir");
-                String backupDir = rs.getString("backup_dir");
-                if (baseDir != null) {
-                    baseDir = baseDir.replace("${hostUser}", userName != null ? userName : "");
-                }
-                if (backupDir != null) {
-                    backupDir = backupDir.replace("${hostUser}", userName != null ? userName : "");
-                }
-                config.setBaseDir(baseDir);
-                config.setBackupDir(backupDir);
-                return config;
-            } catch (Exception e) {
-                throw new RuntimeException(e);
+                     "server_base_dir, backup_dir, auth_type, private_key_path, passphrase FROM easy_host WHERE env = ?";
+        return queryList(sql, HostDAO::mapRow, env);
+    }
+
+    private static HostServerConfig mapRow(java.sql.ResultSet rs) {
+        try {
+            HostServerConfig config = new HostServerConfig();
+            config.setId(rs.getInt("id"));
+            config.setEnv(rs.getString("env"));
+            config.setIp(rs.getString("ip"));
+            config.setPort(rs.getString("port"));
+            config.setDisplayName(rs.getString("display_name"));
+            String userName = rs.getString("username");
+            config.setUsername(userName);
+            config.setPassword(rs.getString("password"));
+            String baseDir = rs.getString("server_base_dir");
+            String backupDir = rs.getString("backup_dir");
+            // 替换变量
+            if (baseDir != null) {
+                baseDir = baseDir.replace("${hostUser}", userName != null ? userName : "");
             }
-        }, env);
+            if (backupDir != null) {
+                backupDir = backupDir.replace("${hostUser}", userName != null ? userName : "");
+            }
+            config.setBaseDir(baseDir);
+            config.setBackupDir(backupDir);
+            config.setAuthType(rs.getString("auth_type"));
+            config.setPrivateKeyPath(rs.getString("private_key_path"));
+            config.setPassphrase(rs.getString("passphrase"));
+            return config;
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     /**
      * 新增主机
      */
     public void insert(String env, String hostname, String ip, int port,
-                       String username, String password, String baseDir, String backupDir) {
+                       String username, String password, String baseDir, String backupDir,
+                       String authType, String privateKeyPath, String passphrase) {
         String sql = "INSERT INTO easy_host(env, ip, port, display_name, username, " +
-                     "password, server_base_dir, backup_dir) VALUES(?, ?, ?, ?, ?, ?, ?, ?)";
-        executeUpdate(sql, env, ip, String.valueOf(port), hostname, username, password, baseDir, backupDir);
+                     "password, server_base_dir, backup_dir, auth_type, private_key_path, passphrase) " +
+                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        executeUpdate(sql, env, ip, String.valueOf(port), hostname, username, password, baseDir, backupDir,
+                authType, privateKeyPath, passphrase);
     }
 
     /**
      * 更新主机
      */
     public void update(int id, String env, String hostname, String ip, int port,
-                       String username, String password, String baseDir, String backupDir) {
+                       String username, String password, String baseDir, String backupDir,
+                       String authType, String privateKeyPath, String passphrase) {
         String sql = "UPDATE easy_host SET env=?, ip=?, port=?, display_name=?, " +
-                     "username=?, password=?, server_base_dir=?, backup_dir=? WHERE id=?";
-        executeUpdate(sql, env, ip, String.valueOf(port), hostname, username, password, baseDir, backupDir, id);
+                     "username=?, password=?, server_base_dir=?, backup_dir=?, " +
+                     "auth_type=?, private_key_path=?, passphrase=? WHERE id=?";
+        executeUpdate(sql, env, ip, String.valueOf(port), hostname, username, password, baseDir, backupDir,
+                authType, privateKeyPath, passphrase, id);
     }
 
     /**

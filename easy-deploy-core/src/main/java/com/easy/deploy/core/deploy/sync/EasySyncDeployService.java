@@ -124,9 +124,9 @@ public class EasySyncDeployService {
             for (EasySyncDeployFileItem item : items) {
                 try {
                     String remotePath = item.getRemotePath();
+                    String backupPath = backupRoot + "/" + remotePath.substring(targetDir.length() + 1);
                     // 已存在的远程文件先备份（cp -p 保留属性），并落库备份记录
                     if (SftpUtils.exists(sftp, remotePath)) {
-                        String backupPath = backupRoot + "/" + remotePath.substring(targetDir.length() + 1);
                         SftpUtils.ensureParentDirExists(sftp, backupPath);
                         EasySshExecResult cpResult = sshClient.exec(session,
                                 "cp -p " + EasySshClient.escapeShellArg(remotePath)
@@ -138,6 +138,9 @@ public class EasySyncDeployService {
                         }
                         backupManager.saveBackupFileInfo(taskId, remotePath, backupPath);
                         item.setBackedUpTo(backupPath);
+                    } else {
+                        // 远端本不存在的文件记为新增（is_new=1），回滚时应删除
+                        backupManager.saveBackupFileInfo(taskId, remotePath, backupPath, true);
                     }
 
                     // 上传

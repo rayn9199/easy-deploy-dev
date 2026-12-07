@@ -14,18 +14,19 @@ It comes in two forms:
 Both forms share one local config database (`setting.db`).
 Set up your servers in the desktop app, and an AI agent can use them right away.
 
-> Version 0.1. The desktop UI is currently in Chinese.
+> Version 0.1.
 
 ## Features
 
 - **Repositories**: add and manage Git and SVN repositories.
-- **Servers**: group servers by environment (for example dev, test).
-- **Deploy over SSH/SFTP**: upload selected files to a server directory.
+- **Servers**: group servers by environment (for example dev, test). Deploy to several servers at once.
+- **Deploy over SSH/SFTP**: upload selected files to a server directory. Files upload in parallel (4 connections per server by default).
+- **Password or private-key login**: servers can sign in with a password or an SSH private key (with optional passphrase). New host keys are confirmed once (TOFU) and remembered in a `known_hosts` file; changed keys are refused.
 - **Incremental sync**: compare each file with the remote copy (size and modified time, plus MD5 for files of the same size) and upload only new or changed files. Enabled by default.
 - **Hooks**: run a local command before deploying (for example `mvn package`) and a remote command after (for example `systemctl restart`).
-- **Backup and rollback**: before overwriting, EasyDeploy backs up the remote files. You can roll back from the backup list.
+- **Backup and rollback**: before overwriting, EasyDeploy backs up the remote files. Roll back a whole deployment or just selected files; files a deployment newly added are deleted on rollback. Old backups are cleaned up automatically (keeps 30 days and at least the 10 most recent tasks per server, configurable).
 - **Package-only mode**: collect the selected files into a zip, laid out like the remote directory, without connecting to any server.
-- **Credential storage**: passwords are encrypted with AES/GCM. Old-format values are migrated on startup. See [Known limitations](#known-limitations).
+- **Credential storage**: passwords are encrypted with AES/GCM using a per-machine key generated on first start. Old-format values are migrated on startup. See [Known limitations](#known-limitations).
 - **Import and export**: export and import repository and server settings.
 - **Compile changed Java files**: right-click a file and choose **编译 (Compile)**. Works with Maven multi-module projects, IDEA-only projects and plain `src` + `lib` projects. See [Supported project layouts](#supported-project-layouts).
 - **Windows and macOS**: the desktop app, compile step, hooks and packaging script work on both. Linux works too but is not tested as much.
@@ -90,12 +91,13 @@ To add or change text, see [docs/i18n.md](docs/i18n.md).
 ## How a deployment works
 
 1. Run the pre-deploy hook, if set. If it fails, the deployment stops.
-2. Back up the remote files that will be overwritten.
-3. Upload the files. With incremental sync on, unchanged files are skipped.
+2. Back up the remote files that will be overwritten. Files that do not exist yet are recorded as new.
+3. Upload the files, in parallel (per-server concurrency is configurable). With incremental sync on, unchanged files are skipped.
 4. Optional hot reload: for each uploaded file, run `retransform.sh <remote file>` on the server. The script must already exist on the server.
 5. Run the post-deploy hook, if set. If it fails, EasyDeploy shows a warning. It does not roll back.
+6. After a successful deployment, expired backups are cleaned up in the background.
 
-Backups are stored per user. You can see your own deployment records and roll back from the **备份管理 (Backup management)** menu.
+Backups are stored per user. You can see your own deployment records and roll back — a whole task or selected files — from the **备份管理 (Backup management)** menu.
 
 ## Supported project layouts
 
@@ -167,7 +169,7 @@ Other MCP clients (Claude Desktop, Cursor, and so on) accept the same command in
 | `tail_log` | Show the end of a remote log file. Read-only. |
 | `deploy_files` | Deploy files. By default (`dryRun=true`) it only returns the plan. With `dryRun=false` it backs up first, then uploads. |
 | `list_backups` | List backup records. |
-| `rollback` | Roll back a backup task. |
+| `rollback` | Roll back a backup task. Optional `files` parameter rolls back only the given files; files the deployment newly added are deleted on rollback. |
 
 ### Safety design
 
@@ -183,7 +185,7 @@ Logs go to `logs/easy-deploy-mcp.log`. In stdio mode, standard output carries th
 
 EasyDeploy keeps its settings in a local SQLite database, `setting.db`.
 
-`setting.db`, `logs/`, `easy-deploy-package/` (zip output) and `.easy-deploy-cache/` are stored in the data directory:
+`setting.db`, `logs/`, `easy-deploy-package/` (zip output), `.easy-deploy-cache/`, `.easy-deploy.key` (the per-machine credential key) and `.easy-deploy-known_hosts` (trusted SSH host keys) are stored in the data directory:
 
 - If you set `-Deasy.deploy.home=<dir>`, that directory.
 - Otherwise the working directory, if it can be written to. This is how earlier versions worked, so an existing `setting.db` keeps working.
@@ -194,27 +196,36 @@ The desktop app and the MCP server follow the same rule. To make them share one 
 | Table | Content |
 |---|---|
 | `easy_repo` | Repositories |
-| `easy_host` | Servers |
+| `easy_host` | Servers (including auth type, private key path) |
 | `easy_host_hook` | Hooks, hook timeout, incremental sync switch |
 | `easy_backup_task` | Backup tasks |
-| `easy_backup_file_list` | Files in each backup |
+| `easy_backup_file_list` | Files in each backup (including the new-file marker) |
 | `easy_repo_credential` | Repository credentials |
 | `easy_mcp_audit_log` | MCP audit log |
 
 Back up `setting.db` from time to time. While the app is running, copy `setting.db-wal` and `setting.db-shm` too, or close the app first.
 
+### Tuning properties
+
+Set in `application.yml` (or as system properties) under `easy-deploy`:
+
+| Property | Default | What it does |
+|---|---|---|
+| `upload-concurrency` | 4 | Parallel upload/detect connections per server |
+| `backup-retention-days` | 30 | Backup tasks older than this can be cleaned up |
+| `backup-keep-min-count` | 10 | Newest tasks per server that are always kept |
+
 ## Known limitations
 
 Please read this before you use EasyDeploy on important servers.
 
-- **The encryption key is in the source code.** `SecurityConstant.RSA_KEY` is shared by every installation. Encryption keeps passwords from being readable at a glance in `setting.db`. It does not protect them from someone who has the file. Do not publish or share `setting.db`. Do not store high-privilege accounts. Pull requests are welcome, for example to generate a key for each machine.
-- **SSH host keys are not checked.** EasyDeploy connects with `StrictHostKeyChecking=no`, so it cannot detect a fake server (man-in-the-middle). Use it on networks you trust.
+- **The credential key sits next to the database.** Passwords are encrypted with a per-machine key in `.easy-deploy.key` (readable only by your user). Anyone who can read both that file and `setting.db` can decrypt the stored passwords. Do not publish or share the data directory, and do not store high-privilege accounts.
+- **Very old SSH servers may be refused.** EasyDeploy uses the maintained mwiede JSch fork, which disables legacy algorithms such as `ssh-rsa` (SHA-1) by default. If a server only offers legacy algorithms, upgrade the server's SSH configuration.
+- **The MCP server cannot confirm unknown host keys.** There is no UI in stdio mode, so the first connection to a new server must be made (and the key confirmed) from the desktop app. Both share the same `.easy-deploy-known_hosts` when they share a data directory.
 - **The compile step builds one file at a time.** It does not compile the files that depend on the changed file. When you change a class that other modules use, compile those modules too, or run a full build.
 - **Maven profiles are not evaluated.** Modules from every profile are included, and settings inside profiles are ignored. Build extensions that rewrite the project model are not supported.
 - **Hooks** run with `cmd /c` on Windows, with your login shell (`$SHELL -l -c`) on macOS so that tools installed with Homebrew are on the `PATH`, and with `sh -c` on Linux.
 - **Hot reload needs a script on the server.** It calls `retransform.sh`, which EasyDeploy does not provide.
-- **Servers sign in with a user name and password only.** Key-based login is not supported.
-- **The desktop UI is in Chinese.**
 
 ## Project structure
 
@@ -229,12 +240,12 @@ easy-deploy-dev/                  Maven multi-module project
 
 ## Tech stack
 
-- Java 21, Spring Boot 3.2.0
-- JavaFX 21.0.1 (desktop UI)
-- Spring AI 1.0.0 (MCP server, stdio)
+- Java 21, Spring Boot 3.5.x
+- JavaFX 21 (desktop UI)
+- Spring AI 1.0.x (MCP server, stdio)
 - SQLite
 - JGit (Git) and SVNKit (SVN)
-- JSch and Apache SSHD (SSH)
+- JSch (mwiede fork) and Apache SSHD (SSH)
 
 ## Contributing
 

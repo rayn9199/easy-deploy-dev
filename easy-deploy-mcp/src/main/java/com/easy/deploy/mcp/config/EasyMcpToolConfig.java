@@ -5,6 +5,7 @@ import com.easy.deploy.mcp.tool.EasyDeployTool;
 import com.easy.deploy.mcp.tool.EasyRemoteReadTool;
 import com.easy.deploy.mcp.tool.EasyServerQueryTool;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpServerTransportProvider;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
@@ -36,10 +37,11 @@ public class EasyMcpToolConfig {
 
     /**
      * 覆盖 Spring AI 自动装配的默认 stdio 传输层（@ConditionalOnMissingBean 生效）：
-     * 修复 MCP SDK 0.10.0 并发响应丢失问题，并强制 stdin UTF-8 解码
+     * 修复 MCP SDK 并发响应丢失问题，并强制 stdin UTF-8 解码
      */
     @Bean
     public McpServerTransportProvider stdioServerTransport() {
-        return new EasyMcpStdioServerTransportProvider(new ObjectMapper(), System.in, System.out);
+        return new EasyMcpStdioServerTransportProvider(new JacksonMcpJsonMapper(new ObjectMapper()),
+                System.in, System.out);
     }
 }

@@ -1,7 +1,8 @@
 package com.easy.deploy.mcp.config;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.json.TypeRef;
+import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.JSONRPCMessage;
@@ -31,7 +32,7 @@ import java.util.function.Function;
 /**
  * 线程安全版 stdio 传输层
  *
- * 适配自 MCP Java SDK 0.10.0 的 StdioServerTransportProvider（Apache License 2.0），
+ * 适配自 MCP Java SDK 的 StdioServerTransportProvider（Apache License 2.0），
  * 修复两个问题：
  * 1. 多个工具并行执行时，响应并发 tryEmitNext 触发 FAIL_NON_SERIALIZED 导致
  *    "Failed to enqueue message" 响应丢失 —— 改为加锁串行发射；
@@ -42,7 +43,7 @@ public class EasyMcpStdioServerTransportProvider implements McpServerTransportPr
 
     private static final Logger logger = LoggerFactory.getLogger(EasyMcpStdioServerTransportProvider.class);
 
-    private final ObjectMapper objectMapper;
+    private final McpJsonMapper jsonMapper;
 
     private final InputStream inputStream;
 
@@ -54,12 +55,12 @@ public class EasyMcpStdioServerTransportProvider implements McpServerTransportPr
 
     private final Sinks.One<Void> inboundReady = Sinks.one();
 
-    public EasyMcpStdioServerTransportProvider(ObjectMapper objectMapper, InputStream inputStream,
+    public EasyMcpStdioServerTransportProvider(McpJsonMapper jsonMapper, InputStream inputStream,
                                                OutputStream outputStream) {
-        Assert.notNull(objectMapper, "The ObjectMapper can not be null");
+        Assert.notNull(jsonMapper, "The McpJsonMapper can not be null");
         Assert.notNull(inputStream, "The InputStream can not be null");
         Assert.notNull(outputStream, "The OutputStream can not be null");
-        this.objectMapper = objectMapper;
+        this.jsonMapper = jsonMapper;
         this.inputStream = inputStream;
         this.outputStream = outputStream;
     }
@@ -134,8 +135,8 @@ public class EasyMcpStdioServerTransportProvider implements McpServerTransportPr
         }
 
         @Override
-        public <T> T unmarshalFrom(Object data, TypeReference<T> typeRef) {
-            return objectMapper.convertValue(data, typeRef);
+        public <T> T unmarshalFrom(Object data, TypeRef<T> typeRef) {
+            return jsonMapper.convertValue(data, typeRef);
         }
 
         @Override
@@ -186,7 +187,7 @@ public class EasyMcpStdioServerTransportProvider implements McpServerTransportPr
                                 logger.debug("Received JSON message: {}", line);
                                 try {
                                     McpSchema.JSONRPCMessage message = McpSchema.deserializeJsonRpcMessage(
-                                            objectMapper, line);
+                                            jsonMapper, line);
                                     if (!this.inboundSink.tryEmitNext(message).isSuccess()) {
                                         break;
                                     }
@@ -222,7 +223,7 @@ public class EasyMcpStdioServerTransportProvider implements McpServerTransportPr
                     .handle((message, sink) -> {
                         if (message != null && !isClosing.get()) {
                             try {
-                                String jsonMessage = objectMapper.writeValueAsString(message);
+                                String jsonMessage = jsonMapper.writeValueAsString(message);
                                 // 按协议转义消息中的换行符
                                 jsonMessage = jsonMessage.replace("\r\n", "\\n")
                                         .replace("\n", "\\n")

@@ -1,6 +1,7 @@
 package com.easy.deploy.core.reader.manager.db;
 
 import com.easy.deploy.core.i18n.Messages;
+import com.easy.deploy.core.reader.security.CredentialCipher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,10 +36,27 @@ public class DBManager {
 
 
     /**
+     * 日志脱敏：密文形态的参数（v2:/v3:前缀）不落日志
+     */
+    private static Object[] maskParams(Object... params) {
+        if (params == null) {
+            return null;
+        }
+        Object[] masked = params.clone();
+        for (int i = 0; i < masked.length; i++) {
+            if (masked[i] instanceof String s
+                    && (s.startsWith(CredentialCipher.V2_PREFIX) || s.startsWith(CredentialCipher.V3_PREFIX))) {
+                masked[i] = "******";
+            }
+        }
+        return masked;
+    }
+
+    /**
      * 执行更新操作（带参数）- Spring环境
      */
     public int updateWithParams(String sql, Object... params) {
-        log.info(Messages.log("data.sql.log.update"), sql, params);
+        log.info(Messages.log("data.sql.log.update"), sql, maskParams(params));
         try {
             int result;
             if (params.length > 0) {
@@ -49,7 +67,7 @@ public class DBManager {
             log.info(Messages.log("data.sql.log.updateDone"), result);
             return result;
         } catch (Exception e) {
-            log.error(Messages.log("data.sql.log.updateFailed"), sql, params, e.getMessage(), e);
+            log.error(Messages.log("data.sql.log.updateFailed"), sql, maskParams(params), e.getMessage(), e);
             throw e;
         }
     }
@@ -73,7 +91,7 @@ public class DBManager {
      * 插入数据并返回指定字段值 - Spring环境
      */
     public String insertAndReturnSpecifyField(String sql, Object... params) {
-        log.info(Messages.log("data.sql.log.insertReturning"), sql, params);
+        log.info(Messages.log("data.sql.log.insertReturning"), sql, maskParams(params));
         try {
             String result;
             // 检查是否是SQLite数据库，如果是，则使用last_insert_rowid()获取最后插入的ID
@@ -121,7 +139,7 @@ public class DBManager {
             log.info(Messages.log("data.sql.log.noResult"), e.getMessage());
             return null;
         } catch (Exception e) {
-            log.error(Messages.log("data.sql.log.insertReturningFailed"), sql, params, e.getMessage(), e);
+            log.error(Messages.log("data.sql.log.insertReturningFailed"), sql, maskParams(params), e.getMessage(), e);
             throw e;
         }
     }
@@ -130,7 +148,7 @@ public class DBManager {
      * 执行查询操作 - Spring环境
      */
     public List<Map<String, Object>> query(String sql, Object... params) {
-        log.info(Messages.log("data.sql.log.query"), sql, params);
+        log.info(Messages.log("data.sql.log.query"), sql, maskParams(params));
         try {
             List<Map<String, Object>> result;
             if (params.length > 0) {
@@ -141,7 +159,7 @@ public class DBManager {
             log.info(Messages.log("data.sql.log.queryDone"), result.size());
             return result;
         } catch (Exception e) {
-            log.error(Messages.log("data.sql.log.queryFailed"), sql, params, e.getMessage(), e);
+            log.error(Messages.log("data.sql.log.queryFailed"), sql, maskParams(params), e.getMessage(), e);
             throw e;
         }
     }

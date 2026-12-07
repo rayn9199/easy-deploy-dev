@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  jars:
+    name: fat jars
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build
+        run: mvn -B clean package -DskipTests
+      - name: Collect jars
+        run: |
+          mkdir -p dist
+          cp easy-deploy-app/target/easy-deploy-*.jar dist/ 2>/dev/null || true
+          cp easy-deploy-mcp/target/easy-deploy-mcp-*.jar dist/
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-deploy-jars
+          path: dist/
+
+  windows:
+    name: Windows app-image
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Package with jpackage
+        run: package-exe.bat
+      - name: Zip app-image
+        run: Compress-Archive -Path EasyDeploy -DestinationPath EasyDeploy-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-deploy-windows
+          path: EasyDeploy-windows.zip
+
+  macos:
+    name: macOS app + dmg
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Package with jpackage (app + dmg)
+        run: |
+          ./package-mac.sh
+          ./package-mac.sh dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-deploy-macos
+          path: |
+            dist/*.dmg
+            dist/EasyDeploy.app
+
+  release:
+    name: GitHub Release
+    needs: [jars, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          find artifacts -type f | sort
+          TAG="${GITHUB_REF_NAME:-manual}"
+          gh release create "$TAG" \
+            $(find artifacts -type f \( -name '*.jar' -o -name '*.zip' -o -name '*.dmg' \)) \
+            --title "EasyDeploy $TAG" \
+            --generate-notes || gh release upload "$TAG" \
+            $(find artifacts -type f \( -name '*.jar' -o -name '*.zip' -o -name '*.dmg' \)) --clobber

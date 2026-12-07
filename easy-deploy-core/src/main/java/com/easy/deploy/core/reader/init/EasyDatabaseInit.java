@@ -88,28 +88,14 @@ public class EasyDatabaseInit {
             "backup_time TEXT" +
             ")");
 
-        // 检查并添加task_id列（如果不存在）
-        try {
-            // 检查列是否存在
-            String checkColumnSql = "PRAGMA table_info(easy_backup_file_list)";
-            java.util.List<java.util.Map<String, Object>> columns = dbManager.query(checkColumnSql, new Object[]{});
-            boolean task_id_exists = false;
-            for (java.util.Map<String, Object> column : columns) {
-                if ("task_id".equals(column.get("name"))) {
-                    task_id_exists = true;
-                    break;
-                }
-            }
-
-            if (!task_id_exists) {
-                dbManager.update("ALTER TABLE easy_backup_file_list ADD COLUMN task_id TEXT");
-                log.info(Messages.log("data.db.log.taskIdAdded"));
-            } else {
-                log.debug(Messages.log("data.db.log.taskIdExists"));
-            }
-        } catch (Exception e) {
-            log.error(Messages.log("data.db.log.taskIdError"), e);
-        }
+        // 兼容旧库的列升级（幂等）
+        ensureColumn("easy_backup_file_list", "task_id", "TEXT");
+        // 备份时远端本不存在的文件（回滚时应删除而非还原）
+        ensureColumn("easy_backup_file_list", "is_new", "INTEGER DEFAULT 0");
+        // SSH 认证方式与私钥配置
+        ensureColumn("easy_host", "auth_type", "TEXT DEFAULT 'password'");
+        ensureColumn("easy_host", "private_key_path", "TEXT");
+        ensureColumn("easy_host", "passphrase", "TEXT");
 
         // 创建仓库凭证表
         dbManager.update("CREATE TABLE IF NOT EXISTS easy_repo_credential (" +
@@ -138,6 +124,29 @@ public class EasyDatabaseInit {
         dbManager.update("CREATE UNIQUE INDEX IF NOT EXISTS idx_host_hook_host_id ON easy_host_hook(host_id)");
 
         log.debug(Messages.log("data.db.log.schemaDone"));
+    }
+
+    /**
+     * 检查并添加列（如果不存在），幂等
+     */
+    private void ensureColumn(String table, String column, String definition) {
+        try {
+            java.util.List<java.util.Map<String, Object>> columns =
+                    dbManager.query("PRAGMA table_info(" + table + ")", new Object[]{});
+            boolean exists = false;
+            for (java.util.Map<String, Object> col : columns) {
+                if (column.equals(col.get("name"))) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                dbManager.update("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+                log.info(Messages.log("data.db.log.columnAdded"), table, column);
+            }
+        } catch (Exception e) {
+            log.error(Messages.log("data.db.log.columnError"), table, column, e.getMessage());
+        }
     }
 
 }

@@ -73,6 +73,66 @@ public class EasyFileChangeDetector {
     }
 
     /**
+     * 并行检测：将文件分片，每个工作线程使用独立的SFTP通道（JSch通道非线程安全），
+     * SSH会话可安全共享（exec/sftp通道按需开启）。结果按片合并，三类清单保持完整。
+     *
+     * @param session     SSH会话
+     * @param sshClient   用于为每个工作线程打开独立SFTP通道
+     * @param host        目标主机配置
+     * @param files       待发布文件列表
+     * @param parallelism 并发度（<=1 时退化为串行）
+     */
+    public EasyChangeSummary detect(Session session, com.easy.deploy.core.ssh.EasySshClient sshClient,
+                                    HostServerConfig host, java.util.List<EasyDeployFile> files, int parallelism) {
+        int workers = Math.min(Math.max(1, parallelism), Math.max(1, files.size()));
+        if (workers <= 1) {
+            return detect(session, sshClient.openSftp(session), host, files);
+        }
+        java.util.List<java.util.List<EasyDeployFile>> partitions = new java.util.ArrayList<>();
+        for (int i = 0; i < workers; i++) {
+            partitions.add(new java.util.ArrayList<>());
+        }
+        for (int i = 0; i < files.size(); i++) {
+            partitions.get(i % workers).add(files.get(i));
+        }
+        java.util.List<java.util.concurrent.Future<EasyChangeSummary>> futures = new java.util.ArrayList<>();
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(workers, runnable -> {
+            Thread thread = new Thread(runnable, "easy-detect-worker");
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            for (java.util.List<EasyDeployFile> partition : partitions) {
+                futures.add(executor.submit(() -> {
+                    ChannelSftp workerSftp = sshClient.openSftp(session);
+                    try {
+                        return detect(session, workerSftp, host, partition);
+                    } finally {
+                        sshClient.closeQuietly(workerSftp);
+                    }
+                }));
+            }
+            EasyChangeSummary merged = new EasyChangeSummary();
+            for (java.util.concurrent.Future<EasyChangeSummary> future : futures) {
+                try {
+                    EasyChangeSummary part = future.get();
+                    merged.getAddedFiles().addAll(part.getAddedFiles());
+                    merged.getChangedFiles().addAll(part.getChangedFiles());
+                    merged.getSkippedFiles().addAll(part.getSkippedFiles());
+                } catch (Exception e) {
+                    // 某个分片失败时整片按变更处理，保证文件一定会被上传
+                    log.warn(Messages.log("sync.log.detectError"), "-", e);
+                    merged.getChangedFiles().addAll(partitions.get(futures.indexOf(future)));
+                }
+            }
+            log.info(Messages.log("sync.log.detectDone"), merged.summaryText());
+            return merged;
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    /**
      * 对单个文件进行分类
      */
     private void classify(Session session, ChannelSftp sftp, HostServerConfig host,

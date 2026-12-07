@@ -44,9 +44,9 @@
             <artifactId>org.eclipse.jgit</artifactId>
         </dependency>
 
-        <!-- JSch - SSH/SFTP库 -->
+        <!-- JSch - SSH/SFTP库 (mwiede maintained fork) -->
         <dependency>
-            <groupId>com.jcraft</groupId>
+            <groupId>com.github.mwiede</groupId>
             <artifactId>jsch</artifactId>
         </dependency>
 
@@ -82,6 +82,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-sftp</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

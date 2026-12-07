@@ -105,56 +105,44 @@ public class EasyBackupMenu {
         // 回退按钮事件
         restoreButton.setOnAction(event -> {
             EasyBackupTask selectedTask = tableView.getSelectionModel().getSelectedItem();
-            if (selectedTask != null) {
-                Alert confirmAlert = new Alert(Alert.AlertType.CONFIRMATION);
-                confirmAlert.setTitle(Messages.get("backup.ui.confirmTitle"));
-                confirmAlert.setHeaderText(null);
-                confirmAlert.setContentText(Messages.get("backup.ui.confirm", selectedTask.getTaskId()));
-
-                var result = confirmAlert.showAndWait();
-                if (result.isPresent() && result.get() == ButtonType.OK) {
-                    try {
-                        log.info(Messages.log("backup.ui.log.restoreStart"), selectedTask.getTaskId());
-                        EasyBackupManager.RestoreResult resultObj = backupManager.restore(selectedTask.getTaskId());
-
-                        if (resultObj.isSuccess()) {
-                            // 构建成功信息
-                            StringBuilder successMsg = new StringBuilder(Messages.get("backup.ui.restoreDone")).append("\n\n");
-                            if (!resultObj.getSuccessFiles().isEmpty()) {
-                                successMsg.append(Messages.get("backup.ui.restoredFiles", resultObj.getSuccessFiles().size())).append("\n");
-                                for (String file : resultObj.getSuccessFiles()) {
-                                    successMsg.append("  - ").append(file).append("\n");
-                                }
-                            }
-
-                            showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), successMsg.toString());
-                        } else {
-                            // 构建失败信息
-                            StringBuilder failMsg = new StringBuilder(Messages.get("backup.ui.restorePartial")).append("\n\n");
-                            if (!resultObj.getFailedFiles().isEmpty()) {
-                                failMsg.append(Messages.get("backup.ui.failedFiles", resultObj.getFailedFiles().size())).append("\n");
-                                for (String file : resultObj.getFailedFiles()) {
-                                    failMsg.append("  - ").append(file).append("\n");
-                                }
-                            }
-
-                            if (!resultObj.getSuccessFiles().isEmpty()) {
-                                failMsg.append("\n").append(Messages.get("backup.ui.restoredFiles", resultObj.getSuccessFiles().size())).append("\n");
-                                for (String file : resultObj.getSuccessFiles()) {
-                                    failMsg.append("  - ").append(file).append("\n");
-                                }
-                            }
-
-                            showAlert(Alert.AlertType.WARNING, Messages.get("backup.ui.partialTitle"), failMsg.toString());
-                        }
-                    } catch (Exception e) {
-                        log.error(Messages.log("backup.ui.log.restoreFailed"), e.getMessage(), e);
-                        showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("backup.ui.restoreFailed", e.getMessage()));
-                    }
-                }
-            } else {
+            if (selectedTask == null) {
                 showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("backup.ui.selectTask"));
+                return;
             }
+            // 选择要回滚的文件（默认全选，即整个任务回滚）
+            List<String> selectedPaths = chooseFilesToRestore(selectedTask, backupStage);
+            if (selectedPaths == null) {
+                return;
+            }
+            Alert confirmAlert = new Alert(Alert.AlertType.CONFIRMATION);
+            confirmAlert.setTitle(Messages.get("backup.ui.confirmTitle"));
+            confirmAlert.setHeaderText(null);
+            confirmAlert.setContentText(Messages.get("backup.ui.confirmPartial",
+                    selectedPaths.size(), selectedTask.getTaskId()));
+
+            var result = confirmAlert.showAndWait();
+            if (result.isEmpty() || result.get() != ButtonType.OK) {
+                return;
+            }
+            log.info(Messages.log("backup.ui.log.restoreStart"), selectedTask.getTaskId());
+            restoreButton.setDisable(true);
+            Thread thread = new Thread(() -> {
+                try {
+                    EasyBackupManager.RestoreResult resultObj = backupManager.restore(selectedTask.getTaskId(), selectedPaths);
+                    javafx.application.Platform.runLater(() -> {
+                        restoreButton.setDisable(false);
+                        showRestoreResult(resultObj);
+                    });
+                } catch (Exception e) {
+                    log.error(Messages.log("backup.ui.log.restoreFailed"), e.getMessage(), e);
+                    javafx.application.Platform.runLater(() -> {
+                        restoreButton.setDisable(false);
+                        showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("backup.ui.restoreFailed", e.getMessage()));
+                    });
+                }
+            });
+            thread.setDaemon(true);
+            thread.start();
         });
         
         // 刷新按钮事件
@@ -186,6 +174,103 @@ public class EasyBackupMenu {
         backupStage.show();
     }
     
+    /**
+     * 文件勾选条目
+     */
+    private static class FileSelection {
+        private final String path;
+        private final javafx.beans.property.BooleanProperty selected =
+                new javafx.beans.property.SimpleBooleanProperty(true);
+
+        FileSelection(String path) {
+            this.path = path;
+        }
+
+        @Override
+        public String toString() {
+            return path;
+        }
+    }
+
+    /**
+     * 选择要回滚的文件（默认全选）。返回选中的文件路径；取消返回null
+     */
+    private List<String> chooseFilesToRestore(EasyBackupTask task, Stage parentStage) {
+        List<com.easy.deploy.core.deploy.bean.EasyBackupFile> files = task.getBackupFileList();
+        if (files == null || files.isEmpty()) {
+            return new java.util.ArrayList<>();
+        }
+        Stage selectStage = new Stage();
+        selectStage.setTitle(Messages.get("backup.ui.selectFilesTitle"));
+        selectStage.initModality(Modality.WINDOW_MODAL);
+        selectStage.initOwner(parentStage);
+
+        ObservableList<FileSelection> items = FXCollections.observableArrayList();
+        for (com.easy.deploy.core.deploy.bean.EasyBackupFile file : files) {
+            items.add(new FileSelection(file.getSourcePath()));
+        }
+        ListView<FileSelection> listView = new ListView<>(items);
+        listView.setCellFactory(javafx.scene.control.cell.CheckBoxListCell.forListView(item -> item.selected));
+
+        List<String> result = new java.util.ArrayList<>();
+        boolean[] confirmed = {false};
+        Button okButton = new Button(Messages.get("common.ok"));
+        okButton.setOnAction(e -> {
+            confirmed[0] = true;
+            selectStage.close();
+        });
+        Button cancelButton = new Button(Messages.get("common.cancel"));
+        cancelButton.setOnAction(e -> selectStage.close());
+        HBox buttonBox = new HBox(10, okButton, cancelButton);
+        buttonBox.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+
+        VBox layout = new VBox(10, new Label(Messages.get("backup.ui.selectFiles")), listView, buttonBox);
+        layout.setPadding(new Insets(15));
+        selectStage.setScene(new Scene(layout, 700, 400));
+        selectStage.showAndWait();
+
+        if (!confirmed[0]) {
+            return null;
+        }
+        for (FileSelection item : items) {
+            if (item.selected.get()) {
+                result.add(item.path);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 展示回滚结果
+     */
+    private void showRestoreResult(EasyBackupManager.RestoreResult resultObj) {
+        if (resultObj.isSuccess()) {
+            StringBuilder successMsg = new StringBuilder(Messages.get("backup.ui.restoreDone")).append("\n\n");
+            if (!resultObj.getSuccessFiles().isEmpty()) {
+                successMsg.append(Messages.get("backup.ui.restoredFiles", resultObj.getSuccessFiles().size())).append("\n");
+                for (String file : resultObj.getSuccessFiles()) {
+                    successMsg.append("  - ").append(file).append("\n");
+                }
+            }
+            showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), successMsg.toString());
+        } else {
+            StringBuilder failMsg = new StringBuilder(Messages.get("backup.ui.restorePartial")).append("\n\n");
+            if (!resultObj.getFailedFiles().isEmpty()) {
+                failMsg.append(Messages.get("backup.ui.failedFiles", resultObj.getFailedFiles().size())).append("\n");
+                for (String file : resultObj.getFailedFiles()) {
+                    failMsg.append("  - ").append(file).append("\n");
+                }
+            }
+            if (!resultObj.getSuccessFiles().isEmpty()) {
+                failMsg.append("\n").append(Messages.get("backup.ui.restoredFiles", resultObj.getSuccessFiles().size())).append("\n");
+                for (String file : resultObj.getSuccessFiles()) {
+                    failMsg.append("  - ").append(file).append("\n");
+                }
+            }
+            showAlert(Alert.AlertType.WARNING, Messages.get("backup.ui.partialTitle"), failMsg.toString());
+        }
+    }
+
     /**
      * 加载备份数据
      */

@@ -48,9 +48,20 @@ public final class SftpUtils {
             try {
                 sftp.cd(currentPath);
             } catch (SftpException ex) {
-                sftp.mkdir(currentPath);
-                sftp.cd(currentPath);
+                mkdirTolerant(sftp, currentPath);
             }
+        }
+    }
+
+    /**
+     * 创建目录；并发上传时目录可能已被其他工作线程建好，
+     * mkdir 失败后再 cd 复核，仍失败才抛出
+     */
+    private static void mkdirTolerant(ChannelSftp sftp, String dirPath) throws SftpException {
+        try {
+            sftp.mkdir(dirPath);
+        } catch (SftpException e) {
+            sftp.cd(dirPath);
         }
     }
 
@@ -78,8 +89,7 @@ public final class SftpUtils {
                 try {
                     sftp.cd(currentPath);
                 } catch (SftpException ex) {
-                    sftp.mkdir(currentPath);
-                    sftp.cd(currentPath);
+                    mkdirTolerant(sftp, currentPath);
                 }
             }
         }

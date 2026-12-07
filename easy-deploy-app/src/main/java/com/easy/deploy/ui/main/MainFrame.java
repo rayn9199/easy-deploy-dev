@@ -226,28 +226,29 @@ public class MainFrame {
         deployButton.setOnAction(event -> {
             List<HostServerConfig> allSelectedHosts = serverHostPan.getAllSelectedHosts();
             AtomicInteger counter = new AtomicInteger(allSelectedHosts.size());
-            final EasyDeployListener hostSuccessListener = new EasyDeployListener() {
+            final EasyDeployListener[] listeners = new EasyDeployListener[2];
+            listeners[0] = new EasyDeployListener() {
                 @Override
                 public void onMessage(EasyDeployEvent event) {
-                    int recentCount = counter.decrementAndGet();
-                    if (recentCount == 0) {
-                        EasyFileDeployer.removeHostDeploySuccessListener(this);
-                        deployButton.setDisable(false);
+                    if (counter.decrementAndGet() == 0) {
+                        EasyFileDeployer.removeHostDeploySuccessListener(listeners[0]);
+                        EasyFileDeployer.removeHostDeployFailedListener(listeners[1]);
+                        javafx.application.Platform.runLater(() -> deployButton.setDisable(false));
                     }
                 }
             };
-            EasyFileDeployer.addHostDeploySuccessListener(hostSuccessListener);
-            final EasyDeployListener hostFailedListener = new EasyDeployListener() {
+            listeners[1] = new EasyDeployListener() {
                 @Override
                 public void onMessage(EasyDeployEvent event) {
-                    int recentCount = counter.decrementAndGet();
-                    if (recentCount == 0) {
-                        EasyFileDeployer.removeHostDeployFailedListener(this);
-                        deployButton.setDisable(false);
+                    if (counter.decrementAndGet() == 0) {
+                        EasyFileDeployer.removeHostDeploySuccessListener(listeners[0]);
+                        EasyFileDeployer.removeHostDeployFailedListener(listeners[1]);
+                        javafx.application.Platform.runLater(() -> deployButton.setDisable(false));
                     }
                 }
             };
-            EasyFileDeployer.addHostDeployFailedListener(hostFailedListener);
+            EasyFileDeployer.addHostDeploySuccessListener(listeners[0]);
+            EasyFileDeployer.addHostDeployFailedListener(listeners[1]);
             deployButton.setDisable(true);
 
             logPan.log(Messages.get("main.deployStart"));

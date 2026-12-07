@@ -1,27 +1,34 @@
 package com.easy.deploy.core.deploy.manager.backup;
 
+import com.easy.deploy.config.DeployProperties;
 import com.easy.deploy.core.i18n.Messages;
 
 import com.easy.deploy.core.deploy.bean.EasyBackupFile;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
+import com.easy.deploy.core.deploy.util.SftpUtils;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.manager.db.DBManager;
-import com.easy.deploy.core.reader.security.RSAUtils;
+import com.easy.deploy.core.ssh.EasySshClient;
+import com.easy.deploy.core.ssh.EasySshExecResult;
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.Session;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.support.rowset.SqlRowSet;
 import org.springframework.stereotype.Service;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 备份管理器
  * Spring Bean管理
+ *
+ * 备份/回滚经统一SSH入口（EasySshClient：主机密钥校验、密码/私钥认证）。
+ * 支持部分文件回滚、新增文件回滚删除、备份保留策略清理。
  */
 @Service
 public class EasyBackupManager {
@@ -29,6 +36,10 @@ public class EasyBackupManager {
     private static final Logger log = LoggerFactory.getLogger(EasyBackupManager.class);
 
     private DBManager dbManager;
+
+    private EasySshClient easySshClient;
+
+    private DeployProperties deployProperties;
 
     private static EasyBackupManager manager;
 
@@ -41,6 +52,16 @@ public class EasyBackupManager {
     public void setDbManager(DBManager dbManager) {
         this.dbManager = dbManager;
         manager = this;
+    }
+
+    @Autowired
+    public void setEasySshClient(EasySshClient easySshClient) {
+        this.easySshClient = easySshClient;
+    }
+
+    @Autowired
+    public void setDeployProperties(DeployProperties deployProperties) {
+        this.deployProperties = deployProperties;
     }
 
     /**
@@ -75,24 +96,26 @@ public class EasyBackupManager {
 
     /**
      * 创建备份任务
+     * 通过 JDBC 自增键回取ID（last_insert_rowid() 依赖同一连接，池化/非池化数据源下都不可靠）
      */
     public String createBackupTask(String hostIp, String hostPort, String hostUsername) {
         ensureDbManagerInitialized();
-        synchronized (this) { // 使用同步块确保线程安全
+        synchronized (this) {
             try {
-                Calendar calendar = Calendar.getInstance();
-                long time = calendar.getTime().getTime();
+                long time = Calendar.getInstance().getTime().getTime();
                 String sql = "INSERT INTO easy_backup_task(host_ip, host_port, host_username, backup_time) VALUES (?, ?, ?, ?)";
-                // 使用参数化查询防止SQL注入
-                dbManager.updateWithParams(sql, hostIp, hostPort, hostUsername, String.valueOf(time));
-
-                // 获取最后插入的行ID，这是线程安全的，因为我们在同步块中
-                String querySql = "SELECT last_insert_rowid() as id";
-                java.util.List<java.util.Map<String, Object>> result = dbManager.query(querySql, new Object[]{});
-                if (!result.isEmpty() && result.get(0).get("id") != null) {
-                    return result.get(0).get("id").toString();
-                }
-                return null;
+                return dbManager.getJdbcTemplate().execute((org.springframework.jdbc.core.ConnectionCallback<String>) con -> {
+                    try (java.sql.PreparedStatement ps = con.prepareStatement(sql, java.sql.Statement.RETURN_GENERATED_KEYS)) {
+                        ps.setString(1, hostIp);
+                        ps.setString(2, hostPort);
+                        ps.setString(3, hostUsername);
+                        ps.setString(4, String.valueOf(time));
+                        ps.executeUpdate();
+                        try (java.sql.ResultSet rs = ps.getGeneratedKeys()) {
+                            return rs.next() ? rs.getString(1) : null;
+                        }
+                    }
+                });
             } catch (Exception e) {
                 log.error(Messages.log("core.backup.log.createTaskFailed"), e);
             }
@@ -101,15 +124,24 @@ public class EasyBackupManager {
     }
 
     /**
-     * 保存备份文件现场信息
+     * 保存备份文件现场信息（远端已存在的文件，回滚时还原）
      */
     public void saveBackupFileInfo(String taskId, String sourcePath, String backupPath) {
+        saveBackupFileInfo(taskId, sourcePath, backupPath, false);
+    }
+
+    /**
+     * 保存备份文件现场信息
+     *
+     * @param isNew 部署时远端本不存在的文件：无现场可备份，回滚时应删除该文件
+     */
+    public void saveBackupFileInfo(String taskId, String sourcePath, String backupPath, boolean isNew) {
         ensureDbManagerInitialized();
         Calendar calendar = Calendar.getInstance();
         long time = calendar.getTime().getTime();
         try {
-            String sql = "INSERT INTO easy_backup_file_list(abs_source_path, abs_backup_path, task_id, backup_time) VALUES (?, ?, ?, ?)";
-            dbManager.updateWithParams(sql, sourcePath, backupPath, taskId, String.valueOf(time));
+            String sql = "INSERT INTO easy_backup_file_list(abs_source_path, abs_backup_path, task_id, backup_time, is_new) VALUES (?, ?, ?, ?, ?)";
+            dbManager.updateWithParams(sql, sourcePath, backupPath, taskId, String.valueOf(time), isNew ? 1 : 0);
         } catch (Exception e) {
             log.error(Messages.log("core.backup.log.saveFilesFailed"), e);
         }
@@ -119,7 +151,6 @@ public class EasyBackupManager {
      * 查询所有的备份记录
      */
     public List<EasyBackupTask> queryAllTaskInfo() {
-        ensureDbManagerInitialized();
         return queryTaskInfoByUser(null); // 查询所有用户的备份记录
     }
 
@@ -130,93 +161,49 @@ public class EasyBackupManager {
     public List<EasyBackupTask> queryTaskInfoByUser(String username) {
         ensureDbManagerInitialized();
         List<EasyBackupTask> backupList = new ArrayList<>();
-        String querySql;
-
+        boolean filterByUser = username != null && !username.isEmpty();
+        String querySql = "select t.id, t.backup_time task_backup_time, t.host_ip, t.host_port, t.host_username, h.display_name," +
+                "       f.abs_source_path, f.abs_backup_path, f.backup_time file_backup_time, f.is_new  from easy_backup_task t" +
+                "    left join easy_backup_file_list f on t.id = f.task_id" +
+                "    left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username" +
+                (filterByUser ? "    where t.host_username = ?" : "") +
+                "    order by t.id desc,f.backup_time desc";
         try {
-            if (username != null && !username.isEmpty()) {
-                // 只查询特定用户的备份记录
-                querySql = "select t.id, t.backup_time task_backup_time, t.host_ip, t.host_port, t.host_username, h.display_name," +
-                        "       f.abs_source_path, f.abs_backup_path, f.backup_time file_backup_time  from easy_backup_task t" +
-                        "    left join easy_backup_file_list f on t.id = f.task_id" +
-                        "    left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username" +
-                        "    order by t.id desc,f.backup_time desc;";
+            List<Map<String, Object>> results = filterByUser
+                    ? dbManager.query(querySql, username)
+                    : dbManager.query(querySql, new Object[]{});
+            EasyBackupTask task = null;
+            for (Map<String, Object> row : results) {
+                String taskId = String.valueOf(row.get("id"));
 
-                // 使用参数化查询防止SQL注入
-                java.util.List<java.util.Map<String, Object>> results = dbManager.query(querySql, new Object[]{});
+                // 检查是否是新任务
+                if (task == null || !taskId.equals(task.getTaskId())) {
+                    task = new EasyBackupTask();
+                    task.setTaskId(taskId);
+                    task.setBackupTime(String.valueOf(row.get("task_backup_time")));
+                    task.setHostInfo(new HostServerConfig());
+                    task.setBackupFileList(new ArrayList<>());
 
-                EasyBackupTask task = null;
-                for (java.util.Map<String, Object> row : results) {
-                    String taskId = String.valueOf(row.get("id"));
+                    HostServerConfig hostInfo = task.getHostInfo();
+                    hostInfo.setIp(String.valueOf(row.get("host_ip")));
+                    hostInfo.setPort(String.valueOf(row.get("host_port")));
+                    hostInfo.setUsername(String.valueOf(row.get("host_username")));
+                    hostInfo.setDisplayName(String.valueOf(row.get("display_name")));
 
-                    // 检查是否是新任务
-                    if (task == null || !taskId.equals(task.getTaskId())) {
-                        task = new EasyBackupTask();
-                        task.setTaskId(taskId);
-                        task.setBackupTime(String.valueOf(row.get("task_backup_time")));
-                        task.setHostInfo(new HostServerConfig());
-                        task.setBackupFileList(new ArrayList<>());
-
-                        HostServerConfig hostInfo = task.getHostInfo();
-                        hostInfo.setIp(String.valueOf(row.get("host_ip")));
-                        hostInfo.setPort(String.valueOf(row.get("host_port")));
-                        hostInfo.setUsername(String.valueOf(row.get("host_username")));
-                        hostInfo.setDisplayName(String.valueOf(row.get("display_name")));
-
-                        backupList.add(task);
-                    }
-
-                    // 添加备份文件信息
-                    String abs_source_path = (String) row.get("abs_source_path");
-                    if (abs_source_path != null) {
-                        List<EasyBackupFile> backupFileList = task.getBackupFileList();
-                        EasyBackupFile backupFile = new EasyBackupFile();
-                        backupFile.setSourcePath(abs_source_path);
-                        backupFile.setBackupPath((String) row.get("abs_backup_path"));
-                        backupFile.setBackupTime((String) row.get("file_backup_time"));
-                        backupFileList.add(backupFile);
-                    }
+                    backupList.add(task);
                 }
-            } else {
-                // 查询所有用户的备份记录
-                querySql = "select t.id, t.backup_time task_backup_time, t.host_ip, t.host_port, t.host_username, h.display_name," +
-                        "       f.abs_source_path, f.abs_backup_path, f.backup_time file_backup_time  from easy_backup_task t" +
-                        "    left join easy_backup_file_list f on t.id = f.task_id" +
-                        "    left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username" +
-                        "    order by t.id desc,f.backup_time desc;";
 
-                SqlRowSet resultSet = dbManager.query(querySql);
-
-                EasyBackupTask task = null;
-                while (resultSet.next()) {
-                    String taskId = resultSet.getString("id");
-
-                    // 检查是否是新任务
-                    if (task == null || !taskId.equals(task.getTaskId())) {
-                        task = new EasyBackupTask();
-                        task.setTaskId(taskId);
-                        task.setBackupTime(resultSet.getString("task_backup_time"));
-                        task.setHostInfo(new HostServerConfig());
-                        task.setBackupFileList(new ArrayList<>());
-
-                        HostServerConfig hostInfo = task.getHostInfo();
-                        hostInfo.setIp(resultSet.getString("host_ip"));
-                        hostInfo.setPort(resultSet.getString("host_port"));
-                        hostInfo.setUsername(resultSet.getString("host_username"));
-                        hostInfo.setDisplayName(resultSet.getString("display_name"));
-
-                        backupList.add(task);
-                    }
-
-                    // 添加备份文件信息
-                    String abs_source_path = resultSet.getString("abs_source_path");
-                    if (abs_source_path != null) {
-                        List<EasyBackupFile> backupFileList = task.getBackupFileList();
-                        EasyBackupFile backupFile = new EasyBackupFile();
-                        backupFile.setSourcePath(abs_source_path);
-                        backupFile.setBackupPath(resultSet.getString("abs_backup_path"));
-                        backupFile.setBackupTime(resultSet.getString("file_backup_time"));
-                        backupFileList.add(backupFile);
-                    }
+                // 添加备份文件信息
+                String absSourcePath = (String) row.get("abs_source_path");
+                if (absSourcePath != null) {
+                    List<EasyBackupFile> backupFileList = task.getBackupFileList();
+                    EasyBackupFile backupFile = new EasyBackupFile();
+                    backupFile.setSourcePath(absSourcePath);
+                    backupFile.setBackupPath((String) row.get("abs_backup_path"));
+                    backupFile.setBackupTime((String) row.get("file_backup_time"));
+                    Object isNew = row.get("is_new");
+                    backupFile.setNew(isNew != null && !"0".equals(String.valueOf(isNew)) && !"null".equals(String.valueOf(isNew)));
+                    backupFileList.add(backupFile);
                 }
             }
         } catch (Exception e) {
@@ -226,70 +213,99 @@ public class EasyBackupManager {
     }
 
     /**
-     * 备份恢复
+     * 备份恢复（整个任务）
      */
     public RestoreResult restore(String taskId) {
+        return restore(taskId, null);
+    }
+
+    /**
+     * 备份恢复
+     *
+     * @param fileFilter 需要回滚的文件（abs_source_path），为null或空表示整个任务回滚
+     */
+    public RestoreResult restore(String taskId, List<String> fileFilter) {
         ensureDbManagerInitialized();
-        String queryTaskSql = "select t.host_username, t.host_ip, t.host_port, t.host_username, h.display_name, h.password " +
+        String queryTaskSql = "select t.host_ip, t.host_port, t.host_username, h.display_name, h.password, " +
+                "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir " +
                 "from easy_backup_task t left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username " +
                 "where t.id=? order by t.backup_time desc";
-        String sql = "select * from easy_backup_file_list where task_id=?";
+        String sql = "select abs_source_path, abs_backup_path, backup_time, is_new from easy_backup_file_list where task_id=?";
         try {
-            // 使用参数化查询防止SQL注入
-            java.util.List<java.util.Map<String, Object>> taskResults = dbManager.query(queryTaskSql, taskId);
-            String ip = null;
-            String port = null;
-            String username = null;
-            String password = null;
-            String displayName = null;
-
-            for (java.util.Map<String, Object> row : taskResults) {
-                ip = (String) row.get("host_ip");
-                port = (String) row.get("host_port");
-                username = (String) row.get("host_username");
-                password = (String) row.get("password");
-                displayName = (String) row.get("display_name");
-            }
-
-            if (ip == null) {
+            HostServerConfig host = queryHostForTask(queryTaskSql, taskId);
+            if (host == null) {
                 throw new RuntimeException(Messages.get("core.backup.notFound", taskId));
             }
-
-            password = RSAUtils.decrypt(password);
+            if (host.getIp() == null) {
+                throw new RuntimeException(Messages.get("core.backup.hostMissing", taskId));
+            }
 
             // 查询备份文件列表
-            java.util.List<java.util.Map<String, Object>> fileResults = dbManager.query(sql, taskId);
+            List<Map<String, Object>> fileResults = dbManager.query(sql, taskId);
             List<EasyBackupFile> easyBackupFileList = new ArrayList<>();
 
-            for (java.util.Map<String, Object> row : fileResults) {
+            for (Map<String, Object> row : fileResults) {
                 String sourcePath = (String) row.get("abs_source_path");
-                String backupPath = (String) row.get("abs_backup_path");
-                String backupTime = (String) row.get("backup_time");
-
-                EasyBackupFile backupFile = new EasyBackupFile(sourcePath, backupPath);
-                backupFile.setBackupTime(backupTime);
+                if (fileFilter != null && !fileFilter.isEmpty() && !fileFilter.contains(sourcePath)) {
+                    continue;
+                }
+                EasyBackupFile backupFile = new EasyBackupFile(sourcePath, (String) row.get("abs_backup_path"));
+                backupFile.setBackupTime((String) row.get("backup_time"));
+                Object isNew = row.get("is_new");
+                backupFile.setNew(isNew != null && !"0".equals(String.valueOf(isNew)));
                 easyBackupFileList.add(backupFile);
             }
 
-            // 调用fileRestore方法获取结果
-            RestoreResult result = fileRestore(ip, port, username, password, displayName, easyBackupFileList);
-            return result;
+            return fileRestore(host, easyBackupFileList);
         } catch (Exception e) {
             log.error(Messages.log("core.backup.log.restoreFailed"), e);
-            return new RestoreResult(false, e.getMessage(), new java.util.ArrayList<>(), new java.util.ArrayList<>());
+            return new RestoreResult(false, e.getMessage(), new ArrayList<>(), new ArrayList<>());
         }
+    }
+
+    /**
+     * 查询备份任务对应的主机配置（含认证信息），任务不存在返回null，主机配置已删除时返回的config ip为null
+     */
+    private HostServerConfig queryHostForTask(String queryTaskSql, String taskId) {
+        List<Map<String, Object>> taskResults = dbManager.query(queryTaskSql, taskId);
+        if (taskResults.isEmpty()) {
+            return null;
+        }
+        HostServerConfig host = new HostServerConfig();
+        for (Map<String, Object> row : taskResults) {
+            host.setIp((String) row.get("host_ip"));
+            host.setPort((String) row.get("host_port"));
+            host.setUsername((String) row.get("host_username"));
+            host.setPassword((String) row.get("password"));
+            host.setDisplayName((String) row.get("display_name"));
+            host.setAuthType((String) row.get("auth_type"));
+            host.setPrivateKeyPath((String) row.get("private_key_path"));
+            host.setPassphrase((String) row.get("passphrase"));
+            String baseDir = (String) row.get("server_base_dir");
+            String backupDir = (String) row.get("backup_dir");
+            String username = host.getUsername();
+            if (baseDir != null) {
+                baseDir = baseDir.replace("${hostUser}", username != null ? username : "");
+            }
+            if (backupDir != null) {
+                backupDir = backupDir.replace("${hostUser}", username != null ? username : "");
+            }
+            host.setBaseDir(baseDir);
+            host.setBackupDir(backupDir);
+        }
+        return host;
     }
 
     /**
      * 恢复结果类
      */
     public static class RestoreResult {
-        private boolean success;
-        private String message;
-        private java.util.List<String> failedFiles;
-        private java.util.List<String> successFiles;
+        private final boolean success;
+        private final String message;
+        private final List<String> failedFiles;
+        private final List<String> successFiles;
 
-        public RestoreResult(boolean success, String message, java.util.List<String> failedFiles, java.util.List<String> successFiles) {
+        public RestoreResult(boolean success, String message, List<String> failedFiles, List<String> successFiles) {
             this.success = success;
             this.message = message;
             this.failedFiles = failedFiles;
@@ -298,46 +314,31 @@ public class EasyBackupManager {
 
         public boolean isSuccess() { return success; }
         public String getMessage() { return message; }
-        public java.util.List<String> getFailedFiles() { return failedFiles; }
-        public java.util.List<String> getSuccessFiles() { return successFiles; }
+        public List<String> getFailedFiles() { return failedFiles; }
+        public List<String> getSuccessFiles() { return successFiles; }
     }
 
     /**
-     * 恢复备份
+     * 恢复备份：远端已存在的文件用备份还原（cp），部署时新增的文件直接删除（rm）
      */
-    public RestoreResult fileRestore(String ip, String port, String username, String password, String displayName, List<EasyBackupFile> easyBackupFileList) {
-        log.info(Messages.log("core.backup.log.restoreStart"), displayName, ip);
+    public RestoreResult fileRestore(HostServerConfig host, List<EasyBackupFile> easyBackupFileList) {
+        String displayName = host.getDisplayName() != null ? host.getDisplayName() : host.getIp();
+        log.info(Messages.log("core.backup.log.restoreStart"), displayName, host.getIp());
 
-        com.jcraft.jsch.Session session = null;
-        com.jcraft.jsch.ChannelSftp sftp = null;
-
-        // 跟踪恢复状态
         int successCount = 0;
         int totalCount = easyBackupFileList.size();
-        java.util.List<String> failedFiles = new java.util.ArrayList<>();
-        java.util.List<String> successFiles = new java.util.ArrayList<>();
+        List<String> failedFiles = new ArrayList<>();
+        List<String> successFiles = new ArrayList<>();
 
+        Session session = null;
+        ChannelSftp sftp = null;
         try {
-            // 使用JSch建立SSH连接
-            com.jcraft.jsch.JSch jsch = new com.jcraft.jsch.JSch();
-            session = jsch.getSession(username, ip, Integer.parseInt(port));
-            session.setPassword(password);
+            session = easySshClient.openSession(host);
+            sftp = easySshClient.openSftp(session);
 
-            // 禁用主机密钥检查（生产环境中应谨慎使用）
-            java.util.Properties config = new java.util.Properties();
-            config.put("StrictHostKeyChecking", "no");
-            session.setConfig(config);
-
-            session.connect(30000); // 30秒超时
-
-            // 打开SFTP通道
-            sftp = (com.jcraft.jsch.ChannelSftp) session.openChannel("sftp");
-            sftp.connect();
-
-            // 遍历备份文件列表，执行恢复操作
             for (EasyBackupFile backupFile : easyBackupFileList) {
-                String sourcePath = backupFile.getSourcePath();  // 原始文件路径
-                String backupPath = backupFile.getBackupPath();  // 备份文件路径
+                String sourcePath = backupFile.getSourcePath();
+                String backupPath = backupFile.getBackupPath();
 
                 log.info(Messages.log("core.backup.log.restoringFile"), sourcePath, backupPath);
 
@@ -348,46 +349,48 @@ public class EasyBackupManager {
                     continue;
                 }
 
+                if (backupFile.isNew()) {
+                    // 部署时新增的文件：回滚即删除
+                    EasySshExecResult rm = easySshClient.exec(session,
+                            "rm -f " + EasySshClient.escapeShellArg(sourcePath), 30000);
+                    if (rm.getExitCode() == 0) {
+                        log.info(Messages.log("core.backup.log.newFileDeleted"), sourcePath);
+                        successCount++;
+                        successFiles.add(sourcePath);
+                    } else {
+                        log.error(Messages.log("core.backup.log.fileRestoreFailed"), sourcePath, rm.getExitCode());
+                        failedFiles.add(sourcePath);
+                    }
+                    continue;
+                }
+
                 // 检查备份文件是否存在
-                if (!com.easy.deploy.core.deploy.util.SftpUtils.exists(sftp, backupPath)) {
+                if (!SftpUtils.exists(sftp, backupPath)) {
                     log.warn(Messages.log("core.backup.log.fileMissing"), backupPath);
                     failedFiles.add(sourcePath);
                     continue;
                 }
 
                 // 确保目标目录存在
-                com.easy.deploy.core.deploy.util.SftpUtils.ensureParentDirExists(sftp, sourcePath);
+                SftpUtils.ensureParentDirExists(sftp, sourcePath);
 
-                // 执行文件复制操作：将备份文件复制到原位置
-                String command = String.format("cp -p %s %s", escapeShellArgument(backupPath), escapeShellArgument(sourcePath));
-                com.jcraft.jsch.ChannelExec channelExec = (com.jcraft.jsch.ChannelExec) session.openChannel("exec");
-                channelExec.setCommand(command);
-                channelExec.connect();
+                // 执行文件复制操作：将备份文件复制到原位置（等待结束并检查退出码）
+                String command = "cp -p " + EasySshClient.escapeShellArg(backupPath)
+                        + " " + EasySshClient.escapeShellArg(sourcePath);
+                EasySshExecResult result = easySshClient.exec(session, command, 60000);
 
-                // 等待命令执行完成
-                Thread.sleep(1000); // 给予一定时间让命令执行
-
-                int exitStatus = channelExec.getExitStatus();
-                if (exitStatus == -1) {
-                    // 如果状态仍为-1，表示尚未完成，等待一段时间
-                    Thread.sleep(2000);
-                    exitStatus = channelExec.getExitStatus();
-                }
-
-                channelExec.disconnect();
-
-                if (exitStatus == 0) {
+                if (result.getExitCode() == 0) {
                     log.info(Messages.log("core.backup.log.fileRestored"), sourcePath, backupPath);
                     successCount++;
                     successFiles.add(sourcePath);
                 } else {
-                    log.error(Messages.log("core.backup.log.fileRestoreFailed"), sourcePath, exitStatus);
+                    log.error(Messages.log("core.backup.log.fileRestoreFailed"), sourcePath, result.getExitCode());
                     failedFiles.add(sourcePath);
                 }
             }
 
             // 输出最终恢复结果
-            log.info(Messages.log("core.backup.log.restoreDone"), displayName, ip);
+            log.info(Messages.log("core.backup.log.restoreDone"), displayName, host.getIp());
             log.info(Messages.log("core.backup.log.restoreStats"),
                      totalCount, successCount, totalCount - successCount);
 
@@ -402,7 +405,6 @@ public class EasyBackupManager {
                     log.warn("  - {}", failedFile);
                 }
             } else {
-                // 所有文件都恢复成功，输出成功列表
                 log.info(Messages.log("core.backup.log.succeededList"));
                 for (String successFile : successFiles) {
                     log.info("  - {}", successFile);
@@ -414,18 +416,12 @@ public class EasyBackupManager {
 
         } catch (Exception e) {
             log.error(Messages.log("core.backup.log.restoreError"), e.getMessage(), e);
-            // 返回错误结果
             return new RestoreResult(false, Messages.get("core.backup.restoreFailed", e.getMessage()),
                                    easyBackupFileList.stream().map(EasyBackupFile::getSourcePath).collect(java.util.stream.Collectors.toList()),
-                                   new java.util.ArrayList<>());
+                                   new ArrayList<>());
         } finally {
-            // 确保资源被释放
-            if (sftp != null && sftp.isConnected()) {
-                sftp.disconnect();
-            }
-            if (session != null && session.isConnected()) {
-                session.disconnect();
-            }
+            easySshClient.closeQuietly(sftp);
+            easySshClient.closeQuietly(session);
         }
     }
 
@@ -433,39 +429,139 @@ public class EasyBackupManager {
      * 验证路径是否合法，防止路径遍历攻击
      */
     private boolean isValidPath(String path) {
-        if (path == null || path.contains("..")) {
-            return false;
-        }
-        return true;
+        return path != null && !path.contains("..");
     }
 
     /**
-     * 转义shell参数，防止命令注入
-     */
-    private String escapeShellArgument(String arg) {
-        if (arg == null) {
-            return "''";
-        }
-        // 简单的shell转义，用单引号包围并在内部的单引号前加转义
-        return "'" + arg.replace("'", "'\"'\"'") + "'";
-    }
-
-    /**
-     * 删除备份任务
+     * 删除备份任务：同时删除远端备份目录（尽力而为，失败不阻断DB清理）
      */
     public void deleteBackup(String taskId) {
         ensureDbManagerInitialized();
         try {
+            deleteRemoteBackupDir(taskId);
+        } catch (Exception e) {
+            log.warn(Messages.log("core.backup.log.remoteBackupDeleteFailed"), e.getMessage());
+        }
+        try {
             // 先删除备份文件记录
             String deleteFilesSql = "DELETE FROM easy_backup_file_list WHERE task_id = ?";
             dbManager.updateWithParams(deleteFilesSql, taskId);
-            
+
             // 再删除备份任务记录
             String deleteTaskSql = "DELETE FROM easy_backup_task WHERE id = ?";
             dbManager.updateWithParams(deleteTaskSql, taskId);
         } catch (Exception e) {
             log.error(Messages.log("core.backup.log.deleteTaskFailed"), e);
             throw new RuntimeException(Messages.get("core.backup.deleteTaskFailed"), e);
+        }
+    }
+
+    /**
+     * 删除任务对应的远端备份目录
+     */
+    private void deleteRemoteBackupDir(String taskId) {
+        List<Map<String, Object>> files = dbManager.query(
+                "select abs_source_path, abs_backup_path from easy_backup_file_list where task_id=? limit 1", taskId);
+        if (files.isEmpty()) {
+            return;
+        }
+        HostServerConfig host = queryHostForTask(
+                "select t.host_ip, t.host_port, t.host_username, h.display_name, h.password, " +
+                "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir " +
+                "from easy_backup_task t left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username " +
+                "where t.id=?", taskId);
+        if (host == null || host.getIp() == null || host.getBackupDir() == null) {
+            return;
+        }
+        String sourcePath = (String) files.get(0).get("abs_source_path");
+        String backupPath = (String) files.get(0).get("abs_backup_path");
+        String backupRoot = resolveTaskBackupRoot(host, sourcePath, backupPath);
+        if (backupRoot == null) {
+            log.warn(Messages.log("core.backup.log.backupRootUnresolved"), taskId);
+            return;
+        }
+        Session session = null;
+        try {
+            session = easySshClient.openSession(host);
+            EasySshExecResult result = easySshClient.exec(session,
+                    "rm -rf " + EasySshClient.escapeShellArg(backupRoot), 60000);
+            if (result.getExitCode() == 0) {
+                log.info(Messages.log("core.backup.log.remoteBackupDeleted"), backupRoot);
+            } else {
+                log.warn(Messages.log("core.backup.log.remoteBackupDeleteFailed"), result.getStderr());
+            }
+        } finally {
+            easySshClient.closeQuietly(session);
+        }
+    }
+
+    /**
+     * 由文件记录推算任务备份根目录，并做安全校验（必须位于该主机的备份根目录之下）
+     */
+    private String resolveTaskBackupRoot(HostServerConfig host, String sourcePath, String backupPath) {
+        String baseDir = host.getBaseDir();
+        String backupDir = host.getBackupDir();
+        if (baseDir == null || backupDir == null || sourcePath == null || backupPath == null) {
+            return null;
+        }
+        if (!sourcePath.startsWith(baseDir + "/") || !isValidPath(backupPath)) {
+            return null;
+        }
+        String relative = sourcePath.substring(baseDir.length());
+        if (!backupPath.endsWith(relative)) {
+            return null;
+        }
+        String root = backupPath.substring(0, backupPath.length() - relative.length());
+        if (!root.startsWith(backupDir + "/")) {
+            return null;
+        }
+        return root;
+    }
+
+    /**
+     * 按保留策略清理过期备份：超过 retentionDays 天且超出 keepMinCount 最新数量的任务被删除
+     * （远端备份目录与DB记录一并删除）。失败只记日志，不影响调用方。
+     */
+    public void cleanExpiredBackups() {
+        ensureDbManagerInitialized();
+        int retentionDays = deployProperties != null ? deployProperties.getBackupRetentionDays() : 30;
+        int keepMinCount = deployProperties != null ? deployProperties.getBackupKeepMinCount() : 10;
+        if (retentionDays <= 0) {
+            return;
+        }
+        try {
+            List<Map<String, Object>> rows = dbManager.query(
+                    "select id, host_ip, host_port, host_username, backup_time from easy_backup_task order by id desc", new Object[]{});
+            // 按主机分组（保持id倒序）
+            Map<String, List<Map<String, Object>>> byHost = new LinkedHashMap<>();
+            for (Map<String, Object> row : rows) {
+                String key = row.get("host_ip") + ":" + row.get("host_port") + ":" + row.get("host_username");
+                byHost.computeIfAbsent(key, k -> new ArrayList<>()).add(row);
+            }
+            long cutoff = System.currentTimeMillis() - retentionDays * 24L * 3600 * 1000;
+            int removed = 0;
+            for (List<Map<String, Object>> hostTasks : byHost.values()) {
+                for (int i = 0; i < hostTasks.size(); i++) {
+                    if (i < keepMinCount) {
+                        continue;
+                    }
+                    long backupTime;
+                    try {
+                        backupTime = Long.parseLong(String.valueOf(hostTasks.get(i).get("backup_time")));
+                    } catch (NumberFormatException e) {
+                        continue;
+                    }
+                    if (backupTime < cutoff) {
+                        deleteBackup(String.valueOf(hostTasks.get(i).get("id")));
+                        removed++;
+                    }
+                }
+            }
+            if (removed > 0) {
+                log.info(Messages.log("core.backup.log.cleanDone"), removed);
+            }
+        } catch (Exception e) {
+            log.warn(Messages.log("core.backup.log.cleanFailed"), e.getMessage());
         }
     }
 

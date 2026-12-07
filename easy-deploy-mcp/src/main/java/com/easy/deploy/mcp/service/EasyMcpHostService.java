@@ -110,6 +110,7 @@ public class EasyMcpHostService {
         node.put("ip", host.getIp());
         node.put("port", host.getPort());
         node.put("username", host.getUsername());
+        node.put("authType", host.isKeyAuth() ? HostServerConfig.AUTH_TYPE_KEY : HostServerConfig.AUTH_TYPE_PASSWORD);
         node.put("baseDir", host.getBaseDir());
         node.put("backupDir", host.getBackupDir());
         return node;

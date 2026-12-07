@@ -14,21 +14,22 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 凭证密文迁移：启动时将历史格式（AES/ECB 或未加密明文）统一升级为 AES/GCM（v2前缀）
+ * 凭证密文迁移：启动时将历史格式（v2共享密钥GCM、AES/ECB 或未加密明文）统一升级为
+ * 机器密钥 AES/GCM（v3前缀）
  *
  * 所有读取方均通过 RSAUtils.decrypt/CredentialCipher 解密，因此升级存储格式对读取方透明。
- * 迁移幂等：已是v2格式的行跳过。
+ * 迁移幂等：已是v3格式的行跳过。
  */
 @Component
 public class CredentialMigration {
 
     private static final Logger log = LoggerFactory.getLogger(CredentialMigration.class);
 
-    /** 表名 -> 主键列名（密码列固定为password） */
+    /** 表名 -> 密文列名列表（主键列固定为id） */
     private static final String[][] TABLES = {
-        {"easy_host", "id"},
-        {"easy_repo", "id"},
-        {"easy_repo_credential", "id"}
+        {"easy_host", "password", "passphrase"},
+        {"easy_repo", "password"},
+        {"easy_repo_credential", "password"}
     };
 
     private final DBManager dbManager;
@@ -44,7 +45,9 @@ public class CredentialMigration {
     public void migrate() {
         int total = 0;
         for (String[] table : TABLES) {
-            total += migrateTable(table[0]);
+            for (int i = 1; i < table.length; i++) {
+                total += migrateColumn(table[0], table[i]);
+            }
         }
         if (total > 0) {
             log.info(Messages.log("data.migration.log.done"), total);
@@ -62,36 +65,41 @@ public class CredentialMigration {
         return true;
     }
 
-    private int migrateTable(String table) {
+    private int migrateColumn(String table, String column) {
         int migrated = 0;
         try {
-            List<Map<String, Object>> rows = dbManager.query("SELECT id, password FROM " + table, new Object[]{});
+            List<Map<String, Object>> rows = dbManager.query("SELECT id, " + column + " AS secret FROM " + table, new Object[]{});
             for (Map<String, Object> row : rows) {
                 Object id = row.get("id");
-                Object password = row.get("password");
-                if (id == null || password == null) {
+                Object secret = row.get("secret");
+                if (id == null || secret == null) {
                     continue;
                 }
-                String pwd = String.valueOf(password);
-                if (!StringUtils.hasText(pwd) || CredentialCipher.isV2(pwd)) {
+                String pwd = String.valueOf(secret);
+                if (!StringUtils.hasText(pwd) || CredentialCipher.isV3(pwd)) {
                     continue;
                 }
-                // 旧格式先解出明文再按新格式加密；解不出说明历史上就是明文存储，直接加密原文
                 String plain;
-                try {
-                    String decrypted = CredentialCipher.decryptLegacyEcb(pwd);
-                    // ECB对任意字节都能"解"出结果，用可打印性校验排除明文被误解的误判
-                    plain = isPrintable(decrypted) ? decrypted : pwd;
-                } catch (Exception e) {
-                    plain = pwd;
+                if (CredentialCipher.isV2(pwd)) {
+                    // v2（旧共享密钥GCM）直接用机器密钥重加密
+                    plain = CredentialCipher.decrypt(pwd);
+                } else {
+                    // 更旧格式先解出明文再按新格式加密；解不出说明历史上就是明文存储，直接加密原文
+                    try {
+                        String decrypted = CredentialCipher.decryptLegacyEcb(pwd);
+                        // ECB对任意字节都能"解"出结果，用可打印性校验排除明文被误解的误判
+                        plain = isPrintable(decrypted) ? decrypted : pwd;
+                    } catch (Exception e) {
+                        plain = pwd;
+                    }
                 }
                 dbManager.updateWithParams(
-                    "UPDATE " + table + " SET password = ? WHERE id = ?",
+                    "UPDATE " + table + " SET " + column + " = ? WHERE id = ?",
                     CredentialCipher.encrypt(plain), id);
                 migrated++;
             }
         } catch (Exception e) {
-            // 迁移失败不阻断启动（表可能不存在等场景），读取方仍兼容旧格式
+            // 迁移失败不阻断启动（表或列可能不存在等场景），读取方仍兼容旧格式
             log.warn(Messages.log("data.migration.log.skipped"), table, e.getMessage());
         }
         return migrated;

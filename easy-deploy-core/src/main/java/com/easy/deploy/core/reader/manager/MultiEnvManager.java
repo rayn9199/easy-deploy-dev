@@ -100,16 +100,20 @@ public class MultiEnvManager {
      * 新增主机 - 使用DAO，参数化查询防止SQL注入
      */
     public void addHost(String env, String hostname, String hostIP, int hostPort,
-                        String username, String password, String baseDir, String backupDir) {
-        hostDAO.insert(env, hostname, hostIP, hostPort, username, password, baseDir, backupDir);
+                        String username, String password, String baseDir, String backupDir,
+                        String authType, String privateKeyPath, String passphrase) {
+        hostDAO.insert(env, hostname, hostIP, hostPort, username, password, baseDir, backupDir,
+                authType, privateKeyPath, passphrase);
     }
 
     /**
      * 更新主机 - 使用DAO，参数化查询防止SQL注入
      */
     public void updateHost(int id, String env, String hostname, String hostIP, int hostPort,
-                           String username, String password, String baseDir, String backupDir) {
-        hostDAO.update(id, env, hostname, hostIP, hostPort, username, password, baseDir, backupDir);
+                           String username, String password, String baseDir, String backupDir,
+                           String authType, String privateKeyPath, String passphrase) {
+        hostDAO.update(id, env, hostname, hostIP, hostPort, username, password, baseDir, backupDir,
+                authType, privateKeyPath, passphrase);
     }
 
     /**
@@ -142,7 +146,10 @@ public class MultiEnvManager {
             serverConfig.getUsername(),
             serverConfig.getPassword(),
             serverConfig.getBaseDir(),
-            serverConfig.getBackupDir()
+            serverConfig.getBackupDir(),
+            serverConfig.getAuthType(),
+            serverConfig.getPrivateKeyPath(),
+            serverConfig.getPassphrase()
         );
     }
 
@@ -159,7 +166,10 @@ public class MultiEnvManager {
             serverConfig.getUsername(),
             serverConfig.getPassword(),
             serverConfig.getBaseDir(),
-            serverConfig.getBackupDir()
+            serverConfig.getBackupDir(),
+            serverConfig.getAuthType(),
+            serverConfig.getPrivateKeyPath(),
+            serverConfig.getPassphrase()
         );
     }
 

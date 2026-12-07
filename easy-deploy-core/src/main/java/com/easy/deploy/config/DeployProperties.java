@@ -39,6 +39,21 @@ public class DeployProperties {
      */
     private boolean enableDetailedLogs = false;
 
+    /**
+     * 单台主机的文件上传/变更检测并发数（每个并发一个独立SFTP通道）
+     */
+    private int uploadConcurrency = 4;
+
+    /**
+     * 备份保留天数，超过该天数的备份任务可被清理
+     */
+    private int backupRetentionDays = 30;
+
+    /**
+     * 每台主机至少保留的最新备份任务数（即使超期也保留）
+     */
+    private int backupKeepMinCount = 10;
+
     // Getter和Setter方法
     public String getUpdateFilePath() {
         return updateFilePath;
@@ -86,5 +101,29 @@ public class DeployProperties {
 
     public void setEnableDetailedLogs(boolean enableDetailedLogs) {
         this.enableDetailedLogs = enableDetailedLogs;
+    }
+
+    public int getUploadConcurrency() {
+        return uploadConcurrency;
+    }
+
+    public void setUploadConcurrency(int uploadConcurrency) {
+        this.uploadConcurrency = uploadConcurrency;
+    }
+
+    public int getBackupRetentionDays() {
+        return backupRetentionDays;
+    }
+
+    public void setBackupRetentionDays(int backupRetentionDays) {
+        this.backupRetentionDays = backupRetentionDays;
+    }
+
+    public int getBackupKeepMinCount() {
+        return backupKeepMinCount;
+    }
+
+    public void setBackupKeepMinCount(int backupKeepMinCount) {
+        this.backupKeepMinCount = backupKeepMinCount;
     }
 }

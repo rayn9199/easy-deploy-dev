@@ -46,10 +46,12 @@ public class EasyBackupTool {
     @Tool(name = "rollback",
             description = "mcp.tool.rollback.description")
     public Map<String, Object> rollback(
-            @ToolParam(required = true, description = "mcp.tool.rollback.param.backupTaskId") String backupTaskId) {
+            @ToolParam(required = true, description = "mcp.tool.rollback.param.backupTaskId") String backupTaskId,
+            @ToolParam(required = false, description = "mcp.tool.rollback.param.files") List<String> files) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("backupTaskId", backupTaskId);
-        return auditService.audited("rollback", params, () -> doRollback(backupTaskId));
+        params.put("files", files);
+        return auditService.audited("rollback", params, () -> doRollback(backupTaskId, files));
     }
 
     private Map<String, Object> doListBackups() {
@@ -75,6 +77,7 @@ public class EasyBackupTool {
                     fileNode.put("sourcePath", file.getSourcePath());
                     fileNode.put("backupPath", file.getBackupPath());
                     fileNode.put("backupTime", formatEpochMillis(file.getBackupTime()));
+                    fileNode.put("isNew", file.isNew());
                     fileList.add(fileNode);
                 }
             }
@@ -89,11 +92,11 @@ public class EasyBackupTool {
         return result;
     }
 
-    private Map<String, Object> doRollback(String backupTaskId) {
+    private Map<String, Object> doRollback(String backupTaskId, List<String> files) {
         if (backupTaskId == null || backupTaskId.isBlank()) {
             throw new EasyMcpException(Messages.get("mcp.backup.taskIdRequired"));
         }
-        EasyBackupManager.RestoreResult restoreResult = backupManager.restore(backupTaskId.trim());
+        EasyBackupManager.RestoreResult restoreResult = backupManager.restore(backupTaskId.trim(), files);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("success", restoreResult.isSuccess());
         result.put("backupTaskId", backupTaskId.trim());
