@@ -34,10 +34,10 @@ class EasyFileChangeDetectorTest {
         System.setProperty("easy.deploy.home", tempDir.resolve("home").toString());
         // 集成测试信任嵌入式服务器的主机密钥
         EasySshClient.setUnknownHostKeyCallback((host, alg, fp) -> true);
-        remoteDir = Files.createDirectories(tempDir.resolve("remote"));
-        Path backupDir = Files.createDirectories(tempDir.resolve("backup"));
         server = new EmbeddedSshServer(tempDir.resolve("server"));
-        host = server.hostConfig(remoteDir.toString(), backupDir.toString());
+        remoteDir = Files.createDirectories(server.getRoot().resolve("remote"));
+        Path backupDir = Files.createDirectories(server.getRoot().resolve("backup"));
+        host = server.hostConfig(server.sftpPath(remoteDir), server.sftpPath(backupDir));
         sshClient = new EasySshClient();
         session = sshClient.openSession(host);
     }

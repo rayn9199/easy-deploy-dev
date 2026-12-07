@@ -1,6 +1,7 @@
 package com.easy.deploy.core.support;
 
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
+import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.server.Environment;
 import org.apache.sshd.server.channel.ChannelSession;
 import org.apache.sshd.server.ExitCallback;
@@ -27,8 +28,10 @@ import java.util.regex.Pattern;
  * 进程内嵌入式 SSH 服务器（Apache SSHD），用于部署/备份/回滚的集成测试。
  *
  * 提供密码认证 + SFTP 子系统；exec 通道由内置的最小命令实现支撑（不依赖系统shell，
- * 跨平台可用）：cp -p、md5sum、rm -f/-rf、retransform.sh。SFTP 根即本机文件系统，
- * 测试中的"远程路径"直接用 @TempDir 下的绝对路径。
+ * 跨平台可用）：cp -p、md5sum、rm -f/-rf、retransform.sh。SFTP 根是 rootDir 的虚拟
+ * 文件系统：测试中的"远程路径"一律用 POSIX 虚拟路径（如 /remote/sub/a.txt），
+ * 与生产环境的 Linux 远端一致；用 {@link #sftpPath(Path)} 和 {@link #localPath(String)}
+ * 在虚拟路径与本地路径之间转换。
  */
 public class EmbeddedSshServer implements AutoCloseable {
 
@@ -37,6 +40,7 @@ public class EmbeddedSshServer implements AutoCloseable {
 
     private final SshServer sshd;
     private final int port;
+    private final Path rootDir;
 
     public EmbeddedSshServer(Path hostKeyDir) throws IOException {
         sshd = SshServer.setUpDefaultServer();
@@ -46,14 +50,39 @@ public class EmbeddedSshServer implements AutoCloseable {
         sshd.setKeyPairProvider(new SimpleGeneratorHostKeyProvider(hostKeyDir.resolve("hostkey.pem")));
         sshd.setPasswordAuthenticator((username, password, session) ->
                 PASSWORD.equals(password));
+        this.rootDir = Files.createDirectories(hostKeyDir.resolve("fsroot"));
+        sshd.setFileSystemFactory(new VirtualFileSystemFactory(rootDir));
         sshd.setSubsystemFactories(List.of(new SftpSubsystemFactory()));
-        sshd.setCommandFactory((session, command) -> new MiniCommand(command));
+        sshd.setCommandFactory((session, command) -> new MiniCommand(command, rootDir));
         sshd.start();
         this.port = sshd.getPort();
     }
 
     public int getPort() {
         return port;
+    }
+
+    /**
+     * SFTP 虚拟文件系统的本地根目录；测试中的远端/备份目录应建在它下面
+     */
+    public Path getRoot() {
+        return rootDir;
+    }
+
+    /**
+     * 本地路径（必须位于 {@link #getRoot()} 下）→ SFTP 虚拟 POSIX 路径
+     */
+    public String sftpPath(Path localUnderRoot) {
+        return "/" + rootDir.relativize(localUnderRoot.toAbsolutePath().normalize())
+                .toString().replace('\\', '/');
+    }
+
+    /**
+     * SFTP 虚拟 POSIX 路径 → 本地路径（用于断言文件内容）
+     */
+    public Path localPath(String sftpPath) {
+        String relative = sftpPath.startsWith("/") ? sftpPath.substring(1) : sftpPath;
+        return rootDir.resolve(relative);
     }
 
     /**
@@ -84,12 +113,14 @@ public class EmbeddedSshServer implements AutoCloseable {
         private static final Pattern ARG = Pattern.compile("'([^']*)'|(\\S+)");
 
         private final String command;
+        private final Path rootDir;
         private OutputStream out;
         private OutputStream err;
         private ExitCallback callback;
 
-        MiniCommand(String command) {
+        MiniCommand(String command, Path rootDir) {
             this.command = command;
+            this.rootDir = rootDir;
         }
 
         @Override
@@ -151,14 +182,14 @@ public class EmbeddedSshServer implements AutoCloseable {
             }
             switch (cmd) {
                 case "cp":
-                    Files.copy(Path.of(positional.get(0)), Path.of(positional.get(1)),
+                    Files.copy(resolveLocal(positional.get(0)), resolveLocal(positional.get(1)),
                             StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
                     return 0;
                 case "md5sum":
-                    write(out, md5(Path.of(positional.get(0))) + "  " + positional.get(0) + "\n");
+                    write(out, md5(resolveLocal(positional.get(0))) + "  " + positional.get(0) + "\n");
                     return 0;
                 case "rm":
-                    Path target = Path.of(positional.get(0));
+                    Path target = resolveLocal(positional.get(0));
                     if (Files.isDirectory(target)) {
                         try (var walk = Files.walk(target)) {
                             walk.sorted(Comparator.reverseOrder()).forEach(path -> {
@@ -179,6 +210,11 @@ public class EmbeddedSshServer implements AutoCloseable {
                     write(err, "unsupported command: " + cmd + "\n");
                     return 1;
             }
+        }
+
+        private Path resolveLocal(String virtualPath) {
+            String relative = virtualPath.startsWith("/") ? virtualPath.substring(1) : virtualPath;
+            return rootDir.resolve(relative);
         }
 
         private static void write(OutputStream stream, String text) {
