@@ -4,6 +4,7 @@ import javafx.stage.Stage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationListener;
 import org.springframework.stereotype.Component;
+import com.easy.deploy.ui.component.common.HostKeyTrustDialog;
 import com.easy.deploy.ui.main.MainFrame;
 import com.easy.deploy.update.UpdateManager;
 
@@ -24,6 +25,9 @@ public class StageInitializer implements ApplicationListener<JavaFxApplication.S
         if (needUpdate) {
             updateManager.update();
         }
+
+        // 未知主机密钥（TOFU）由桌面弹窗确认
+        HostKeyTrustDialog.register();
 
         // 启动主界面
         Stage stage = event.getStage();

@@ -12,8 +12,6 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT_DIR="$(pwd)"
 APP_NAME="EasyDeploy"
-APP_VERSION="0.1"
-MAIN_JAR="easy-deploy-0.1.jar"
 MAIN_CLASS="com.easy.deploy.EasyDeployApplication"
 TYPE="app-image"
 if [[ "${1:-}" == "dmg" ]]; then
@@ -55,6 +53,13 @@ else
     echo "错误：找不到 mvn。请安装 Maven（例如 brew install maven）"
     exit 1
 fi
+
+# 从 pom 读取版本号（与 Maven 项目保持一致）
+APP_VERSION="$("$MVN" -q help:evaluate -Dexpression=project.version -DforceStdout 2>/dev/null | tail -n 1)"
+APP_VERSION="${APP_VERSION:-0.1}"
+MAIN_JAR="easy-deploy-${APP_VERSION}.jar"
+echo "版本号：$APP_VERSION"
+
 "$MVN" clean package -DskipTests
 
 # [3/4] 图标：从 app_icon.png 生成 .icns

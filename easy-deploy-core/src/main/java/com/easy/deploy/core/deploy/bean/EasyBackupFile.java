@@ -6,12 +6,23 @@ public class EasyBackupFile {
 
     private String backupTime;
 
+    /** 备份时远端本不存在的文件（回滚时应删除而非还原） */
+    private boolean isNew;
+
     public EasyBackupFile(String sourcePath, String backupPath) {
         this.sourcePath = sourcePath;
         this.backupPath = backupPath;
     }
 
     public EasyBackupFile() {}
+
+    public boolean isNew() {
+        return isNew;
+    }
+
+    public void setNew(boolean isNew) {
+        this.isNew = isNew;
+    }
 
     public String getSourcePath() {
         return sourcePath;

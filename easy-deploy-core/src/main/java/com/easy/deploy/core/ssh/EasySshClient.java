@@ -3,6 +3,7 @@ package com.easy.deploy.core.ssh;
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.security.RSAUtils;
+import com.easy.deploy.core.util.AppPaths;
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.ChannelSftp;
 import com.jcraft.jsch.JSch;
@@ -13,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
@@ -26,30 +28,90 @@ public class EasySshClient {
 
     private static final Logger log = LoggerFactory.getLogger(EasySshClient.class);
 
+    /** known_hosts 文件名（数据目录下，桌面端与 MCP 共享） */
+    public static final String KNOWN_HOSTS_FILE_NAME = ".easy-deploy-known_hosts";
+
+    /**
+     * 未知主机密钥信任回调：默认拒绝（MCP 端无交互）；
+     * 桌面端启动时注册弹窗确认实现（TOFU）
+     */
+    private static volatile HostKeyTrustCallback unknownHostKeyCallback;
+
+    public static void setUnknownHostKeyCallback(HostKeyTrustCallback callback) {
+        unknownHostKeyCallback = callback;
+    }
+
     /** 默认连接超时（毫秒） */
     private int connectTimeoutMs = 10000;
 
     /**
      * 建立 SSH 会话
-     * 密码按约定先尝试解密（RSAUtils/CredentialCipher），解密失败按明文处理（兼容未加密配置）
+     * 支持密码与私钥两种认证（HostServerConfig.authType）；
+     * 密钥/口令按约定先尝试解密（RSAUtils/CredentialCipher），解密失败按明文处理（兼容未加密配置）。
+     * 主机密钥经 known_hosts 校验（TOFU），不再使用 StrictHostKeyChecking=no。
      */
     public Session openSession(HostServerConfig host) {
         try {
             JSch jsch = new JSch();
+            File knownHostsFile = prepareKnownHostsFile();
+            jsch.setKnownHosts(knownHostsFile.getAbsolutePath());
+            if (host.isKeyAuth()) {
+                String passphrase = decryptPassword(host.getPassphrase());
+                if (passphrase == null || passphrase.isEmpty()) {
+                    jsch.addIdentity(host.getPrivateKeyPath());
+                } else {
+                    jsch.addIdentity(host.getPrivateKeyPath(), passphrase);
+                }
+            }
             Session session = jsch.getSession(host.getUsername(), host.getIp(),
                     Integer.parseInt(host.getPort()));
-            session.setPassword(decryptPassword(host.getPassword()));
+            if (!host.isKeyAuth()) {
+                session.setPassword(decryptPassword(host.getPassword()));
+            }
+            EasyKnownHosts knownHosts = new EasyKnownHosts(jsch.getHostKeyRepository(), unknownHostKeyCallback);
+            session.setHostKeyRepository(knownHosts);
             Properties config = new Properties();
-            config.put("StrictHostKeyChecking", "no");
+            config.put("StrictHostKeyChecking", "yes");
             session.setConfig(config);
-            session.connect(connectTimeoutMs);
+            try {
+                session.connect(connectTimeoutMs);
+            } catch (JSchException e) {
+                if (knownHosts.isRejected()) {
+                    throw new EasySshException(Messages.get("ssh.hostKeyRejected",
+                            host.getIp(), host.getPort()), e);
+                }
+                if (e.getMessage() != null && e.getMessage().contains("HostKey has been changed")) {
+                    throw new EasySshException(Messages.get("ssh.hostKeyChanged",
+                            host.getIp(), knownHostsFile.getAbsolutePath()), e);
+                }
+                throw e;
+            }
             return session;
+        } catch (EasySshException e) {
+            throw e;
         } catch (JSchException e) {
             throw new EasySshException(Messages.get("ssh.connectFailed",
                     host.getIp(), host.getPort(), e.getMessage()), e);
         } catch (NumberFormatException e) {
             throw new EasySshException(Messages.get("ssh.invalidPort", host.getPort()), e);
+        } catch (java.io.IOException e) {
+            throw new EasySshException(Messages.get("ssh.knownHostsInitFailed", e.getMessage()), e);
         }
+    }
+
+    /**
+     * 确保 known_hosts 文件存在（JSch 要求文件已存在才能追加新主机）
+     */
+    private static File prepareKnownHostsFile() throws java.io.IOException {
+        File file = AppPaths.resolve(KNOWN_HOSTS_FILE_NAME);
+        if (!file.exists()) {
+            File parent = file.getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
+            file.createNewFile();
+        }
+        return file;
     }
 
     /**
