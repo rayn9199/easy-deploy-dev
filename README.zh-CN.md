@@ -367,6 +367,7 @@ easy-deploy-dev/                  # 多模块 Maven 工程
 - **easy-deploy-core**：部署执行、增量检测、钩子、备份回滚、统一 SSH 客户端、仓库读取、配置存储、凭证加密等核心能力，不含 UI 依赖
 - **easy-deploy-app**：JavaFX 桌面界面与应用入口
 - **easy-deploy-mcp**：MCP Server，与桌面端共享 `setting.db` 配置与备份账本
+- **easy-deploy-agent**：独立 relay 与部署 agent（零依赖，JRE 8+），用于堡垒机禁止转发或网段隔离时的拉取式部署
 
 ## 许可证
 
