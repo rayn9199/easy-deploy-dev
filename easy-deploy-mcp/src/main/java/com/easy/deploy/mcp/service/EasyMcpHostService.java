@@ -101,7 +101,7 @@ public class EasyMcpHostService {
     }
 
     /**
-     * 主机信息转为脱敏 Map（供各工具复用，绝不包含密码）
+     * 主机信息转为脱敏 Map（供各工具复用，绝不包含密码与令牌）
      */
     public Map<String, Object> toSafeServerMap(HostServerConfig host) {
         Map<String, Object> node = new LinkedHashMap<>();
@@ -113,6 +113,18 @@ public class EasyMcpHostService {
         node.put("authType", host.isKeyAuth() ? HostServerConfig.AUTH_TYPE_KEY : HostServerConfig.AUTH_TYPE_PASSWORD);
         node.put("baseDir", host.getBaseDir());
         node.put("backupDir", host.getBackupDir());
+        node.put("channelType", host.getChannelType());
+        if (host.hasJumpConfig()) {
+            node.put("jumpHost", host.getJumpHost());
+            node.put("jumpPort", host.getJumpPort());
+            node.put("jumpUsername", host.getJumpUsername());
+            node.put("jumpAuthType", host.isJumpKeyAuth()
+                    ? HostServerConfig.AUTH_TYPE_KEY : HostServerConfig.AUTH_TYPE_PASSWORD);
+        }
+        if (host.isAgentChannel()) {
+            node.put("agentRelayUrl", host.getAgentRelayUrl());
+            node.put("agentId", host.getAgentId());
+        }
         return node;
     }
 

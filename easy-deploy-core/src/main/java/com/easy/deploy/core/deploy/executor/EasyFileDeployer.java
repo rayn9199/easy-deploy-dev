@@ -2,6 +2,9 @@ package com.easy.deploy.core.deploy.executor;
 
 import com.easy.deploy.config.DeployProperties;
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
+import com.easy.deploy.core.deploy.channel.RemoteOperations;
+import com.easy.deploy.core.deploy.channel.RemoteSession;
+import com.easy.deploy.core.deploy.channel.RemoteSessionFactory;
 import com.easy.deploy.core.deploy.event.EasyDeployEvent;
 import com.easy.deploy.core.deploy.event.EasyDeployListener;
 import com.easy.deploy.core.deploy.hook.EasyHookExecutor;
@@ -10,7 +13,6 @@ import com.easy.deploy.core.deploy.hook.EasyHookResult;
 import com.easy.deploy.core.deploy.incremental.EasyChangeSummary;
 import com.easy.deploy.core.deploy.incremental.EasyFileChangeDetector;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
-import com.easy.deploy.core.deploy.util.SftpUtils;
 import com.easy.deploy.core.reader.beans.config.EasyHostHookConfig;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
@@ -20,15 +22,13 @@ import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.core.ssh.EasySshExecResult;
 import com.easy.deploy.core.util.LocalUserResolver;
 import com.easy.deploy.core.deploy.bean.EasyLogMessage;
-import com.jcraft.jsch.ChannelSftp;
-import com.jcraft.jsch.Session;
-import com.jcraft.jsch.SftpException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.io.*;
+import java.io.File;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
@@ -50,7 +50,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Spring Bean管理
  *
  * 并发模型：主机间由静态线程池并行；单主机内文件级并发上传，
- * 每个上传工作线程持有独立的SFTP通道（JSch通道非线程安全），共享SSH会话。
+ * 每个上传工作线程持有独立的远程操作通道（SFTP通道非线程安全），共享远程会话。
+ * 通道类型（SFTP/Agent）由 RemoteSessionFactory 按主机配置选择，流程完全一致。
  */
 @Service
 public class EasyFileDeployer {
@@ -68,7 +69,7 @@ public class EasyFileDeployer {
 
     private static MultiRepoManager multiRepoManager;
 
-    private static EasySshClient easySshClient;
+    private static RemoteSessionFactory channelFactory;
 
     private static DeployProperties deployProperties;
 
@@ -88,8 +89,8 @@ public class EasyFileDeployer {
     }
 
     @Autowired
-    public void setEasySshClient(EasySshClient easySshClient) {
-        EasyFileDeployer.easySshClient = easySshClient;
+    public void setChannelFactory(RemoteSessionFactory channelFactory) {
+        EasyFileDeployer.channelFactory = channelFactory;
     }
 
     @Autowired
@@ -115,8 +116,7 @@ public class EasyFileDeployer {
                                      String remoteBackupDir, boolean hostDeploy) {
         boolean allSuccess = true;
         boolean failed = false;
-        Session session = null;
-        ChannelSftp sftp = null;
+        RemoteSession session = null;
         log.info(Messages.log("deploy.log.hostStart"), serverHost.getDisplayName(), serverHost.getIp(), serverHost.getPort());
         try {
             // 加载主机钩子配置（未配置时使用默认：增量同步开启、无钩子，行为与旧版本一致）
@@ -140,10 +140,9 @@ public class EasyFileDeployer {
                 log.info(Messages.log("deploy.log.preHookSucceeded"), serverHost.getDisplayName());
             }
 
-            // 统一SSH入口：主机密钥校验、密码/私钥认证均在 EasySshClient 内处理
-            session = easySshClient.openSession(serverHost);
+            // 统一通道入口：SFTP（直连/跳板）或 Agent，由工厂按主机配置选择
+            session = channelFactory.open(serverHost);
             log.debug(Messages.log("deploy.log.sshConnected"), serverHost.getDisplayName());
-            sftp = easySshClient.openSftp(session);
 
             fireDeployEvent(Messages.get("deploy.hostStart", serverHost.getDisplayName()));
             String taskId = easyBackupManager.createBackupTask(serverHost.getIp(), serverHost.getPort(), serverHost.getUsername());
@@ -153,7 +152,7 @@ public class EasyFileDeployer {
             List<EasyDeployFile> filesToDeploy = easyDeployFileList;
             if (hookConfig.isIncrementalSyncEnabled()) {
                 EasyChangeSummary changeSummary = new EasyFileChangeDetector()
-                        .detect(session, easySshClient, serverHost, easyDeployFileList, uploadConcurrency());
+                        .detect(session, serverHost, easyDeployFileList, uploadConcurrency());
                 fireDeployEvent(Messages.get("deploy.incrementalSummary", serverHost.getDisplayName(), changeSummary.summaryText()));
                 filesToDeploy = changeSummary.filesToUpload();
                 if (filesToDeploy.isEmpty()) {
@@ -165,7 +164,7 @@ public class EasyFileDeployer {
             UploadOutcome outcome = uploadFiles(serverHost, filesToDeploy, taskId, remoteBackupDir, session, hostDeploy);
             allSuccess = outcome.allSuccess;
 
-            // 后置钩子：远程SSH执行，全部文件上传完成后执行，失败只告警不回滚
+            // 后置钩子：远程执行，全部文件上传完成后执行，失败只告警不回滚
             if (hookConfig.hasPostHook()) {
                 if (allSuccess) {
                     EasyHookResult postHookResult = runPostHook(serverHost, hookConfig, session);
@@ -210,8 +209,9 @@ public class EasyFileDeployer {
             failed = true;
             fireHostDeployFailedEvent(e);
         } finally {
-            easySshClient.closeQuietly(sftp);
-            easySshClient.closeQuietly(session);
+            if (session != null) {
+                session.close();
+            }
             // 每台主机只触发一次完成事件：成功路径到此处才报成功，失败路径已报失败
             if (!failed) {
                 fireHostDeploySuccessEvent();
@@ -228,10 +228,10 @@ public class EasyFileDeployer {
     }
 
     /**
-     * 并发上传文件：工作线程各自持有独立SFTP通道，按文件粒度执行 备份->上传->热部署
+     * 并发上传文件：工作线程各自持有独立操作通道，按文件粒度执行 备份->上传->热部署
      */
     private static UploadOutcome uploadFiles(HostServerConfig serverHost, List<EasyDeployFile> filesToDeploy,
-                                             String taskId, String remoteBackupDir, Session session, boolean hostDeploy) {
+                                             String taskId, String remoteBackupDir, RemoteSession session, boolean hostDeploy) {
         UploadOutcome outcome = new UploadOutcome();
         if (filesToDeploy.isEmpty()) {
             return outcome;
@@ -251,11 +251,11 @@ public class EasyFileDeployer {
             List<Future<?>> futures = new ArrayList<>();
             for (EasyDeployFile file : filesToDeploy) {
                 futures.add(uploadPool.submit(() -> {
-                    ChannelSftp workerSftp = null;
+                    RemoteOperations workerOps = null;
                     try {
-                        workerSftp = easySshClient.openSftp(session);
-                        fileBackup(taskId, file, serverHost, remoteBackupDir, workerSftp, session);
-                        boolean deploySuccess = deployAfterBackup(file, serverHost, workerSftp);
+                        workerOps = session.newChannel();
+                        fileBackup(taskId, file, serverHost, remoteBackupDir, workerOps, session);
+                        boolean deploySuccess = deployAfterBackup(file, serverHost, workerOps);
                         if (!deploySuccess) {
                             allSuccess.set(false);
                         }
@@ -273,7 +273,9 @@ public class EasyFileDeployer {
                         fireDeployEvent(serverHost.getDisplayName() + " " + file.getRemoteFilePath() + " " + e.getMessage());
                         log.error(Messages.log("deploy.log.deployError"), serverHost.getDisplayName(), e);
                     } finally {
-                        easySshClient.closeQuietly(workerSftp);
+                        if (workerOps != null) {
+                            workerOps.close();
+                        }
                     }
                 }));
             }
@@ -323,9 +325,9 @@ public class EasyFileDeployer {
     }
 
     /**
-     * 执行后置钩子（远程SSH执行）
+     * 执行后置钩子（远程通道执行）
      */
-    private static EasyHookResult runPostHook(HostServerConfig serverHost, EasyHostHookConfig hookConfig, Session session) {
+    private static EasyHookResult runPostHook(HostServerConfig serverHost, EasyHostHookConfig hookConfig, RemoteSession session) {
         fireDeployEvent(Messages.get("deploy.postHookStart", serverHost.getDisplayName(), hookConfig.getPostHook()));
         log.info(Messages.log("deploy.log.postHookStart"), serverHost.getDisplayName(), hookConfig.getPostHook());
         return EasyHookExecutor.executeRemote(session, hookConfig.getPostHook(), hookConfig.getHookTimeoutSeconds(),
@@ -366,14 +368,12 @@ public class EasyFileDeployer {
     }
 
     private static void fileBackup(String taskId, EasyDeployFile file, HostServerConfig serverHost,
-                                   String remoteBackupDir, ChannelSftp sftp, Session session) {
+                                   String remoteBackupDir, RemoteOperations ops, RemoteSession session) {
         String remoteFilePath = serverHost.getBaseDir() + "/" + file.getRemoteFilePath();
         String remoteBackupPath = remoteBackupDir + "/" + file.getRemoteFilePath();
         fireDeployEvent(serverHost.getDisplayName() + " " + remoteFilePath + "-> " + remoteBackupPath);
         log.debug(Messages.log("deploy.log.backupFile"), remoteFilePath, remoteBackupPath);
-        try {
-            sftp.stat(remoteFilePath);
-        } catch (SftpException e) {
+        if (!ops.stat(remoteFilePath).exists()) {
             // 远端不存在：记录为新增文件（is_new=1），回滚时应删除而非还原
             easyBackupManager.saveBackupFileInfo(taskId, remoteFilePath, remoteBackupPath, true);
             fireDeployEvent(Messages.get("deploy.backupNotNeeded", serverHost.getDisplayName(), remoteFilePath));
@@ -382,10 +382,10 @@ public class EasyFileDeployer {
         }
         // 文件已存在，备份到指定目录（等待cp结束并检查退出码，避免备份未完成就覆盖）
         try {
-            SftpUtils.ensureParentDirExists(sftp, remoteBackupPath);
+            ops.ensureParentDir(remoteBackupPath);
             String command = "cp -p " + EasySshClient.escapeShellArg(remoteFilePath)
                     + " " + EasySshClient.escapeShellArg(remoteBackupPath);
-            EasySshExecResult result = easySshClient.exec(session, command, 60000);
+            EasySshExecResult result = session.exec(command, 60000);
             if (result.getExitCode() == 0) {
                 easyBackupManager.saveBackupFileInfo(taskId, remoteFilePath, remoteBackupPath, false);
                 fireDeployEvent(Messages.get("deploy.backupSucceeded", serverHost.getDisplayName(), remoteFilePath));
@@ -403,17 +403,15 @@ public class EasyFileDeployer {
     /**
      * 备份后发布
      */
-    private static boolean deployAfterBackup(EasyDeployFile file, HostServerConfig serverHost, ChannelSftp sftp) throws SftpException, IOException {
+    private static boolean deployAfterBackup(EasyDeployFile file, HostServerConfig serverHost, RemoteOperations ops) {
         String remoteFilePath = serverHost.getBaseDir() + "/" + file.getRemoteFilePath();
-
-        // 使用SftpUtils统一处理目录创建
-        SftpUtils.ensureParentDirExists(sftp, remoteFilePath);
+        ops.ensureParentDir(remoteFilePath);
         // 上传文件
         File local = new File(file.getLocalBinaryFileAbsPath());
         if (local.isFile()) {
             fireDeployEvent(Messages.get("deploy.uploadStart", serverHost.getDisplayName(), file.getLocalBinaryFileAbsPath()));
             log.debug(Messages.log("deploy.log.uploadStart"), file.getLocalBinaryFileAbsPath(), remoteFilePath);
-            sftp.put(Files.newInputStream(local.toPath()), remoteFilePath);
+            ops.upload(local.toPath(), remoteFilePath);
             fireDeployEvent(Messages.get("deploy.uploadSucceeded", serverHost.getDisplayName(), file.getLocalBinaryFileAbsPath()));
             log.info(Messages.log("deploy.log.uploadSucceeded"), remoteFilePath);
         } else {
@@ -424,37 +422,36 @@ public class EasyFileDeployer {
         return true;
     }
 
-    public static boolean hotLoadingAfterDeploy(HostServerConfig host, EasyDeployFile easyDeployFile, Session session) throws IOException {
+    public static boolean hotLoadingAfterDeploy(HostServerConfig host, EasyDeployFile easyDeployFile, RemoteSession session) {
         log.debug(Messages.log("deploy.log.hotDeployStart"), host.getDisplayName(), easyDeployFile.getRemoteFilePath());
         try {
-            com.jcraft.jsch.ChannelExec exec = (com.jcraft.jsch.ChannelExec) session.openChannel("exec");
             String command = String.format("retransform.sh %s", easyDeployFile.getRemoteFilePath());
-            exec.setCommand(command);
-            exec.connect();
-            InputStream inputStream = exec.getInputStream();
-            BufferedReader br = new BufferedReader(new InputStreamReader(inputStream, "GBK"));
-            String s;
-            while ((s = br.readLine()) != null) {
-                log.debug(Messages.log("deploy.log.hotDeployOutput"), s);
-                if (s.contains("更新成功") || s.contains("还未加载进JVM，直接替换即可，无需后续操作!")) { // i18n-ignore: retransform.sh 输出的协议文字
-                    fireDeployEvent(Messages.get("deploy.hotDeploySucceeded", host.getDisplayName(), easyDeployFile.getRemoteFilePath()));
-                    log.info(Messages.log("deploy.log.hotDeploySucceeded"), easyDeployFile.getRemoteFilePath());
-                    break;
-                }
-                // 如果GBK解析失败，重新使用UTF-8转码
-                s = new String(s.getBytes("GBK"), StandardCharsets.UTF_8);
-                log.debug(Messages.log("deploy.log.hotDeployOutputUtf8"), s);
-                if (s.contains("更新成功") || s.contains("还未加载进JVM，直接替换即可，无需后续操作!")) { // i18n-ignore: retransform.sh 输出的协议文字
-                    fireDeployEvent(Messages.get("deploy.hotDeploySucceeded", host.getDisplayName(), easyDeployFile.getRemoteFilePath()));
-                    log.info(Messages.log("deploy.log.hotDeploySucceeded"), easyDeployFile.getRemoteFilePath());
-                    break;
-                }
+            EasySshExecResult result = session.exec(command, 120000);
+            // retransform.sh 输出为GBK（Windows服务端）或UTF-8：先按GBK解码扫描，再按UTF-8兜底
+            String gbkOutput = new String(result.getStdoutBytes(), Charset.forName("GBK"));
+            if (containsSuccessMarker(gbkOutput, host, easyDeployFile)) {
+                return true;
             }
-            exec.disconnect();
-            return true;
+            String utf8Output = new String(result.getStdoutBytes(), StandardCharsets.UTF_8);
+            return containsSuccessMarker(utf8Output, host, easyDeployFile);
         } catch (Exception e) {
             fireDeployEvent(Messages.get("deploy.hotDeployFailed", host.getDisplayName(), easyDeployFile.getRemoteFilePath()));
             log.error(Messages.log("deploy.log.hotDeployFailed"), host.getDisplayName(), easyDeployFile.getRemoteFilePath(), e);
+        }
+        return false;
+    }
+
+    /**
+     * 扫描热部署输出中的成功标记（输出为协议文字，按行检查）
+     */
+    private static boolean containsSuccessMarker(String output, HostServerConfig host, EasyDeployFile easyDeployFile) {
+        for (String line : output.split("\n")) {
+            log.debug(Messages.log("deploy.log.hotDeployOutput"), line);
+            if (line.contains("更新成功") || line.contains("还未加载进JVM，直接替换即可，无需后续操作!")) { // i18n-ignore: retransform.sh 输出的协议文字
+                fireDeployEvent(Messages.get("deploy.hotDeploySucceeded", host.getDisplayName(), easyDeployFile.getRemoteFilePath()));
+                log.info(Messages.log("deploy.log.hotDeploySucceeded"), easyDeployFile.getRemoteFilePath());
+                return true;
+            }
         }
         return false;
     }

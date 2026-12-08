@@ -2,6 +2,7 @@ package com.easy.deploy.core.deploy.manager.backup;
 
 import com.easy.deploy.config.DeployProperties;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
+import com.easy.deploy.core.deploy.channel.RemoteSessionFactory;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.init.EasyDatabaseInit;
 import com.easy.deploy.core.reader.manager.db.DBManager;
@@ -66,7 +67,7 @@ class EasyBackupManagerTest {
         sshClient = new EasySshClient();
         backupManager = new EasyBackupManager();
         backupManager.setDbManager(dbManager);
-        backupManager.setEasySshClient(sshClient);
+        backupManager.setChannelFactory(new RemoteSessionFactory(sshClient));
         backupManager.setDeployProperties(new DeployProperties());
     }
 

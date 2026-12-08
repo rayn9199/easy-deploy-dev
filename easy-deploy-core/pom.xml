@@ -89,5 +89,11 @@
             <artifactId>sshd-sftp</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>com.easy</groupId>
+            <artifactId>easy-deploy-agent</artifactId>
+            <version>0.1</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

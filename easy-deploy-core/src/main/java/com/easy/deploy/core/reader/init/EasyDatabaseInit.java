@@ -96,6 +96,18 @@ public class EasyDatabaseInit {
         ensureColumn("easy_host", "auth_type", "TEXT DEFAULT 'password'");
         ensureColumn("easy_host", "private_key_path", "TEXT");
         ensureColumn("easy_host", "passphrase", "TEXT");
+        // 部署通道与跳板（堡垒机）/agent 配置
+        ensureColumn("easy_host", "channel_type", "TEXT DEFAULT 'sftp'");
+        ensureColumn("easy_host", "jump_host", "TEXT");
+        ensureColumn("easy_host", "jump_port", "TEXT");
+        ensureColumn("easy_host", "jump_username", "TEXT");
+        ensureColumn("easy_host", "jump_auth_type", "TEXT");
+        ensureColumn("easy_host", "jump_password", "TEXT");
+        ensureColumn("easy_host", "jump_private_key_path", "TEXT");
+        ensureColumn("easy_host", "jump_passphrase", "TEXT");
+        ensureColumn("easy_host", "agent_relay_url", "TEXT");
+        ensureColumn("easy_host", "agent_id", "TEXT");
+        ensureColumn("easy_host", "agent_token", "TEXT");
 
         // 创建仓库凭证表
         dbManager.update("CREATE TABLE IF NOT EXISTS easy_repo_credential (" +

@@ -25,6 +25,7 @@ jobs:
           mkdir -p dist
           cp easy-deploy-app/target/easy-deploy-*.jar dist/ 2>/dev/null || true
           cp easy-deploy-mcp/target/easy-deploy-mcp-*.jar dist/
+          cp easy-deploy-agent/target/easy-deploy-agent-*.jar dist/
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:

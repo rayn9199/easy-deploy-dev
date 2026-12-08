@@ -99,6 +99,27 @@ To add or change text, see [docs/i18n.md](docs/i18n.md).
 
 Backups are stored per user. You can see your own deployment records and roll back — a whole task or selected files — from the **备份管理 (Backup management)** menu.
 
+## Deploy channels
+
+Each server uses one of two deploy channels, chosen in its settings dialog:
+
+### SFTP — direct or via a bastion (default)
+
+The classic path: EasyDeploy connects over SSH and uploads with SFTP. When the target is only reachable through a bastion (jump host), enable **Connect via bastion** in the server settings and enter the bastion address and credentials. EasyDeploy then connects to the bastion first and tunnels to the target (`direct-tcpip`, the ProxyJump equivalent) — no agent needed. Bastion and target are authenticated independently (password or private key each), and both go through host-key verification (TOFU): a new key is confirmed on first use, a changed key is refused.
+
+Use this when the bastion allows TCP forwarding — most SSH gateways and cloud bastions do. If the bastion only offers an interactive menu and forbids forwarding, use the agent channel below.
+
+### Agent — pull mode for isolated networks
+
+For targets that are unreachable inbound (menu-only bastion, fully isolated network segment), the agent channel needs no inbound connection at all. Two pieces, shipped as one dependency-free jar (`easy-deploy-agent`, runs on JRE 8+):
+
+- **Relay** — a tiny task queue. Run it somewhere both your desktop and the target network can reach, typically on the bastion or an artifact server: `java -jar easy-deploy-agent.jar relay --port 8765 --token <shared-secret>`
+- **Agent** — a small pull worker on the target host. It polls the relay, executes whitelisted operations, and reports back: `java -jar easy-deploy-agent.jar agent --relay http://relay:8765 --token <shared-secret> --id agent-1 --roots /data/app,/data/backup`
+
+In the server settings choose **Agent (relay pull)**, enter the relay URL, the agent ID and the relay token. Deployment, incremental sync, backups and rollback then work exactly as with SFTP — each remote operation becomes a relay task the agent executes locally. File operations are confined to the agent's `--roots`, and commands are limited to a whitelist (`md5sum`, `cp`, `rm`, `mkdir`, `retransform.sh`, `tail`). MCP remote-read tools (list/read/tail) are likewise limited to the agent roots on agent hosts.
+
+The relay holds tasks only in memory (finished tasks for 30 minutes) — a restart drops pending work; redeploy to recreate it. One relay can front many agents; each agent's ID is its address.
+
 ## Supported project layouts
 
 EasyDeploy reads the structure of the current repository when you select it, and again when you press F5 (Cmd+R).
@@ -214,6 +235,7 @@ Set in `application.yml` (or as system properties) under `easy-deploy`:
 | `upload-concurrency` | 4 | Parallel upload/detect connections per server |
 | `backup-retention-days` | 30 | Backup tasks older than this can be cleaned up |
 | `backup-keep-min-count` | 10 | Newest tasks per server that are always kept |
+| `agent-result-timeout-seconds` | 120 | How long to wait for an agent task result |
 
 ## Known limitations
 
@@ -233,9 +255,11 @@ Please read this before you use EasyDeploy on important servers.
 easy-deploy-dev/                  Maven multi-module project
 ├── easy-deploy-core/             Shared core (used by the app and the MCP server)
 │   └── deploy, hooks, incremental sync, backup and rollback,
-│       SSH client, repository readers, config storage, credential encryption
+│       deploy channels (SFTP/jump/agent), repository readers, config storage,
+│       credential encryption
 ├── easy-deploy-app/              JavaFX desktop app
-└── easy-deploy-mcp/              MCP server (tools, security guard, audit)
+├── easy-deploy-mcp/              MCP server (tools, security guard, audit)
+└── easy-deploy-agent/            Standalone relay + deploy agent (zero deps, JRE 8+)
 ```
 
 ## Tech stack

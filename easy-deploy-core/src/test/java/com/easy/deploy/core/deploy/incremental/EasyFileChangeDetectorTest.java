@@ -1,11 +1,12 @@
 package com.easy.deploy.core.deploy.incremental;
 
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
+import com.easy.deploy.core.deploy.channel.RemoteOperations;
+import com.easy.deploy.core.deploy.channel.RemoteSession;
+import com.easy.deploy.core.deploy.channel.sftp.SftpRemoteSession;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.core.support.EmbeddedSshServer;
-import com.jcraft.jsch.ChannelSftp;
-import com.jcraft.jsch.Session;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ class EasyFileChangeDetectorTest {
 
     static EmbeddedSshServer server;
     static EasySshClient sshClient;
-    static Session session;
+    static RemoteSession session;
     static HostServerConfig host;
     static Path remoteDir;
 
@@ -39,13 +40,13 @@ class EasyFileChangeDetectorTest {
         Path backupDir = Files.createDirectories(server.getRoot().resolve("backup"));
         host = server.hostConfig(server.sftpPath(remoteDir), server.sftpPath(backupDir));
         sshClient = new EasySshClient();
-        session = sshClient.openSession(host);
+        session = new SftpRemoteSession(sshClient, sshClient.openSession(host));
     }
 
     @AfterAll
     static void tearDown() {
-        if (sshClient != null) {
-            sshClient.closeQuietly(session);
+        if (session != null) {
+            session.close();
         }
         if (server != null) {
             try {
@@ -78,13 +79,13 @@ class EasyFileChangeDetectorTest {
         Files.writeString(remoteDir.resolve("identical.txt"), "same-content");
         EasyDeployFile skipped = localFile("identical.txt", "same-content");
 
-        ChannelSftp sftp = sshClient.openSftp(session);
+        RemoteOperations ops = session.newChannel();
         EasyChangeSummary summary;
         try {
-            summary = new EasyFileChangeDetector().detect(session, sftp, host,
+            summary = new EasyFileChangeDetector().detect(ops, host,
                     List.of(added, changed, skipped));
         } finally {
-            sshClient.closeQuietly(sftp);
+            ops.close();
         }
 
         assertEquals(1, summary.getAddedFiles().size());
@@ -105,7 +106,7 @@ class EasyFileChangeDetectorTest {
             }
             files.add(localFile(name, i % 3 == 0 ? "remote-" + i : "local-" + i));
         }
-        EasyChangeSummary parallel = new EasyFileChangeDetector().detect(session, sshClient, host, files, 4);
+        EasyChangeSummary parallel = new EasyFileChangeDetector().detect(session, host, files, 4);
         assertEquals(files.size(), parallel.totalCount());
         // i%2==0 的文件远端存在：其中 i%3==0 的内容一致跳过，其余变更；i%2==1 的新增
         int expectedSkipped = 0, expectedChanged = 0, expectedAdded = 0;
@@ -128,12 +129,12 @@ class EasyFileChangeDetectorTest {
         EasyDeployFile missing = new EasyDeployFile();
         missing.setLocalBinaryFileAbsPath(tempDir.resolve("does-not-exist.bin").toString());
         missing.setRemoteFilePath("gone.bin");
-        ChannelSftp sftp = sshClient.openSftp(session);
+        RemoteOperations ops = session.newChannel();
         EasyChangeSummary summary;
         try {
-            summary = new EasyFileChangeDetector().detect(session, sftp, host, List.of(missing));
+            summary = new EasyFileChangeDetector().detect(ops, host, List.of(missing));
         } finally {
-            sshClient.closeQuietly(sftp);
+            ops.close();
         }
         assertTrue(summary.getChangedFiles().contains(missing));
     }

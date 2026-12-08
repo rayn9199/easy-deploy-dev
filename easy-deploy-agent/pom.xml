@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.easy</groupId>
+        <artifactId>easy-deploy-parent</artifactId>
+        <version>0.1</version>
+    </parent>
+
+    <artifactId>easy-deploy-agent</artifactId>
+    <name>easy-deploy-agent</name>
+    <description>Standalone deploy agent and task relay (zero third-party dependencies, runs on JRE 8+)</description>
+
+    <properties>
+        <!-- 老服务器通常只有 JRE 8：本模块独立编译为 Java 8 字节码，不引入任何第三方依赖 -->
+        <maven.compiler.release>8</maven.compiler.release>
+    </properties>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- 老服务器通常只有 JRE 8：强制 Java 8 字节码 -->
+                    <release>8</release>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <mainClass>com.easy.deploy.agent.Main</mainClass>
+                        </manifest>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

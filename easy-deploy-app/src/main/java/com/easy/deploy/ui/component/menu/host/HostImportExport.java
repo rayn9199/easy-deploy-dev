@@ -108,7 +108,18 @@ class HostImportExport {
                     sb.append("          \"backupDir\": \"").append(escapeJson(host.getBackupDir())).append("\",\n");
                     sb.append("          \"authType\": \"").append(escapeJson(host.getAuthType())).append("\",\n");
                     sb.append("          \"privateKeyPath\": \"").append(escapeJson(host.getPrivateKeyPath())).append("\",\n");
-                    sb.append("          \"passphrase\": \"").append(escapeJson(host.getPassphrase())).append("\"\n");
+                    sb.append("          \"passphrase\": \"").append(escapeJson(host.getPassphrase())).append("\",\n");
+                    sb.append("          \"channelType\": \"").append(escapeJson(host.getChannelType())).append("\",\n");
+                    sb.append("          \"jumpHost\": \"").append(escapeJson(host.getJumpHost())).append("\",\n");
+                    sb.append("          \"jumpPort\": \"").append(escapeJson(host.getJumpPort())).append("\",\n");
+                    sb.append("          \"jumpUsername\": \"").append(escapeJson(host.getJumpUsername())).append("\",\n");
+                    sb.append("          \"jumpAuthType\": \"").append(escapeJson(host.getJumpAuthType())).append("\",\n");
+                    sb.append("          \"jumpPassword\": \"").append(escapeJson(host.getJumpPassword())).append("\",\n");
+                    sb.append("          \"jumpPrivateKeyPath\": \"").append(escapeJson(host.getJumpPrivateKeyPath())).append("\",\n");
+                    sb.append("          \"jumpPassphrase\": \"").append(escapeJson(host.getJumpPassphrase())).append("\",\n");
+                    sb.append("          \"agentRelayUrl\": \"").append(escapeJson(host.getAgentRelayUrl())).append("\",\n");
+                    sb.append("          \"agentId\": \"").append(escapeJson(host.getAgentId())).append("\",\n");
+                    sb.append("          \"agentToken\": \"").append(escapeJson(host.getAgentToken())).append("\"\n");
                     sb.append("        }").append(j < hosts.size() - 1 ? ",\n" : "\n");
                 }
             }
@@ -238,6 +249,17 @@ class HostImportExport {
                         data.authType = extractJsonValue(hostBlock, "authType");
                         data.privateKeyPath = extractJsonValue(hostBlock, "privateKeyPath");
                         data.passphrase = extractJsonValue(hostBlock, "passphrase");
+                        data.channelType = extractJsonValue(hostBlock, "channelType");
+                        data.jumpHost = extractJsonValue(hostBlock, "jumpHost");
+                        data.jumpPort = extractJsonValue(hostBlock, "jumpPort");
+                        data.jumpUsername = extractJsonValue(hostBlock, "jumpUsername");
+                        data.jumpAuthType = extractJsonValue(hostBlock, "jumpAuthType");
+                        data.jumpPassword = extractJsonValue(hostBlock, "jumpPassword");
+                        data.jumpPrivateKeyPath = extractJsonValue(hostBlock, "jumpPrivateKeyPath");
+                        data.jumpPassphrase = extractJsonValue(hostBlock, "jumpPassphrase");
+                        data.agentRelayUrl = extractJsonValue(hostBlock, "agentRelayUrl");
+                        data.agentId = extractJsonValue(hostBlock, "agentId");
+                        data.agentToken = extractJsonValue(hostBlock, "agentToken");
 
                         if (data.ip != null && !data.ip.isEmpty()) {
                             result.add(data);
@@ -385,20 +407,30 @@ class HostImportExport {
 
             // 添加服务器
             try {
-                int port = Integer.parseInt(data.port != null ? data.port : "22");
-                multiEnvManager.addHost(
-                        data.env,
-                        data.displayName,
-                        data.ip,
-                        port,
-                        data.username,
-                        data.password,
-                        data.baseDir,
-                        data.backupDir,
-                        data.authType,
-                        data.privateKeyPath,
-                        data.passphrase
-                );
+                HostServerConfig config = new HostServerConfig();
+                config.setEnv(data.env);
+                config.setDisplayName(data.displayName);
+                config.setIp(data.ip);
+                config.setPort(data.port != null && !data.port.isEmpty() ? data.port : "22");
+                config.setUsername(data.username);
+                config.setPassword(data.password);
+                config.setBaseDir(data.baseDir);
+                config.setBackupDir(data.backupDir);
+                config.setAuthType(data.authType);
+                config.setPrivateKeyPath(data.privateKeyPath);
+                config.setPassphrase(data.passphrase);
+                config.setChannelType(data.channelType);
+                config.setJumpHost(data.jumpHost);
+                config.setJumpPort(data.jumpPort);
+                config.setJumpUsername(data.jumpUsername);
+                config.setJumpAuthType(data.jumpAuthType);
+                config.setJumpPassword(data.jumpPassword);
+                config.setJumpPrivateKeyPath(data.jumpPrivateKeyPath);
+                config.setJumpPassphrase(data.jumpPassphrase);
+                config.setAgentRelayUrl(data.agentRelayUrl);
+                config.setAgentId(data.agentId);
+                config.setAgentToken(data.agentToken);
+                multiEnvManager.addHost(config);
                 imported++;
             } catch (Exception e) {
                 e.printStackTrace();
@@ -427,5 +459,16 @@ class HostImportExport {
         String authType;
         String privateKeyPath;
         String passphrase;
+        String channelType;
+        String jumpHost;
+        String jumpPort;
+        String jumpUsername;
+        String jumpAuthType;
+        String jumpPassword;
+        String jumpPrivateKeyPath;
+        String jumpPassphrase;
+        String agentRelayUrl;
+        String agentId;
+        String agentToken;
     }
 }
