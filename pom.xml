@@ -23,6 +23,7 @@
         <module>easy-deploy-core</module>
         <module>easy-deploy-app</module>
         <module>easy-deploy-mcp</module>
+        <module>easy-deploy-agent</module>
     </modules>
 
     <properties>

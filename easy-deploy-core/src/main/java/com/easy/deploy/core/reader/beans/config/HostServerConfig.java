@@ -8,6 +8,10 @@ public class HostServerConfig {
     public static final String AUTH_TYPE_PASSWORD = "password";
     /** SSH 私钥认证 */
     public static final String AUTH_TYPE_KEY = "key";
+    /** SFTP 通道（直连或经跳板） */
+    public static final String CHANNEL_TYPE_SFTP = "sftp";
+    /** Agent 拉取通道（relay 任务队列） */
+    public static final String CHANNEL_TYPE_AGENT = "agent";
 
     private String env;
     private String ip;
@@ -24,9 +28,46 @@ public class HostServerConfig {
     private String privateKeyPath;
     /** 私钥口令（密文存储，可空） */
     private String passphrase;
+    /** 部署通道：sftp / agent，缺省按 sftp */
+    private String channelType;
+    /** 跳板（堡垒机）地址，为空表示直连 */
+    private String jumpHost;
+    /** 跳板端口（SSH，通常22） */
+    private String jumpPort;
+    /** 跳板登录用户名 */
+    private String jumpUsername;
+    /** 跳板认证方式：password / key，缺省按 password */
+    private String jumpAuthType;
+    /** 跳板密码（密文存储） */
+    private String jumpPassword;
+    /** 跳板私钥文件路径（jumpAuthType=key 时使用） */
+    private String jumpPrivateKeyPath;
+    /** 跳板私钥口令（密文存储，可空） */
+    private String jumpPassphrase;
+    /** agent 通道：relay 服务地址（http://host:port） */
+    private String agentRelayUrl;
+    /** agent 通道：目标 agent 标识（agent 侧配置的唯一 ID） */
+    private String agentId;
+    /** agent 通道：relay 预共享令牌（密文存储） */
+    private String agentToken;
 
     public boolean isKeyAuth() {
         return AUTH_TYPE_KEY.equals(authType);
+    }
+
+    /** 部署通道是否为 agent 拉取模式 */
+    public boolean isAgentChannel() {
+        return CHANNEL_TYPE_AGENT.equals(channelType);
+    }
+
+    /** 部署通道（缺省按 sftp，兼容旧数据） */
+    public String getChannelType() {
+        return (channelType == null || channelType.isEmpty()) ? CHANNEL_TYPE_SFTP : channelType;
+    }
+
+    /** 是否配置了跳板（堡垒机） */
+    public boolean hasJumpConfig() {
+        return jumpHost != null && !jumpHost.isBlank();
     }
 
     public String getEnv() {
@@ -123,6 +164,94 @@ public class HostServerConfig {
 
     public void setPassphrase(String passphrase) {
         this.passphrase = passphrase;
+    }
+
+    public void setChannelType(String channelType) {
+        this.channelType = channelType;
+    }
+
+    public String getJumpHost() {
+        return jumpHost;
+    }
+
+    public void setJumpHost(String jumpHost) {
+        this.jumpHost = jumpHost;
+    }
+
+    public String getJumpPort() {
+        return jumpPort;
+    }
+
+    public void setJumpPort(String jumpPort) {
+        this.jumpPort = jumpPort;
+    }
+
+    public String getJumpUsername() {
+        return jumpUsername;
+    }
+
+    public void setJumpUsername(String jumpUsername) {
+        this.jumpUsername = jumpUsername;
+    }
+
+    public String getJumpAuthType() {
+        return jumpAuthType;
+    }
+
+    public void setJumpAuthType(String jumpAuthType) {
+        this.jumpAuthType = jumpAuthType;
+    }
+
+    public boolean isJumpKeyAuth() {
+        return AUTH_TYPE_KEY.equals(jumpAuthType);
+    }
+
+    public String getJumpPassword() {
+        return jumpPassword;
+    }
+
+    public void setJumpPassword(String jumpPassword) {
+        this.jumpPassword = jumpPassword;
+    }
+
+    public String getJumpPrivateKeyPath() {
+        return jumpPrivateKeyPath;
+    }
+
+    public void setJumpPrivateKeyPath(String jumpPrivateKeyPath) {
+        this.jumpPrivateKeyPath = jumpPrivateKeyPath;
+    }
+
+    public String getJumpPassphrase() {
+        return jumpPassphrase;
+    }
+
+    public void setJumpPassphrase(String jumpPassphrase) {
+        this.jumpPassphrase = jumpPassphrase;
+    }
+
+    public String getAgentRelayUrl() {
+        return agentRelayUrl;
+    }
+
+    public void setAgentRelayUrl(String agentRelayUrl) {
+        this.agentRelayUrl = agentRelayUrl;
+    }
+
+    public String getAgentId() {
+        return agentId;
+    }
+
+    public void setAgentId(String agentId) {
+        this.agentId = agentId;
+    }
+
+    public String getAgentToken() {
+        return agentToken;
+    }
+
+    public void setAgentToken(String agentToken) {
+        this.agentToken = agentToken;
     }
 
     @Override

@@ -27,7 +27,7 @@ public class CredentialMigration {
 
     /** 表名 -> 密文列名列表（主键列固定为id） */
     private static final String[][] TABLES = {
-        {"easy_host", "password", "passphrase"},
+        {"easy_host", "password", "passphrase", "jump_password", "jump_passphrase", "agent_token"},
         {"easy_repo", "password"},
         {"easy_repo_credential", "password"}
     };

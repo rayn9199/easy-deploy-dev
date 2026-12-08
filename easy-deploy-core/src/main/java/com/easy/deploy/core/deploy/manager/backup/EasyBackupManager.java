@@ -1,17 +1,17 @@
 package com.easy.deploy.core.deploy.manager.backup;
 
 import com.easy.deploy.config.DeployProperties;
+import com.easy.deploy.core.deploy.channel.RemoteOperations;
+import com.easy.deploy.core.deploy.channel.RemoteSession;
+import com.easy.deploy.core.deploy.channel.RemoteSessionFactory;
 import com.easy.deploy.core.i18n.Messages;
 
 import com.easy.deploy.core.deploy.bean.EasyBackupFile;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
-import com.easy.deploy.core.deploy.util.SftpUtils;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.core.ssh.EasySshExecResult;
-import com.jcraft.jsch.ChannelSftp;
-import com.jcraft.jsch.Session;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,7 +27,7 @@ import java.util.Map;
  * 备份管理器
  * Spring Bean管理
  *
- * 备份/回滚经统一SSH入口（EasySshClient：主机密钥校验、密码/私钥认证）。
+ * 备份/回滚经统一远程通道（RemoteSessionFactory：SFTP直连/跳板或Agent），
  * 支持部分文件回滚、新增文件回滚删除、备份保留策略清理。
  */
 @Service
@@ -37,7 +37,7 @@ public class EasyBackupManager {
 
     private DBManager dbManager;
 
-    private EasySshClient easySshClient;
+    private RemoteSessionFactory channelFactory;
 
     private DeployProperties deployProperties;
 
@@ -55,8 +55,8 @@ public class EasyBackupManager {
     }
 
     @Autowired
-    public void setEasySshClient(EasySshClient easySshClient) {
-        this.easySshClient = easySshClient;
+    public void setChannelFactory(RemoteSessionFactory channelFactory) {
+        this.channelFactory = channelFactory;
     }
 
     @Autowired
@@ -227,7 +227,9 @@ public class EasyBackupManager {
     public RestoreResult restore(String taskId, List<String> fileFilter) {
         ensureDbManagerInitialized();
         String queryTaskSql = "select t.host_ip, t.host_port, t.host_username, h.display_name, h.password, " +
-                "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir " +
+                "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir, " +
+                "h.channel_type, h.jump_host, h.jump_port, h.jump_username, h.jump_auth_type, h.jump_password, " +
+                "h.jump_private_key_path, h.jump_passphrase, h.agent_relay_url, h.agent_id, h.agent_token " +
                 "from easy_backup_task t left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username " +
                 "where t.id=? order by t.backup_time desc";
         String sql = "select abs_source_path, abs_backup_path, backup_time, is_new from easy_backup_file_list where task_id=?";
@@ -281,6 +283,17 @@ public class EasyBackupManager {
             host.setAuthType((String) row.get("auth_type"));
             host.setPrivateKeyPath((String) row.get("private_key_path"));
             host.setPassphrase((String) row.get("passphrase"));
+            host.setChannelType((String) row.get("channel_type"));
+            host.setJumpHost((String) row.get("jump_host"));
+            host.setJumpPort((String) row.get("jump_port"));
+            host.setJumpUsername((String) row.get("jump_username"));
+            host.setJumpAuthType((String) row.get("jump_auth_type"));
+            host.setJumpPassword((String) row.get("jump_password"));
+            host.setJumpPrivateKeyPath((String) row.get("jump_private_key_path"));
+            host.setJumpPassphrase((String) row.get("jump_passphrase"));
+            host.setAgentRelayUrl((String) row.get("agent_relay_url"));
+            host.setAgentId((String) row.get("agent_id"));
+            host.setAgentToken((String) row.get("agent_token"));
             String baseDir = (String) row.get("server_base_dir");
             String backupDir = (String) row.get("backup_dir");
             String username = host.getUsername();
@@ -330,11 +343,11 @@ public class EasyBackupManager {
         List<String> failedFiles = new ArrayList<>();
         List<String> successFiles = new ArrayList<>();
 
-        Session session = null;
-        ChannelSftp sftp = null;
+        RemoteSession session = null;
+        RemoteOperations ops = null;
         try {
-            session = easySshClient.openSession(host);
-            sftp = easySshClient.openSftp(session);
+            session = channelFactory.open(host);
+            ops = session.newChannel();
 
             for (EasyBackupFile backupFile : easyBackupFileList) {
                 String sourcePath = backupFile.getSourcePath();
@@ -351,7 +364,7 @@ public class EasyBackupManager {
 
                 if (backupFile.isNew()) {
                     // 部署时新增的文件：回滚即删除
-                    EasySshExecResult rm = easySshClient.exec(session,
+                    EasySshExecResult rm = session.exec(
                             "rm -f " + EasySshClient.escapeShellArg(sourcePath), 30000);
                     if (rm.getExitCode() == 0) {
                         log.info(Messages.log("core.backup.log.newFileDeleted"), sourcePath);
@@ -365,19 +378,19 @@ public class EasyBackupManager {
                 }
 
                 // 检查备份文件是否存在
-                if (!SftpUtils.exists(sftp, backupPath)) {
+                if (!ops.stat(backupPath).exists()) {
                     log.warn(Messages.log("core.backup.log.fileMissing"), backupPath);
                     failedFiles.add(sourcePath);
                     continue;
                 }
 
                 // 确保目标目录存在
-                SftpUtils.ensureParentDirExists(sftp, sourcePath);
+                ops.ensureParentDir(sourcePath);
 
                 // 执行文件复制操作：将备份文件复制到原位置（等待结束并检查退出码）
                 String command = "cp -p " + EasySshClient.escapeShellArg(backupPath)
                         + " " + EasySshClient.escapeShellArg(sourcePath);
-                EasySshExecResult result = easySshClient.exec(session, command, 60000);
+                EasySshExecResult result = session.exec(command, 60000);
 
                 if (result.getExitCode() == 0) {
                     log.info(Messages.log("core.backup.log.fileRestored"), sourcePath, backupPath);
@@ -420,8 +433,12 @@ public class EasyBackupManager {
                                    easyBackupFileList.stream().map(EasyBackupFile::getSourcePath).collect(java.util.stream.Collectors.toList()),
                                    new ArrayList<>());
         } finally {
-            easySshClient.closeQuietly(sftp);
-            easySshClient.closeQuietly(session);
+            if (ops != null) {
+                ops.close();
+            }
+            if (session != null) {
+                session.close();
+            }
         }
     }
 
@@ -467,7 +484,9 @@ public class EasyBackupManager {
         }
         HostServerConfig host = queryHostForTask(
                 "select t.host_ip, t.host_port, t.host_username, h.display_name, h.password, " +
-                "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir " +
+                "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir, " +
+                "h.channel_type, h.jump_host, h.jump_port, h.jump_username, h.jump_auth_type, h.jump_password, " +
+                "h.jump_private_key_path, h.jump_passphrase, h.agent_relay_url, h.agent_id, h.agent_token " +
                 "from easy_backup_task t left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username " +
                 "where t.id=?", taskId);
         if (host == null || host.getIp() == null || host.getBackupDir() == null) {
@@ -480,10 +499,10 @@ public class EasyBackupManager {
             log.warn(Messages.log("core.backup.log.backupRootUnresolved"), taskId);
             return;
         }
-        Session session = null;
+        RemoteSession session = null;
         try {
-            session = easySshClient.openSession(host);
-            EasySshExecResult result = easySshClient.exec(session,
+            session = channelFactory.open(host);
+            EasySshExecResult result = session.exec(
                     "rm -rf " + EasySshClient.escapeShellArg(backupRoot), 60000);
             if (result.getExitCode() == 0) {
                 log.info(Messages.log("core.backup.log.remoteBackupDeleted"), backupRoot);
@@ -491,7 +510,9 @@ public class EasyBackupManager {
                 log.warn(Messages.log("core.backup.log.remoteBackupDeleteFailed"), result.getStderr());
             }
         } finally {
-            easySshClient.closeQuietly(session);
+            if (session != null) {
+                session.close();
+            }
         }
     }
 

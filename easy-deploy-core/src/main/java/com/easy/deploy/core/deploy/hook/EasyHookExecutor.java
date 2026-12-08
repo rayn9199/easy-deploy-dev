@@ -1,10 +1,10 @@
 package com.easy.deploy.core.deploy.hook;
 
+import com.easy.deploy.core.deploy.channel.RemoteSession;
 import com.easy.deploy.core.i18n.Messages;
+import com.easy.deploy.core.ssh.EasySshExecResult;
 import com.easy.deploy.core.util.OsUtils;
 
-import com.jcraft.jsch.ChannelExec;
-import com.jcraft.jsch.Session;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -85,53 +85,38 @@ public class EasyHookExecutor {
     }
 
     /**
-     * 远程SSH执行后置钩子
+     * 远程执行后置钩子
+     * 通过 RemoteSession 通道执行（SFTP 或 Agent 均可），执行完成后回放输出；
+     * 输出按 UTF-8 解码（通道返回原始字节）。
      *
-     * @param session        已连接的SSH会话
+     * @param session        远程会话（通道抽象）
      * @param command        钩子命令
      * @param timeoutSeconds 超时时间（秒）
-     * @param outputConsumer 实时输出消费器（打印到日志面板），可为null
+     * @param outputConsumer 输出消费器（打印到日志面板），可为null
      * @return 执行结果
      */
-    public static EasyHookResult executeRemote(Session session, String command, int timeoutSeconds,
+    public static EasyHookResult executeRemote(RemoteSession session, String command, int timeoutSeconds,
                                                Consumer<String> outputConsumer) {
         log.info(Messages.log("hook.log.remoteStart"), command, timeoutSeconds);
-        ChannelExec exec = null;
         try {
-            exec = (ChannelExec) session.openChannel("exec");
-            exec.setCommand(command);
-            exec.connect();
-
-            // 单独线程读取输出，主线程负责超时控制
-            StringBuilder output = new StringBuilder();
-            Thread readerThread = startOutputReader(exec.getInputStream(), StandardCharsets.UTF_8, output, outputConsumer);
-
-            long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
-            while (!exec.isClosed()) {
-                if (System.currentTimeMillis() > deadline) {
-                    readerThread.interrupt();
-                    log.error(Messages.log("hook.log.remoteTimeout"), timeoutSeconds, command);
-                    return EasyHookResult.failure(-1, output.toString(), Messages.get("hook.timeout", timeoutSeconds));
+            EasySshExecResult result = session.exec(command, timeoutSeconds * 1000L);
+            String output = result.getStdout();
+            // 通道执行完成后回放输出（relay/agent 模式不保证实时流）
+            if (outputConsumer != null) {
+                for (String line : output.split("\n")) {
+                    outputConsumer.accept(line);
                 }
-                Thread.sleep(100);
             }
-            // 等待读线程收尾，收集剩余输出
-            readerThread.join(2000);
-
-            int exitCode = exec.getExitStatus();
+            int exitCode = result.getExitCode();
             if (exitCode == 0) {
                 log.info(Messages.log("hook.log.remoteSucceeded"), command);
-                return EasyHookResult.success(exitCode, output.toString());
+                return EasyHookResult.success(exitCode, output);
             }
             log.error(Messages.log("hook.log.remoteFailed"), command, exitCode);
-            return EasyHookResult.failure(exitCode, output.toString(), Messages.get("hook.exitCode", exitCode));
+            return EasyHookResult.failure(exitCode, output, Messages.get("hook.exitCode", exitCode));
         } catch (Exception e) {
             log.error(Messages.log("hook.log.remoteError"), command, e);
             return EasyHookResult.failure(-1, "", Messages.get("hook.error", e.getMessage()));
-        } finally {
-            if (exec != null && exec.isConnected()) {
-                exec.disconnect();
-            }
         }
     }
 

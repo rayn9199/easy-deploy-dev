@@ -1,20 +1,19 @@
 package com.easy.deploy.core.deploy.sync;
 
+import com.easy.deploy.core.deploy.channel.RemoteOperations;
+import com.easy.deploy.core.deploy.channel.RemoteSession;
+import com.easy.deploy.core.deploy.channel.RemoteSessionFactory;
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
-import com.easy.deploy.core.deploy.util.SftpUtils;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.core.ssh.EasySshException;
 import com.easy.deploy.core.ssh.EasySshExecResult;
 import com.easy.deploy.core.util.LocalUserResolver;
-import com.jcraft.jsch.ChannelSftp;
-import com.jcraft.jsch.Session;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -30,6 +29,7 @@ import java.util.List;
  *
  * 与 EasyFileDeployer 的关系：EasyFileDeployer 是面向桌面UI的异步流程（事件通知、热部署），
  * 本类是同步RPC语义的编排，供MCP等无UI场景直接使用。
+ * 远程操作经 RemoteSessionFactory 通道抽象（SFTP 或 Agent）。
  */
 @Service
 public class EasySyncDeployService {
@@ -40,11 +40,11 @@ public class EasySyncDeployService {
     private long sshReadTimeoutMs = 30000;
 
     private final EasyBackupManager backupManager;
-    private final EasySshClient sshClient;
+    private final RemoteSessionFactory channelFactory;
 
-    public EasySyncDeployService(EasyBackupManager backupManager, EasySshClient sshClient) {
+    public EasySyncDeployService(EasyBackupManager backupManager, RemoteSessionFactory channelFactory) {
         this.backupManager = backupManager;
-        this.sshClient = sshClient;
+        this.channelFactory = channelFactory;
     }
 
     /**
@@ -106,11 +106,11 @@ public class EasySyncDeployService {
      */
     private EasySyncDeployResult doDeploy(HostServerConfig host, String targetDir,
                                           EasySyncDeployResult result) {
-        Session session = null;
-        ChannelSftp sftp = null;
+        RemoteSession session = null;
+        RemoteOperations ops = null;
         try {
-            session = sshClient.openSession(host);
-            sftp = sshClient.openSftp(session);
+            session = channelFactory.open(host);
+            ops = session.newChannel();
 
             // 共用备份账本：一次部署对应一个备份任务
             String taskId = backupManager.createBackupTask(host.getIp(), host.getPort(), host.getUsername());
@@ -126,9 +126,9 @@ public class EasySyncDeployService {
                     String remotePath = item.getRemotePath();
                     String backupPath = backupRoot + "/" + remotePath.substring(targetDir.length() + 1);
                     // 已存在的远程文件先备份（cp -p 保留属性），并落库备份记录
-                    if (SftpUtils.exists(sftp, remotePath)) {
-                        SftpUtils.ensureParentDirExists(sftp, backupPath);
-                        EasySshExecResult cpResult = sshClient.exec(session,
+                    if (ops.stat(remotePath).exists()) {
+                        ops.ensureParentDir(backupPath);
+                        EasySshExecResult cpResult = session.exec(
                                 "cp -p " + EasySshClient.escapeShellArg(remotePath)
                                         + " " + EasySshClient.escapeShellArg(backupPath),
                                 sshReadTimeoutMs);
@@ -144,11 +144,9 @@ public class EasySyncDeployService {
                     }
 
                     // 上传
-                    SftpUtils.ensureParentDirExists(sftp, remotePath);
-                    try (InputStream in = Files.newInputStream(Paths.get(item.getLocalFile()))) {
-                        sftp.put(in, remotePath);
-                    }
-                    item.setRemoteSize(SftpUtils.getFileSize(sftp, remotePath));
+                    ops.ensureParentDir(remotePath);
+                    ops.upload(Paths.get(item.getLocalFile()), remotePath);
+                    item.setRemoteSize(ops.stat(remotePath).getSize());
                     item.setUploaded(true);
                     successCount++;
                 } catch (Exception e) {
@@ -164,8 +162,12 @@ public class EasySyncDeployService {
             result.setMessage(Messages.get("sync.result", items.size(), successCount));
             return result;
         } finally {
-            sshClient.closeQuietly(sftp);
-            sshClient.closeQuietly(session);
+            if (ops != null) {
+                ops.close();
+            }
+            if (session != null) {
+                session.close();
+            }
         }
     }
 

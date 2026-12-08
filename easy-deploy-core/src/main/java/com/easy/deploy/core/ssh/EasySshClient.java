@@ -49,43 +49,26 @@ public class EasySshClient {
      * 支持密码与私钥两种认证（HostServerConfig.authType）；
      * 密钥/口令按约定先尝试解密（RSAUtils/CredentialCipher），解密失败按明文处理（兼容未加密配置）。
      * 主机密钥经 known_hosts 校验（TOFU），不再使用 StrictHostKeyChecking=no。
+     * 配置了跳板（堡垒机）时经 direct-tcpip 通道串联建立会话（ProxyJump 语义），
+     * 跳板与目标机分别独立认证、独立做主机密钥校验。
      */
     public Session openSession(HostServerConfig host) {
+        if (host.hasJumpConfig()) {
+            return openViaJump(host);
+        }
+        return openDirect(host);
+    }
+
+    /**
+     * 直连建立会话
+     */
+    private Session openDirect(HostServerConfig host) {
         try {
             JSch jsch = new JSch();
-            File knownHostsFile = prepareKnownHostsFile();
-            jsch.setKnownHosts(knownHostsFile.getAbsolutePath());
-            if (host.isKeyAuth()) {
-                String passphrase = decryptPassword(host.getPassphrase());
-                if (passphrase == null || passphrase.isEmpty()) {
-                    jsch.addIdentity(host.getPrivateKeyPath());
-                } else {
-                    jsch.addIdentity(host.getPrivateKeyPath(), passphrase);
-                }
-            }
             Session session = jsch.getSession(host.getUsername(), host.getIp(),
                     Integer.parseInt(host.getPort()));
-            if (!host.isKeyAuth()) {
-                session.setPassword(decryptPassword(host.getPassword()));
-            }
-            EasyKnownHosts knownHosts = new EasyKnownHosts(jsch.getHostKeyRepository(), unknownHostKeyCallback);
-            session.setHostKeyRepository(knownHosts);
-            Properties config = new Properties();
-            config.put("StrictHostKeyChecking", "yes");
-            session.setConfig(config);
-            try {
-                session.connect(connectTimeoutMs);
-            } catch (JSchException e) {
-                if (knownHosts.isRejected()) {
-                    throw new EasySshException(Messages.get("ssh.hostKeyRejected",
-                            host.getIp(), host.getPort()), e);
-                }
-                if (e.getMessage() != null && e.getMessage().contains("HostKey has been changed")) {
-                    throw new EasySshException(Messages.get("ssh.hostKeyChanged",
-                            host.getIp(), knownHostsFile.getAbsolutePath()), e);
-                }
-                throw e;
-            }
+            EasyKnownHosts knownHosts = configure(jsch, session, host);
+            connectChecked(session, host, knownHosts);
             return session;
         } catch (EasySshException e) {
             throw e;
@@ -96,6 +79,110 @@ public class EasySshClient {
             throw new EasySshException(Messages.get("ssh.invalidPort", host.getPort()), e);
         } catch (java.io.IOException e) {
             throw new EasySshException(Messages.get("ssh.knownHostsInitFailed", e.getMessage()), e);
+        }
+    }
+
+    /**
+     * 经跳板（堡垒机）建立会话：先直连跳板，再开 direct-tcpip 通道串联目标会话；
+     * 失败时回收跳板会话
+     */
+    private Session openViaJump(HostServerConfig host) {
+        Session jumpSession = null;
+        try {
+            HostServerConfig jumpConfig = buildJumpConfig(host);
+            jumpSession = openDirect(jumpConfig);
+
+            JSch jsch = new JSch();
+            int targetPort = Integer.parseInt(host.getPort());
+            com.jcraft.jsch.JumpLinkedSession session =
+                    new com.jcraft.jsch.JumpLinkedSession(jsch, host.getUsername(), host.getIp(), targetPort);
+            session.setJumpSession(jumpSession);
+            session.setSocketFactory(new DirectTcpipSocketFactory(jumpSession, connectTimeoutMs));
+            EasyKnownHosts knownHosts = configure(jsch, session, host);
+            connectChecked(session, host, knownHosts);
+            return session;
+        } catch (EasySshException | JSchException | NumberFormatException | java.io.IOException e) {
+            if (jumpSession != null && jumpSession.isConnected()) {
+                try {
+                    jumpSession.disconnect();
+                } catch (Exception ignored) {
+                    // 跳板回收失败不影响异常抛出
+                }
+            }
+            if (e instanceof EasySshException) {
+                throw (EasySshException) e;
+            }
+            if (e instanceof NumberFormatException) {
+                throw new EasySshException(Messages.get("ssh.invalidPort", host.getPort()), e);
+            }
+            if (e instanceof java.io.IOException) {
+                throw new EasySshException(Messages.get("ssh.knownHostsInitFailed", e.getMessage()), e);
+            }
+            throw new EasySshException(Messages.get("ssh.jumpConnectFailed",
+                    host.getJumpHost(), host.getIp(), host.getPort(), e.getMessage()), e);
+        }
+    }
+
+    /**
+     * 由目标主机的跳板字段构造跳板连接配置（认证方式独立）
+     */
+    private HostServerConfig buildJumpConfig(HostServerConfig host) {
+        HostServerConfig jump = new HostServerConfig();
+        jump.setIp(host.getJumpHost());
+        String port = host.getJumpPort();
+        jump.setPort(port == null || port.isBlank() ? "22" : port);
+        jump.setUsername(host.getJumpUsername());
+        jump.setAuthType(host.getJumpAuthType());
+        jump.setPassword(host.getJumpPassword());
+        jump.setPrivateKeyPath(host.getJumpPrivateKeyPath());
+        jump.setPassphrase(host.getJumpPassphrase());
+        jump.setDisplayName(host.getJumpHost());
+        return jump;
+    }
+
+    /**
+     * 配置会话的认证与主机密钥校验（直连与跳板共用），返回已挂载的 EasyKnownHosts
+     */
+    private EasyKnownHosts configure(JSch jsch, Session session, HostServerConfig host)
+            throws JSchException, java.io.IOException {
+        File knownHostsFile = prepareKnownHostsFile();
+        jsch.setKnownHosts(knownHostsFile.getAbsolutePath());
+        if (host.isKeyAuth()) {
+            String passphrase = decryptPassword(host.getPassphrase());
+            if (passphrase == null || passphrase.isEmpty()) {
+                jsch.addIdentity(host.getPrivateKeyPath());
+            } else {
+                jsch.addIdentity(host.getPrivateKeyPath(), passphrase);
+            }
+        }
+        if (!host.isKeyAuth()) {
+            session.setPassword(decryptPassword(host.getPassword()));
+        }
+        EasyKnownHosts knownHosts = new EasyKnownHosts(jsch.getHostKeyRepository(), unknownHostKeyCallback);
+        session.setHostKeyRepository(knownHosts);
+        Properties config = new Properties();
+        config.put("StrictHostKeyChecking", "yes");
+        session.setConfig(config);
+        return knownHosts;
+    }
+
+    /**
+     * 连接并将主机密钥相关异常映射为可理解的信息
+     */
+    private void connectChecked(Session session, HostServerConfig host, EasyKnownHosts knownHosts)
+            throws JSchException {
+        try {
+            session.connect(connectTimeoutMs);
+        } catch (JSchException e) {
+            if (knownHosts.isRejected()) {
+                throw new EasySshException(Messages.get("ssh.hostKeyRejected",
+                        host.getIp(), host.getPort()), e);
+            }
+            if (e.getMessage() != null && e.getMessage().contains("HostKey has been changed")) {
+                throw new EasySshException(Messages.get("ssh.hostKeyChanged",
+                        host.getIp(), AppPaths.resolve(KNOWN_HOSTS_FILE_NAME).getAbsolutePath()), e);
+            }
+            throw e;
         }
     }
 
@@ -154,9 +241,7 @@ public class EasySshClient {
                 Thread.sleep(50);
             }
             int exitCode = exec.getExitStatus();
-            return new EasySshExecResult(exitCode,
-                    stdout.toString(StandardCharsets.UTF_8),
-                    stderr.toString(StandardCharsets.UTF_8));
+            return new EasySshExecResult(exitCode, stdout.toByteArray(), stderr.toByteArray());
         } catch (EasySshException e) {
             throw e;
         } catch (InterruptedException e) {

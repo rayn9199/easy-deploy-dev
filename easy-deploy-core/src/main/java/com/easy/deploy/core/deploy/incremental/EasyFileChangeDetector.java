@@ -1,21 +1,18 @@
 package com.easy.deploy.core.deploy.incremental;
 
+import com.easy.deploy.core.deploy.channel.RemoteFileStat;
+import com.easy.deploy.core.deploy.channel.RemoteOperations;
+import com.easy.deploy.core.deploy.channel.RemoteSession;
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
-import com.jcraft.jsch.ChannelExec;
-import com.jcraft.jsch.ChannelSftp;
-import com.jcraft.jsch.Session;
-import com.jcraft.jsch.SftpATTRS;
-import com.jcraft.jsch.SftpException;
+import com.easy.deploy.core.ssh.EasySshClient;
+import com.easy.deploy.core.ssh.EasySshExecResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 
@@ -26,8 +23,10 @@ import java.security.MessageDigest;
  * 对比策略：
  * 1. 远程文件不存在 -> 新增
  * 2. 文件大小不同 -> 变更
- * 3. 大小相同且不超过50MB -> 比较MD5（远程优先使用md5sum命令，失败则SFTP读取后本地计算）
+ * 3. 大小相同且不超过50MB -> 比较MD5（远程优先使用md5sum命令，失败则读取内容后本地计算）
  * 4. 大小相同且超过50MB -> 只按大小+mtime判断（避免大文件MD5的性能开销）
+ *
+ * 远程操作经 RemoteOperations 通道抽象（SFTP 或 Agent），与本类无耦合。
  */
 public class EasyFileChangeDetector {
 
@@ -51,17 +50,16 @@ public class EasyFileChangeDetector {
     /**
      * 检测待发布文件相对远程的变更情况
      *
-     * @param session SSH会话（用于执行md5sum）
-     * @param sftp    SFTP通道（用于读取远程文件属性）
+     * @param ops     远程操作通道（用于读取远程文件属性与执行md5sum）
      * @param host    目标主机配置
      * @param files   待发布文件列表
      * @return 变更检测结果（新增/变更/跳过三类清单）
      */
-    public EasyChangeSummary detect(Session session, ChannelSftp sftp, HostServerConfig host, java.util.List<EasyDeployFile> files) {
+    public EasyChangeSummary detect(RemoteOperations ops, HostServerConfig host, java.util.List<EasyDeployFile> files) {
         EasyChangeSummary summary = new EasyChangeSummary();
         for (EasyDeployFile file : files) {
             try {
-                classify(session, sftp, host, file, summary);
+                classify(ops, host, file, summary);
             } catch (Exception e) {
                 // 检测异常时按变更处理，保证文件一定会被上传，不丢失发布内容
                 log.warn(Messages.log("sync.log.detectError"), file.getRemoteFilePath(), e);
@@ -73,20 +71,24 @@ public class EasyFileChangeDetector {
     }
 
     /**
-     * 并行检测：将文件分片，每个工作线程使用独立的SFTP通道（JSch通道非线程安全），
-     * SSH会话可安全共享（exec/sftp通道按需开启）。结果按片合并，三类清单保持完整。
+     * 并行检测：将文件分片，每个工作线程使用独立的操作通道（SFTP通道非线程安全，
+     * Agent通道无状态可共享）。结果按片合并，三类清单保持完整。
      *
-     * @param session     SSH会话
-     * @param sshClient   用于为每个工作线程打开独立SFTP通道
+     * @param session     远程会话（可派生多条独立通道）
      * @param host        目标主机配置
      * @param files       待发布文件列表
      * @param parallelism 并发度（<=1 时退化为串行）
      */
-    public EasyChangeSummary detect(Session session, com.easy.deploy.core.ssh.EasySshClient sshClient,
-                                    HostServerConfig host, java.util.List<EasyDeployFile> files, int parallelism) {
+    public EasyChangeSummary detect(RemoteSession session, HostServerConfig host,
+                                    java.util.List<EasyDeployFile> files, int parallelism) {
         int workers = Math.min(Math.max(1, parallelism), Math.max(1, files.size()));
         if (workers <= 1) {
-            return detect(session, sshClient.openSftp(session), host, files);
+            RemoteOperations ops = session.newChannel();
+            try {
+                return detect(ops, host, files);
+            } finally {
+                ops.close();
+            }
         }
         java.util.List<java.util.List<EasyDeployFile>> partitions = new java.util.ArrayList<>();
         for (int i = 0; i < workers; i++) {
@@ -104,11 +106,11 @@ public class EasyFileChangeDetector {
         try {
             for (java.util.List<EasyDeployFile> partition : partitions) {
                 futures.add(executor.submit(() -> {
-                    ChannelSftp workerSftp = sshClient.openSftp(session);
+                    RemoteOperations workerOps = session.newChannel();
                     try {
-                        return detect(session, workerSftp, host, partition);
+                        return detect(workerOps, host, partition);
                     } finally {
-                        sshClient.closeQuietly(workerSftp);
+                        workerOps.close();
                     }
                 }));
             }
@@ -135,7 +137,7 @@ public class EasyFileChangeDetector {
     /**
      * 对单个文件进行分类
      */
-    private void classify(Session session, ChannelSftp sftp, HostServerConfig host,
+    private void classify(RemoteOperations ops, HostServerConfig host,
                           EasyDeployFile file, EasyChangeSummary summary) {
         String remoteFilePath = host.getBaseDir() + "/" + file.getRemoteFilePath();
         File localFile = new File(file.getLocalBinaryFileAbsPath());
@@ -145,15 +147,15 @@ public class EasyFileChangeDetector {
             return;
         }
 
-        SftpATTRS remoteAttrs = stat(sftp, remoteFilePath);
-        if (remoteAttrs == null) {
+        RemoteFileStat remoteStat = ops.stat(remoteFilePath);
+        if (!remoteStat.exists()) {
             summary.getAddedFiles().add(file);
             log.debug(Messages.log("sync.log.remoteMissing"), remoteFilePath);
             return;
         }
 
         long localSize = localFile.length();
-        long remoteSize = remoteAttrs.getSize();
+        long remoteSize = remoteStat.getSize();
         if (localSize != remoteSize) {
             summary.getChangedFiles().add(file);
             log.debug(Messages.log("sync.log.sizeDiffers"), localSize, remoteSize, remoteFilePath);
@@ -161,7 +163,7 @@ public class EasyFileChangeDetector {
         }
 
         long localMtimeSeconds = resolveLocalMtimeSeconds(file, localFile);
-        long remoteMtimeSeconds = remoteAttrs.getMTime();
+        long remoteMtimeSeconds = remoteStat.getMtimeSeconds();
         if (localSize > MD5_MAX_FILE_SIZE) {
             // 大文件只按大小+mtime判断：本地mtime较新则认为有变化
             if (localMtimeSeconds > remoteMtimeSeconds + MTIME_TOLERANCE_SECONDS) {
@@ -183,7 +185,7 @@ public class EasyFileChangeDetector {
             markByMtime(file, summary, localMtimeSeconds, remoteMtimeSeconds);
             return;
         }
-        String remoteMd5 = md5OfRemoteFile(session, sftp, remoteFilePath);
+        String remoteMd5 = md5OfRemoteFile(ops, remoteFilePath);
         if (remoteMd5 == null) {
             // 远程MD5获取失败，退化为mtime判断
             markByMtime(file, summary, localMtimeSeconds, remoteMtimeSeconds);
@@ -220,17 +222,6 @@ public class EasyFileChangeDetector {
     }
 
     /**
-     * 获取远程文件属性，不存在返回null
-     */
-    private SftpATTRS stat(ChannelSftp sftp, String remoteFilePath) {
-        try {
-            return sftp.stat(remoteFilePath);
-        } catch (SftpException e) {
-            return null;
-        }
-    }
-
-    /**
      * 计算本地文件MD5
      */
     private String md5OfLocalFile(File file) {
@@ -243,15 +234,15 @@ public class EasyFileChangeDetector {
     }
 
     /**
-     * 计算远程文件MD5：优先通过SSH执行md5sum，失败则通过SFTP读取后本地计算
+     * 计算远程文件MD5：优先执行md5sum命令，失败则读取远程内容后本地计算
      */
-    private String md5OfRemoteFile(Session session, ChannelSftp sftp, String remoteFilePath) {
-        String md5 = md5OfRemoteByExec(session, remoteFilePath);
+    private String md5OfRemoteFile(RemoteOperations ops, String remoteFilePath) {
+        String md5 = md5OfRemoteByExec(ops, remoteFilePath);
         if (md5 != null) {
             return md5;
         }
-        // md5sum不可用（如远程为受限shell），通过SFTP读取后本地计算
-        try (InputStream in = sftp.get(remoteFilePath)) {
+        // md5sum不可用（如远程为受限shell），读取远程内容后本地计算
+        try (InputStream in = ops.read(remoteFilePath)) {
             return md5OfStream(in);
         } catch (Exception e) {
             log.warn(Messages.log("sync.log.sftpMd5Failed"), remoteFilePath, e);
@@ -260,49 +251,27 @@ public class EasyFileChangeDetector {
     }
 
     /**
-     * 通过SSH exec执行md5sum获取远程文件MD5
+     * 通过远程通道执行md5sum获取远程文件MD5
      */
-    private String md5OfRemoteByExec(Session session, String remoteFilePath) {
-        ChannelExec exec = null;
+    private String md5OfRemoteByExec(RemoteOperations ops, String remoteFilePath) {
         try {
-            exec = (ChannelExec) session.openChannel("exec");
-            exec.setCommand("md5sum " + escapeShellArgument(remoteFilePath));
-            exec.connect();
-            StringBuilder output = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(exec.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                long deadline = System.currentTimeMillis() + EXEC_TIMEOUT_MS;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append('\n');
-                    if (System.currentTimeMillis() > deadline) {
-                        break;
-                    }
-                }
-                // 等待命令结束，避免过早读取exitStatus
-                while (!exec.isClosed() && System.currentTimeMillis() < deadline) {
-                    Thread.sleep(50);
-                }
-            }
-            if (exec.getExitStatus() == 0) {
-                String result = output.toString().trim();
+            EasySshExecResult result = ops.exec(
+                    "md5sum " + EasySshClient.escapeShellArg(remoteFilePath), EXEC_TIMEOUT_MS);
+            if (result.getExitCode() == 0) {
+                String output = result.getStdout().trim();
                 // md5sum输出格式：<hash>  <path>
-                if (!result.isEmpty()) {
-                    String md5 = result.split("\\s+")[0];
+                if (!output.isEmpty()) {
+                    String md5 = output.split("\\s+")[0];
                     if (md5.matches("[0-9a-fA-F]{32}")) {
                         return md5;
                     }
                 }
             }
-            log.debug(Messages.log("sync.log.md5sumNoResult"), remoteFilePath, exec.getExitStatus());
+            log.debug(Messages.log("sync.log.md5sumNoResult"), remoteFilePath, result.getExitCode());
             return null;
         } catch (Exception e) {
             log.debug(Messages.log("sync.log.md5sumFailed"), remoteFilePath, e);
             return null;
-        } finally {
-            if (exec != null && exec.isConnected()) {
-                exec.disconnect();
-            }
         }
     }
 
@@ -322,15 +291,5 @@ public class EasyFileChangeDetector {
             sb.append(String.format("%02x", b));
         }
         return sb.toString();
-    }
-
-    /**
-     * 转义shell参数，防止命令注入
-     */
-    private String escapeShellArgument(String arg) {
-        if (arg == null) {
-            return "''";
-        }
-        return "'" + arg.replace("'", "'\"'\"'") + "'";
     }
 }

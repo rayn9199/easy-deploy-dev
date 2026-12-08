@@ -251,6 +251,188 @@ class HostEditDialog {
         }
         row ++;
 
+        // 部署通道：SFTP（直连/跳板）/ Agent（relay 拉取，堡垒机禁止转发时使用）
+        Label channelTypeLabel = new Label(Messages.get("host.form.channelType"));
+        RadioButton sftpChannelRadio = new RadioButton(Messages.get("host.form.channelSftp"));
+        RadioButton agentChannelRadio = new RadioButton(Messages.get("host.form.channelAgent"));
+        ToggleGroup channelGroup = new ToggleGroup();
+        sftpChannelRadio.setToggleGroup(channelGroup);
+        agentChannelRadio.setToggleGroup(channelGroup);
+        HBox channelBox = new HBox(15, sftpChannelRadio, agentChannelRadio);
+        gridPane.add(channelTypeLabel, 0, row);
+        gridPane.add(channelBox, 1, row);
+        row ++;
+
+        // ---- 跳板（堡垒机）区：仅 SFTP 通道且勾选时显示 ----
+        Label jumpEnableLabel = new Label(Messages.get("host.form.jumpEnable"));
+        CheckBox jumpEnableCheck = new CheckBox();
+        gridPane.add(jumpEnableLabel, 0, row);
+        gridPane.add(jumpEnableCheck, 1, row);
+        row ++;
+
+        Label jumpHostLabel = new Label(Messages.get("host.form.jumpHost"));
+        TextField jumpHostField = new TextField();
+        gridPane.add(jumpHostLabel, 0, row);
+        gridPane.add(jumpHostField, 1, row);
+        row ++;
+
+        Label jumpPortLabel = new Label(Messages.get("host.form.jumpPort"));
+        TextField jumpPortField = new TextField("22");
+        jumpPortField.setTextFormatter(new TextFormatter<>(new IntegerStringConverter(), 22, change -> {
+            if (change.getControlNewText().isEmpty()) {
+                return change;
+            }
+            try {
+                Integer.parseInt(change.getControlNewText());
+                return change;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }));
+        gridPane.add(jumpPortLabel, 0, row);
+        gridPane.add(jumpPortField, 1, row);
+        row ++;
+
+        Label jumpUsernameLabel = new Label(Messages.get("host.form.jumpUsername"));
+        TextField jumpUsernameField = new TextField();
+        gridPane.add(jumpUsernameLabel, 0, row);
+        gridPane.add(jumpUsernameField, 1, row);
+        row ++;
+
+        Label jumpAuthTypeLabel = new Label(Messages.get("host.form.authType"));
+        RadioButton jumpPasswordAuthRadio = new RadioButton(Messages.get("host.form.authPassword"));
+        RadioButton jumpKeyAuthRadio = new RadioButton(Messages.get("host.form.authKey"));
+        ToggleGroup jumpAuthGroup = new ToggleGroup();
+        jumpPasswordAuthRadio.setToggleGroup(jumpAuthGroup);
+        jumpKeyAuthRadio.setToggleGroup(jumpAuthGroup);
+        HBox jumpAuthBox = new HBox(15, jumpPasswordAuthRadio, jumpKeyAuthRadio);
+        gridPane.add(jumpAuthTypeLabel, 0, row);
+        gridPane.add(jumpAuthBox, 1, row);
+        row ++;
+
+        Label jumpPasswordLabel = new Label(Messages.get("host.form.password"));
+        PasswordField jumpPasswordField = new PasswordField();
+        jumpPasswordField.setMinWidth(300);
+        gridPane.add(jumpPasswordLabel, 0, row);
+        gridPane.add(jumpPasswordField, 1, row);
+        row ++;
+
+        Label jumpKeyPathLabel = new Label(Messages.get("host.form.keyPath"));
+        TextField jumpKeyPathField = new TextField();
+        jumpKeyPathField.setMinWidth(300);
+        Button jumpKeyPathBrowseButton = new Button(Messages.get("host.form.keyPathBrowse"));
+        HBox jumpKeyPathBox = new HBox(8, jumpKeyPathField, jumpKeyPathBrowseButton);
+        gridPane.add(jumpKeyPathLabel, 0, row);
+        gridPane.add(jumpKeyPathBox, 1, row);
+        jumpKeyPathBrowseButton.setOnAction(event -> {
+            FileChooser chooser = new FileChooser();
+            String current = trim(jumpKeyPathField.getText());
+            File startDir = !current.isEmpty() ? new File(current).getParentFile() : null;
+            if (startDir == null || !startDir.isDirectory()) {
+                startDir = new File(System.getProperty("user.home", "."));
+            }
+            chooser.setInitialDirectory(startDir);
+            File chosen = chooser.showOpenDialog(settingsStage);
+            if (chosen != null) {
+                jumpKeyPathField.setText(chosen.getAbsolutePath());
+            }
+        });
+        row ++;
+
+        Label jumpPassphraseLabel = new Label(Messages.get("host.form.passphrase"));
+        PasswordField jumpPassphraseField = new PasswordField();
+        jumpPassphraseField.setMinWidth(300);
+        gridPane.add(jumpPassphraseLabel, 0, row);
+        gridPane.add(jumpPassphraseField, 1, row);
+        row ++;
+
+        // ---- Agent 通道区：仅 Agent 通道时显示 ----
+        Label relayUrlLabel = new Label(Messages.get("host.form.agentRelayUrl"));
+        TextField relayUrlField = new TextField();
+        relayUrlField.setMinWidth(300);
+        relayUrlField.setPromptText("http://relay-host:8765");
+        gridPane.add(relayUrlLabel, 0, row);
+        gridPane.add(relayUrlField, 1, row);
+        row ++;
+
+        Label agentIdLabel = new Label(Messages.get("host.form.agentId"));
+        TextField agentIdField = new TextField();
+        gridPane.add(agentIdLabel, 0, row);
+        gridPane.add(agentIdField, 1, row);
+        row ++;
+
+        Label agentTokenLabel = new Label(Messages.get("host.form.agentToken"));
+        PasswordField agentTokenField = new PasswordField();
+        agentTokenField.setMinWidth(300);
+        gridPane.add(agentTokenLabel, 0, row);
+        gridPane.add(agentTokenField, 1, row);
+        row ++;
+
+        // 通道/跳板/认证方式联动：控制各区块可见性
+        Runnable toggleChannelRows = () -> {
+            boolean agent = agentChannelRadio.isSelected();
+            boolean jumpEnabled = !agent && jumpEnableCheck.isSelected();
+            jumpEnableCheck.setDisable(agent);
+            jumpEnableLabel.setDisable(agent);
+            for (javafx.scene.Node node : new javafx.scene.Node[]{jumpEnableLabel, jumpEnableCheck}) {
+                node.setVisible(!agent);
+                node.setManaged(!agent);
+            }
+            for (javafx.scene.Node node : new javafx.scene.Node[]{jumpHostLabel, jumpHostField,
+                    jumpPortLabel, jumpPortField, jumpUsernameLabel, jumpUsernameField,
+                    jumpAuthTypeLabel, jumpAuthBox, jumpPasswordLabel, jumpPasswordField,
+                    jumpKeyPathLabel, jumpKeyPathBox, jumpPassphraseLabel, jumpPassphraseField}) {
+                node.setVisible(jumpEnabled);
+                node.setManaged(jumpEnabled);
+            }
+            boolean jumpKeyAuth = jumpKeyAuthRadio.isSelected();
+            jumpPasswordLabel.setVisible(jumpEnabled && !jumpKeyAuth);
+            jumpPasswordField.setVisible(jumpEnabled && !jumpKeyAuth);
+            jumpPasswordLabel.setManaged(jumpEnabled && !jumpKeyAuth);
+            jumpPasswordField.setManaged(jumpEnabled && !jumpKeyAuth);
+            jumpKeyPathLabel.setVisible(jumpEnabled && jumpKeyAuth);
+            jumpKeyPathBox.setVisible(jumpEnabled && jumpKeyAuth);
+            jumpKeyPathLabel.setManaged(jumpEnabled && jumpKeyAuth);
+            jumpKeyPathBox.setManaged(jumpEnabled && jumpKeyAuth);
+            jumpPassphraseLabel.setVisible(jumpEnabled && jumpKeyAuth);
+            jumpPassphraseField.setVisible(jumpEnabled && jumpKeyAuth);
+            jumpPassphraseLabel.setManaged(jumpEnabled && jumpKeyAuth);
+            jumpPassphraseField.setManaged(jumpEnabled && jumpKeyAuth);
+            for (javafx.scene.Node node : new javafx.scene.Node[]{relayUrlLabel, relayUrlField,
+                    agentIdLabel, agentIdField, agentTokenLabel, agentTokenField}) {
+                node.setVisible(agent);
+                node.setManaged(agent);
+            }
+        };
+        sftpChannelRadio.setOnAction(event -> toggleChannelRows.run());
+        agentChannelRadio.setOnAction(event -> toggleChannelRows.run());
+        jumpEnableCheck.setOnAction(event -> toggleChannelRows.run());
+        jumpPasswordAuthRadio.setOnAction(event -> toggleChannelRows.run());
+        jumpKeyAuthRadio.setOnAction(event -> toggleChannelRows.run());
+
+        // 编辑模式回填通道/跳板/agent 配置
+        if (isEdit) {
+            agentChannelRadio.setSelected(selectedHost.isAgentChannel());
+            sftpChannelRadio.setSelected(!selectedHost.isAgentChannel());
+            jumpEnableCheck.setSelected(selectedHost.hasJumpConfig());
+            jumpHostField.setText(selectedHost.getJumpHost() == null ? "" : selectedHost.getJumpHost());
+            jumpPortField.setText(selectedHost.getJumpPort() == null || selectedHost.getJumpPort().isBlank()
+                    ? "22" : selectedHost.getJumpPort());
+            jumpUsernameField.setText(selectedHost.getJumpUsername() == null ? "" : selectedHost.getJumpUsername());
+            jumpKeyAuthRadio.setSelected(selectedHost.isJumpKeyAuth());
+            jumpPasswordAuthRadio.setSelected(!selectedHost.isJumpKeyAuth());
+            jumpPasswordField.setText(decryptQuietly(selectedHost.getJumpPassword()));
+            jumpKeyPathField.setText(selectedHost.getJumpPrivateKeyPath() == null ? "" : selectedHost.getJumpPrivateKeyPath());
+            jumpPassphraseField.setText(decryptQuietly(selectedHost.getJumpPassphrase()));
+            relayUrlField.setText(selectedHost.getAgentRelayUrl() == null ? "" : selectedHost.getAgentRelayUrl());
+            agentIdField.setText(selectedHost.getAgentId() == null ? "" : selectedHost.getAgentId());
+            agentTokenField.setText(decryptQuietly(selectedHost.getAgentToken()));
+        } else {
+            sftpChannelRadio.setSelected(true);
+        }
+        toggleChannelRows.run();
+        row ++;
+
         // 编辑模式加载已保存的钩子配置
         EasyHostHookConfig savedHookConfig = null;
         if (isEdit) {
@@ -324,13 +506,37 @@ class HostEditDialog {
             probe.setPassword(passwordField.getText());
             probe.setPrivateKeyPath(trim(keyPathField.getText()));
             probe.setPassphrase(passphraseField.getText());
+            boolean agentChannel = agentChannelRadio.isSelected();
+            boolean jumpEnabled = jumpEnableCheck.isSelected() && !agentChannel;
+            probe.setChannelType(agentChannel
+                    ? HostServerConfig.CHANNEL_TYPE_AGENT : HostServerConfig.CHANNEL_TYPE_SFTP);
+            if (jumpEnabled) {
+                probe.setJumpHost(trim(jumpHostField.getText()));
+                probe.setJumpPort(trim(jumpPortField.getText()));
+                probe.setJumpUsername(trim(jumpUsernameField.getText()));
+                probe.setJumpAuthType(jumpKeyAuthRadio.isSelected()
+                        ? HostServerConfig.AUTH_TYPE_KEY : HostServerConfig.AUTH_TYPE_PASSWORD);
+                probe.setJumpPassword(jumpPasswordField.getText());
+                probe.setJumpPrivateKeyPath(trim(jumpKeyPathField.getText()));
+                probe.setJumpPassphrase(jumpPassphraseField.getText());
+            }
+            probe.setAgentRelayUrl(trim(relayUrlField.getText()));
+            probe.setAgentId(trim(agentIdField.getText()));
+            probe.setAgentToken(agentTokenField.getText());
             testButton.setDisable(true);
             Thread thread = new Thread(() -> {
                 String error = null;
                 try {
-                    com.easy.deploy.core.ssh.EasySshClient sshClient =
-                            com.easy.deploy.util.SpringContextUtil.getBean(com.easy.deploy.core.ssh.EasySshClient.class);
-                    sshClient.closeQuietly(sshClient.openSession(probe));
+                    if (agentChannel) {
+                        com.easy.deploy.core.deploy.channel.RemoteSessionFactory channelFactory =
+                                com.easy.deploy.util.SpringContextUtil.getBean(
+                                        com.easy.deploy.core.deploy.channel.RemoteSessionFactory.class);
+                        error = channelFactory.testAgentChannel(probe);
+                    } else {
+                        com.easy.deploy.core.ssh.EasySshClient sshClient =
+                                com.easy.deploy.util.SpringContextUtil.getBean(com.easy.deploy.core.ssh.EasySshClient.class);
+                        sshClient.closeQuietly(sshClient.openSession(probe));
+                    }
                 } catch (Exception e) {
                     error = rootMessage(e);
                 }
@@ -365,9 +571,18 @@ class HostEditDialog {
             String passphrase = passphraseField.getText();
             String baseDir = trim(baseDirField.getText());
             String backupDir = trim(backupDirField.getText());
+            boolean agentChannel = agentChannelRadio.isSelected();
+            boolean jumpEnabled = jumpEnableCheck.isSelected() && !agentChannel;
+            boolean jumpKeyAuth = jumpKeyAuthRadio.isSelected();
 
             String error = validateHost(env, hostIP, port, username, password, baseDir, backupDir,
                     authType, privateKeyPath);
+            if (error == null) {
+                error = validateChannel(agentChannel, jumpEnabled,
+                        trim(jumpHostField.getText()), trim(jumpPortField.getText()), trim(jumpUsernameField.getText()),
+                        jumpKeyAuth, jumpPasswordField.getText(), trim(jumpKeyPathField.getText()),
+                        trim(relayUrlField.getText()), trim(agentIdField.getText()), agentTokenField.getText());
+            }
             if (error != null) {
                 EasyHostSettingMenu.showAlert(settingsStage, Alert.AlertType.WARNING, Messages.get("host.save.title"), error);
                 return;
@@ -377,11 +592,50 @@ class HostEditDialog {
             try {
                 String storedPassword = keyAuth ? null : RSAUtils.encrypt(password);
                 String storedPassphrase = keyAuth && !passphrase.isEmpty() ? RSAUtils.encrypt(passphrase) : null;
+                String jumpPassword = jumpPasswordField.getText();
+                String storedJumpPassword = jumpEnabled && !jumpKeyAuth && !jumpPassword.isEmpty()
+                        ? RSAUtils.encrypt(jumpPassword) : null;
+                String jumpPassphrase = jumpPassphraseField.getText();
+                String storedJumpPassphrase = jumpEnabled && jumpKeyAuth && !jumpPassphrase.isEmpty()
+                        ? RSAUtils.encrypt(jumpPassphrase) : null;
+                String agentToken = agentTokenField.getText();
+                String storedAgentToken = agentChannel && !agentToken.isEmpty() ? RSAUtils.encrypt(agentToken) : null;
+
+                HostServerConfig config = new HostServerConfig();
+                config.setEnv(env);
+                config.setDisplayName(hostname);
+                config.setIp(hostIP);
+                config.setPort(port);
+                config.setUsername(username);
+                config.setPassword(storedPassword);
+                config.setBaseDir(baseDir);
+                config.setBackupDir(backupDir);
+                config.setAuthType(authType);
+                config.setPrivateKeyPath(privateKeyPath);
+                config.setPassphrase(storedPassphrase);
+                config.setChannelType(agentChannel
+                        ? HostServerConfig.CHANNEL_TYPE_AGENT : HostServerConfig.CHANNEL_TYPE_SFTP);
+                if (jumpEnabled) {
+                    config.setJumpHost(trim(jumpHostField.getText()));
+                    config.setJumpPort(trim(jumpPortField.getText()));
+                    config.setJumpUsername(trim(jumpUsernameField.getText()));
+                    config.setJumpAuthType(jumpKeyAuth
+                            ? HostServerConfig.AUTH_TYPE_KEY : HostServerConfig.AUTH_TYPE_PASSWORD);
+                    config.setJumpPassword(storedJumpPassword);
+                    config.setJumpPrivateKeyPath(trim(jumpKeyPathField.getText()));
+                    config.setJumpPassphrase(storedJumpPassphrase);
+                }
+                if (agentChannel) {
+                    config.setAgentRelayUrl(trim(relayUrlField.getText()));
+                    config.setAgentId(trim(agentIdField.getText()));
+                    config.setAgentToken(storedAgentToken);
+                }
                 if (isEdit) {
-                    multiEnvManager.updateHost(selectedHost.getId(), env, hostname, hostIP, Integer.parseInt(port), username, storedPassword, baseDir, backupDir, authType, privateKeyPath, storedPassphrase);
+                    config.setId(selectedHost.getId());
+                    multiEnvManager.updateHost(config);
                     hostId = selectedHost.getId();
                 } else {
-                    multiEnvManager.addHost(env, hostname, hostIP, Integer.parseInt(port), username, storedPassword, baseDir, backupDir, authType, privateKeyPath, storedPassphrase);
+                    multiEnvManager.addHost(config);
                     // 新增后回查主机ID，用于保存钩子配置
                     hostId = hookConfigStore.findHostId(env, hostIP, username);
                 }
@@ -400,8 +654,8 @@ class HostEditDialog {
             EasyHostSettingMenu.showAlert(this.parentStage, Alert.AlertType.INFORMATION, Messages.get("common.saveSuccess"), isEdit ? Messages.get("host.save.updated") : Messages.get("host.save.added"));
         });
 
-        // 创建场景和设置
-        Scene scene = new Scene(gridPane, 600, 480);
+        // 创建场景和设置（含通道/跳板/Agent 区块后加高）
+        Scene scene = new Scene(gridPane, 640, 660);
 
         Button closeButton = new Button(Messages.get("common.close"));
         closeButton.setOnAction(event -> settingsStage.close()); // 关闭设置窗口
@@ -468,6 +722,69 @@ class HostEditDialog {
             return Messages.get("host.validate.placeholder");
         }
         return null;
+    }
+
+    /**
+     * 校验部署通道相关字段（跳板/Agent），返回第一条错误信息，全部通过返回 null
+     */
+    static String validateChannel(boolean agentChannel, boolean jumpEnabled,
+                                  String jumpHost, String jumpPort, String jumpUsername,
+                                  boolean jumpKeyAuth, String jumpPassword, String jumpKeyPath,
+                                  String relayUrl, String agentId, String agentToken) {
+        if (jumpEnabled) {
+            if (jumpHost.isEmpty()) {
+                return Messages.get("host.validate.jumpHost");
+            }
+            int jumpPortNumber;
+            try {
+                jumpPortNumber = Integer.parseInt(jumpPort);
+            } catch (NumberFormatException e) {
+                return Messages.get("host.validate.jumpPort");
+            }
+            if (jumpPortNumber < 1 || jumpPortNumber > 65535) {
+                return Messages.get("host.validate.jumpPortRange");
+            }
+            if (jumpUsername.isEmpty()) {
+                return Messages.get("host.validate.jumpUsername");
+            }
+            if (jumpKeyAuth) {
+                if (jumpKeyPath == null || jumpKeyPath.isEmpty()) {
+                    return Messages.get("host.validate.jumpKeyPath");
+                }
+            } else if (jumpPassword == null || jumpPassword.isEmpty()) {
+                return Messages.get("host.validate.jumpPassword");
+            }
+        }
+        if (agentChannel) {
+            if (relayUrl.isEmpty()
+                    || !(relayUrl.startsWith("http://") || relayUrl.startsWith("https://"))) {
+                return Messages.get("host.validate.relayUrl");
+            }
+            if (agentId.isEmpty()) {
+                return Messages.get("host.validate.agentId");
+            }
+            if (agentToken == null || agentToken.isEmpty()) {
+                return Messages.get("host.validate.agentToken");
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 解密存储的密文（用于编辑回填），失败或为空返回空串
+     */
+    @SuppressWarnings("deprecation")
+    private static String decryptQuietly(String secret) {
+        if (secret == null || secret.isEmpty()) {
+            return "";
+        }
+        try {
+            String decrypted = RSAUtils.decrypt(secret);
+            return decrypted == null ? "" : decrypted;
+        } catch (Exception e) {
+            log.error(Messages.log("host.log.decryptFailed"), e);
+            return "";
+        }
     }
 
     private static String rootMessage(Throwable e) {

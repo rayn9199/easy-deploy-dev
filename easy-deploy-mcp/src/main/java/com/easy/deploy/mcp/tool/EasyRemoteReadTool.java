@@ -1,7 +1,11 @@
 package com.easy.deploy.mcp.tool;
 
+import com.easy.deploy.core.deploy.channel.RemoteDirEntry;
+import com.easy.deploy.core.deploy.channel.RemoteOperations;
+import com.easy.deploy.core.deploy.channel.RemoteSession;
+import com.easy.deploy.core.deploy.channel.RemoteSessionFactory;
 import com.easy.deploy.core.i18n.Messages;
-import com.easy.deploy.core.deploy.util.SftpUtils;
+import com.easy.deploy.core.deploy.channel.RemoteFileStat;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.mcp.audit.EasyMcpAuditService;
 import com.easy.deploy.mcp.security.EasyMcpSecurityGuard;
@@ -10,8 +14,6 @@ import com.easy.deploy.mcp.service.EasyMcpHostService;
 import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.core.ssh.EasySshExecResult;
 import com.easy.deploy.mcp.support.EasyMcpException;
-import com.jcraft.jsch.ChannelSftp;
-import com.jcraft.jsch.Session;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
@@ -26,11 +28,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Vector;
 
 /**
  * 远程只读工具：列目录、读文件、看日志
- * 所有操作均为只读，不修改远程任何内容
+ * 所有操作均为只读，不修改远程任何内容。
+ * 远程操作经 RemoteSessionFactory 通道抽象（SFTP 或 Agent）。
  */
 @Component
 public class EasyRemoteReadTool {
@@ -44,18 +46,18 @@ public class EasyRemoteReadTool {
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final EasyMcpHostService hostService;
-    private final EasySshClient sshClient;
+    private final RemoteSessionFactory channelFactory;
     private final EasyMcpSecurityGuard securityGuard;
     private final EasyMcpSecurityProperties properties;
     private final EasyMcpAuditService auditService;
 
     public EasyRemoteReadTool(EasyMcpHostService hostService,
-                              EasySshClient sshClient,
+                              RemoteSessionFactory channelFactory,
                               EasyMcpSecurityGuard securityGuard,
                               EasyMcpSecurityProperties properties,
                               EasyMcpAuditService auditService) {
         this.hostService = hostService;
-        this.sshClient = sshClient;
+        this.channelFactory = channelFactory;
         this.securityGuard = securityGuard;
         this.properties = properties;
         this.auditService = auditService;
@@ -101,30 +103,25 @@ public class EasyRemoteReadTool {
     private Map<String, Object> doListRemoteDir(String host, String path) {
         HostServerConfig hostConfig = hostService.resolveHost(host);
         String remotePath = securityGuard.normalizeRemotePath(path);
-        Session session = sshClient.openSession(hostConfig);
-        ChannelSftp sftp = null;
+        RemoteSession session = channelFactory.open(hostConfig);
+        RemoteOperations ops = null;
         try {
-            sftp = sshClient.openSftp(session);
-            Vector<?> entries = sftp.ls(remotePath);
+            ops = session.newChannel();
+            List<RemoteDirEntry> entries = ops.list(remotePath);
             List<Map<String, Object>> files = new ArrayList<>();
             boolean truncated = false;
-            for (Object obj : entries) {
-                ChannelSftp.LsEntry entry = (ChannelSftp.LsEntry) obj;
-                String name = entry.getFilename();
-                if (".".equals(name) || "..".equals(name)) {
-                    continue;
-                }
+            for (RemoteDirEntry entry : entries) {
                 if (files.size() >= LIST_DIR_MAX_ENTRIES) {
                     truncated = true;
                     break;
                 }
                 Map<String, Object> item = new LinkedHashMap<>();
-                item.put("name", name);
-                item.put("isDir", entry.getAttrs().isDir());
-                item.put("size", entry.getAttrs().getSize());
+                item.put("name", entry.getName());
+                item.put("isDir", entry.isDir());
+                item.put("size", entry.getSize());
                 item.put("mtime", TIME_FORMAT.format(
-                        Instant.ofEpochSecond(entry.getAttrs().getMTime()).atZone(ZoneId.systemDefault())));
-                item.put("permissions", entry.getAttrs().getPermissionsString());
+                        Instant.ofEpochSecond(entry.getMtimeSeconds()).atZone(ZoneId.systemDefault())));
+                item.put("permissions", entry.getPermissions());
                 files.add(item);
             }
             Map<String, Object> result = new LinkedHashMap<>();
@@ -140,8 +137,10 @@ public class EasyRemoteReadTool {
         } catch (Exception e) {
             throw new EasyMcpException(Messages.get("mcp.remote.listDirFailed", remotePath, e.getMessage()), e);
         } finally {
-            sshClient.closeQuietly(sftp);
-            sshClient.closeQuietly(session);
+            if (ops != null) {
+                ops.close();
+            }
+            session.close();
         }
     }
 
@@ -149,16 +148,17 @@ public class EasyRemoteReadTool {
         HostServerConfig hostConfig = hostService.resolveHost(host);
         String remotePath = securityGuard.normalizeRemotePath(path);
         int limit = securityGuard.capMaxBytes(maxBytes);
-        Session session = sshClient.openSession(hostConfig);
-        ChannelSftp sftp = null;
+        RemoteSession session = channelFactory.open(hostConfig);
+        RemoteOperations ops = null;
         try {
-            sftp = sshClient.openSftp(session);
-            long remoteSize = SftpUtils.getFileSize(sftp, remotePath);
-            if (remoteSize < 0) {
+            ops = session.newChannel();
+            RemoteFileStat stat = ops.stat(remotePath);
+            if (!stat.exists()) {
                 throw new EasyMcpException(Messages.get("mcp.remote.fileNotFound", remotePath));
             }
+            long remoteSize = stat.getSize();
             byte[] buffer;
-            try (InputStream in = sftp.get(remotePath)) {
+            try (InputStream in = ops.read(remotePath)) {
                 buffer = in.readNBytes(limit + 1);
             }
             boolean truncated = buffer.length > limit;
@@ -183,8 +183,10 @@ public class EasyRemoteReadTool {
         } catch (Exception e) {
             throw new EasyMcpException(Messages.get("mcp.remote.readFileFailed", remotePath, e.getMessage()), e);
         } finally {
-            sshClient.closeQuietly(sftp);
-            sshClient.closeQuietly(session);
+            if (ops != null) {
+                ops.close();
+            }
+            session.close();
         }
     }
 
@@ -192,11 +194,11 @@ public class EasyRemoteReadTool {
         HostServerConfig hostConfig = hostService.resolveHost(host);
         String remotePath = securityGuard.normalizeRemotePath(path);
         int lineCount = securityGuard.capLines(lines);
-        Session session = sshClient.openSession(hostConfig);
+        RemoteSession session = channelFactory.open(hostConfig);
         try {
             String command = "tail -n " + lineCount + " " + EasySshClient.escapeShellArg(remotePath);
             EasySshExecResult execResult =
-                    sshClient.exec(session, command, properties.getSshReadTimeoutMs());
+                    session.exec(command, properties.getSshReadTimeoutMs());
             Map<String, Object> result = new LinkedHashMap<>();
             if (execResult.getExitCode() != 0) {
                 result.put("success", false);
@@ -211,7 +213,7 @@ public class EasyRemoteReadTool {
             }
             return result;
         } finally {
-            sshClient.closeQuietly(session);
+            session.close();
         }
     }
 

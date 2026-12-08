@@ -102,8 +102,20 @@ public class MultiEnvManager {
     public void addHost(String env, String hostname, String hostIP, int hostPort,
                         String username, String password, String baseDir, String backupDir,
                         String authType, String privateKeyPath, String passphrase) {
-        hostDAO.insert(env, hostname, hostIP, hostPort, username, password, baseDir, backupDir,
-                authType, privateKeyPath, passphrase);
+        com.easy.deploy.core.reader.beans.config.HostServerConfig config =
+                new com.easy.deploy.core.reader.beans.config.HostServerConfig();
+        config.setEnv(env);
+        config.setDisplayName(hostname);
+        config.setIp(hostIP);
+        config.setPort(String.valueOf(hostPort));
+        config.setUsername(username);
+        config.setPassword(password);
+        config.setBaseDir(baseDir);
+        config.setBackupDir(backupDir);
+        config.setAuthType(authType);
+        config.setPrivateKeyPath(privateKeyPath);
+        config.setPassphrase(passphrase);
+        hostDAO.insert(config);
     }
 
     /**
@@ -112,8 +124,21 @@ public class MultiEnvManager {
     public void updateHost(int id, String env, String hostname, String hostIP, int hostPort,
                            String username, String password, String baseDir, String backupDir,
                            String authType, String privateKeyPath, String passphrase) {
-        hostDAO.update(id, env, hostname, hostIP, hostPort, username, password, baseDir, backupDir,
-                authType, privateKeyPath, passphrase);
+        com.easy.deploy.core.reader.beans.config.HostServerConfig config =
+                new com.easy.deploy.core.reader.beans.config.HostServerConfig();
+        config.setId(id);
+        config.setEnv(env);
+        config.setDisplayName(hostname);
+        config.setIp(hostIP);
+        config.setPort(String.valueOf(hostPort));
+        config.setUsername(username);
+        config.setPassword(password);
+        config.setBaseDir(baseDir);
+        config.setBackupDir(backupDir);
+        config.setAuthType(authType);
+        config.setPrivateKeyPath(privateKeyPath);
+        config.setPassphrase(passphrase);
+        hostDAO.update(config);
     }
 
     /**
@@ -138,39 +163,14 @@ public class MultiEnvManager {
      * 新增主机 - 接受 HostServerConfig 参数
      */
     public void addHost(com.easy.deploy.core.reader.beans.config.HostServerConfig serverConfig) {
-        addHost(
-            serverConfig.getEnv(),
-            serverConfig.getDisplayName(),
-            serverConfig.getIp(),
-            Integer.parseInt(serverConfig.getPort()),
-            serverConfig.getUsername(),
-            serverConfig.getPassword(),
-            serverConfig.getBaseDir(),
-            serverConfig.getBackupDir(),
-            serverConfig.getAuthType(),
-            serverConfig.getPrivateKeyPath(),
-            serverConfig.getPassphrase()
-        );
+        hostDAO.insert(serverConfig);
     }
 
     /**
      * 更新主机 - 接受 HostServerConfig 参数
      */
     public void updateHost(com.easy.deploy.core.reader.beans.config.HostServerConfig serverConfig) {
-        updateHost(
-            serverConfig.getId(),
-            serverConfig.getEnv(),
-            serverConfig.getDisplayName(),
-            serverConfig.getIp(),
-            Integer.parseInt(serverConfig.getPort()),
-            serverConfig.getUsername(),
-            serverConfig.getPassword(),
-            serverConfig.getBaseDir(),
-            serverConfig.getBackupDir(),
-            serverConfig.getAuthType(),
-            serverConfig.getPrivateKeyPath(),
-            serverConfig.getPassphrase()
-        );
+        hostDAO.update(serverConfig);
     }
 
     /**

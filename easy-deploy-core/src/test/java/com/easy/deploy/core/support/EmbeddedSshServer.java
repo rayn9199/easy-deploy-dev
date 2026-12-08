@@ -1,12 +1,16 @@
 package com.easy.deploy.core.support;
 
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
+import org.apache.sshd.common.channel.ChannelFactory;
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.server.Environment;
 import org.apache.sshd.server.channel.ChannelSession;
+import org.apache.sshd.server.channel.ChannelSessionFactory;
 import org.apache.sshd.server.ExitCallback;
 import org.apache.sshd.server.SshServer;
 import org.apache.sshd.server.command.Command;
+import org.apache.sshd.server.forward.AcceptAllForwardingFilter;
+import org.apache.sshd.server.forward.DirectTcpipFactory;
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 
@@ -43,9 +47,19 @@ public class EmbeddedSshServer implements AutoCloseable {
     private final Path rootDir;
 
     public EmbeddedSshServer(Path hostKeyDir) throws IOException {
+        this(hostKeyDir, false);
+    }
+
+    /**
+     * @param enableForwarding 是否允许 direct-tcpip 转发（模拟堡垒机时开启）
+     */
+    public EmbeddedSshServer(Path hostKeyDir, boolean enableForwarding) throws IOException {
         sshd = SshServer.setUpDefaultServer();
         sshd.setHost("127.0.0.1");
         sshd.setPort(0);
+        if (enableForwarding) {
+            enableDirectTcpipForwarding(sshd);
+        }
         Files.createDirectories(hostKeyDir);
         sshd.setKeyPairProvider(new SimpleGeneratorHostKeyProvider(hostKeyDir.resolve("hostkey.pem")));
         sshd.setPasswordAuthenticator((username, password, session) ->
@@ -56,6 +70,20 @@ public class EmbeddedSshServer implements AutoCloseable {
         sshd.setCommandFactory((session, command) -> new MiniCommand(command, rootDir));
         sshd.start();
         this.port = sshd.getPort();
+    }
+
+    /**
+     * 开启 direct-tcpip 转发：注册 TcpipServerChannel 通道工厂 + 放行转发过滤。
+     * SSHD 默认服务器不带该通道，未注册时 direct-tcpip open 会被拒绝。
+     */
+    private static void enableDirectTcpipForwarding(SshServer server) {
+        List<ChannelFactory> factories = new ArrayList<>(server.getChannelFactories());
+        if (factories.isEmpty()) {
+            factories.add(ChannelSessionFactory.INSTANCE);
+        }
+        factories.add(DirectTcpipFactory.INSTANCE);
+        server.setChannelFactories(factories);
+        server.setForwardingFilter(AcceptAllForwardingFilter.INSTANCE);
     }
 
     public int getPort() {

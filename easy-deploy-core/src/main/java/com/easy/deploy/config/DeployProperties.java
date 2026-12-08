@@ -54,6 +54,11 @@ public class DeployProperties {
      */
     private int backupKeepMinCount = 10;
 
+    /**
+     * Agent 通道等待任务结果的超时时间（秒）
+     */
+    private int agentResultTimeoutSeconds = 120;
+
     // Getter和Setter方法
     public String getUpdateFilePath() {
         return updateFilePath;
@@ -125,5 +130,13 @@ public class DeployProperties {
 
     public void setBackupKeepMinCount(int backupKeepMinCount) {
         this.backupKeepMinCount = backupKeepMinCount;
+    }
+
+    public int getAgentResultTimeoutSeconds() {
+        return agentResultTimeoutSeconds;
+    }
+
+    public void setAgentResultTimeoutSeconds(int agentResultTimeoutSeconds) {
+        this.agentResultTimeoutSeconds = agentResultTimeoutSeconds;
     }
 }

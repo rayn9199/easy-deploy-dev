@@ -158,6 +158,17 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 - **热部署**：支持应用热部署（需服务器支持）
 - **自动备份**：部署前自动创建文件备份（仅备份实际会被覆盖的远程文件）
 
+### 部署通道
+
+每台服务器在设置对话框中选择一种部署通道：
+
+- **SFTP（默认，直连或经跳板）**：经典路径，SSH 直连 + SFTP 上传。目标机只能经堡垒机（跳板）到达时，在服务器设置中勾选"通过堡垒机（跳板）连接"并填写堡垒机地址与凭据——EasyDeploy 先连堡垒机，再经 `direct-tcpip` 通道串联到目标机（等价 ProxyJump 语义），无需安装任何 agent。堡垒机与目标机独立认证（各自支持密码/私钥），且都经过主机密钥校验（TOFU）：新密钥首次确认，密钥变更拒绝连接。适用于堡垒机允许 TCP 转发的场景（多数 SSH 网关与云堡垒机都支持）。
+- **Agent（拉取模式，面向隔离网络）**：目标机完全不可直连（堡垒机仅提供交互菜单、禁止转发，或目标网段隔离）时使用。一个零依赖 jar（`easy-deploy-agent`，JRE 8+ 可运行）提供两个角色：
+  - **Relay**（轻量任务队列）：部署在桌面端与目标网络双方可达的位置（典型：堡垒机或制品服务器）：`java -jar easy-deploy-agent.jar relay --port 8765 --token <共享密钥>`
+  - **Agent**（拉取执行端）：部署在目标机，定期向 relay 拉取任务并回报：`java -jar easy-deploy-agent.jar agent --relay http://relay:8765 --token <共享密钥> --id agent-1 --roots /data/app,/data/backup`
+
+  服务器设置中选择"Agent（relay 拉取）"，填写 relay 地址、agent 标识与 relay 令牌。部署、增量同步、备份、回滚与 SFTP 完全一致——每个远程操作转换为 relay 任务由 agent 本地执行。文件操作被限制在 agent 的 `--roots` 白名单目录内，命令仅限白名单（`md5sum`、`cp`、`rm`、`mkdir`、`retransform.sh`、`tail`）；MCP 远程读取工具在 agent 主机上同样受 `--roots` 限制。Relay 任务仅存内存（已完成任务保留 30 分钟），重启丢弃，重新部署即可重建；一个 relay 可挂多个 agent，agent 标识即地址。
+
 ### 备份管理
 
 - **查看发布记录**：查看历史部署记录
@@ -226,6 +237,7 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 | `upload-concurrency` | 4 | 单台服务器的上传/检测并发连接数 |
 | `backup-retention-days` | 30 | 超过该天数的备份任务可被清理 |
 | `backup-keep-min-count` | 10 | 每台服务器始终保留的最近任务数 |
+| `agent-result-timeout-seconds` | 120 | 等待 agent 任务结果的超时时间 |
 
 ## 安全特性
 
@@ -341,8 +353,9 @@ easy-deploy-dev/                  # 多模块 Maven 工程
 │       │   ├── ui/               # 用户界面
 │       │   └── ...               # 应用入口（EasyDeployApplication）
 │       └── resources/            # 配置文件和资源
-└── easy-deploy-mcp/              # MCP Server（向 AI Agent 暴露部署能力）
-    └── src/main/java/com/easy/deploy/mcp/
+├── easy-deploy-mcp/              # MCP Server（向 AI Agent 暴露部署能力）
+│   └── src/main/java/com/easy/deploy/mcp/
+└── easy-deploy-agent/            # 独立 relay + 部署 agent（零依赖，JRE 8+）
         ├── tool/                 # MCP 工具定义
         ├── service/              # 主机解析等
         ├── security/             # 安全护栏（路径黑名单、限额）

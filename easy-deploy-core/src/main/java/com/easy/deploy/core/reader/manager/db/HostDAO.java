@@ -22,6 +22,12 @@ import java.util.Map;
 @Repository
 public class HostDAO extends BaseDAO {
 
+    /** 全部列名（SELECT 与 mapRow 保持一致） */
+    private static final String COLUMNS = "id, env, ip, port, display_name, username, password, " +
+            "server_base_dir, backup_dir, auth_type, private_key_path, passphrase, channel_type, " +
+            "jump_host, jump_port, jump_username, jump_auth_type, jump_password, " +
+            "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token";
+
     private static HostDAO INSTANCE;
 
     /**
@@ -49,8 +55,7 @@ public class HostDAO extends BaseDAO {
      */
     public Map<String, MultiEnvHostServerConfig> findAllGroupByEnv() {
         Map<String, MultiEnvHostServerConfig> result = new HashMap<>();
-        String sql = "SELECT id, env, ip, port, display_name, username, password, " +
-                     "server_base_dir, backup_dir, auth_type, private_key_path, passphrase FROM easy_host";
+        String sql = "SELECT " + COLUMNS + " FROM easy_host";
 
         List<HostServerConfig> hosts = queryList(sql, HostDAO::mapRow);
 
@@ -72,8 +77,7 @@ public class HostDAO extends BaseDAO {
      * 按环境查询主机列表
      */
     public List<HostServerConfig> findByEnv(String env) {
-        String sql = "SELECT id, env, ip, port, display_name, username, password, " +
-                     "server_base_dir, backup_dir, auth_type, private_key_path, passphrase FROM easy_host WHERE env = ?";
+        String sql = "SELECT " + COLUMNS + " FROM easy_host WHERE env = ?";
         return queryList(sql, HostDAO::mapRow, env);
     }
 
@@ -102,6 +106,17 @@ public class HostDAO extends BaseDAO {
             config.setAuthType(rs.getString("auth_type"));
             config.setPrivateKeyPath(rs.getString("private_key_path"));
             config.setPassphrase(rs.getString("passphrase"));
+            config.setChannelType(rs.getString("channel_type"));
+            config.setJumpHost(rs.getString("jump_host"));
+            config.setJumpPort(rs.getString("jump_port"));
+            config.setJumpUsername(rs.getString("jump_username"));
+            config.setJumpAuthType(rs.getString("jump_auth_type"));
+            config.setJumpPassword(rs.getString("jump_password"));
+            config.setJumpPrivateKeyPath(rs.getString("jump_private_key_path"));
+            config.setJumpPassphrase(rs.getString("jump_passphrase"));
+            config.setAgentRelayUrl(rs.getString("agent_relay_url"));
+            config.setAgentId(rs.getString("agent_id"));
+            config.setAgentToken(rs.getString("agent_token"));
             return config;
         } catch (Exception e) {
             throw new RuntimeException(e);
@@ -111,27 +126,38 @@ public class HostDAO extends BaseDAO {
     /**
      * 新增主机
      */
-    public void insert(String env, String hostname, String ip, int port,
-                       String username, String password, String baseDir, String backupDir,
-                       String authType, String privateKeyPath, String passphrase) {
+    public void insert(HostServerConfig config) {
         String sql = "INSERT INTO easy_host(env, ip, port, display_name, username, " +
-                     "password, server_base_dir, backup_dir, auth_type, private_key_path, passphrase) " +
-                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        executeUpdate(sql, env, ip, String.valueOf(port), hostname, username, password, baseDir, backupDir,
-                authType, privateKeyPath, passphrase);
+                     "password, server_base_dir, backup_dir, auth_type, private_key_path, passphrase, " +
+                     "channel_type, jump_host, jump_port, jump_username, jump_auth_type, jump_password, " +
+                     "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token) " +
+                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        executeUpdate(sql, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
+                config.getUsername(), config.getPassword(), config.getBaseDir(), config.getBackupDir(),
+                config.getAuthType(), config.getPrivateKeyPath(), config.getPassphrase(),
+                config.getChannelType(), config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
+                config.getJumpAuthType(), config.getJumpPassword(), config.getJumpPrivateKeyPath(),
+                config.getJumpPassphrase(), config.getAgentRelayUrl(), config.getAgentId(),
+                config.getAgentToken());
     }
 
     /**
      * 更新主机
      */
-    public void update(int id, String env, String hostname, String ip, int port,
-                       String username, String password, String baseDir, String backupDir,
-                       String authType, String privateKeyPath, String passphrase) {
+    public void update(HostServerConfig config) {
         String sql = "UPDATE easy_host SET env=?, ip=?, port=?, display_name=?, " +
                      "username=?, password=?, server_base_dir=?, backup_dir=?, " +
-                     "auth_type=?, private_key_path=?, passphrase=? WHERE id=?";
-        executeUpdate(sql, env, ip, String.valueOf(port), hostname, username, password, baseDir, backupDir,
-                authType, privateKeyPath, passphrase, id);
+                     "auth_type=?, private_key_path=?, passphrase=?, channel_type=?, " +
+                     "jump_host=?, jump_port=?, jump_username=?, jump_auth_type=?, jump_password=?, " +
+                     "jump_private_key_path=?, jump_passphrase=?, agent_relay_url=?, agent_id=?, agent_token=? " +
+                     "WHERE id=?";
+        executeUpdate(sql, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
+                config.getUsername(), config.getPassword(), config.getBaseDir(), config.getBackupDir(),
+                config.getAuthType(), config.getPrivateKeyPath(), config.getPassphrase(),
+                config.getChannelType(), config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
+                config.getJumpAuthType(), config.getJumpPassword(), config.getJumpPrivateKeyPath(),
+                config.getJumpPassphrase(), config.getAgentRelayUrl(), config.getAgentId(),
+                config.getAgentToken(), config.getId());
     }
 
     /**
