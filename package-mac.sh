@@ -39,6 +39,11 @@ fi
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 java -version
+JAVA_MAJOR="$(java -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | head -n 1)"
+if [[ -z "$JAVA_MAJOR" || "$JAVA_MAJOR" -lt 21 ]]; then
+    echo "错误：需要 JDK 21 或更高版本，当前为 ${JAVA_MAJOR:-未知}。请设置 JAVA_HOME 为 JDK 21 的安装路径"
+    exit 1
+fi
 
 # [2/4] Maven
 echo
@@ -55,12 +60,22 @@ else
 fi
 
 # 从 pom 读取版本号（与 Maven 项目保持一致）
-APP_VERSION="$("$MVN" -q help:evaluate -Dexpression=project.version -DforceStdout 2>/dev/null | tail -n 1)"
-APP_VERSION="${APP_VERSION:-0.1}"
+# help:evaluate 失败时（如镜像仓库无法解析 maven-help-plugin）会输出错误文本，
+# 必须用 grep 过滤出合法版本号，否则垃圾内容会被带进 jpackage 参数
+APP_VERSION="$("$MVN" -q help:evaluate -Dexpression=project.version -DforceStdout 2>/dev/null | grep -E '^[0-9][0-9A-Za-z._-]*$' | tail -n 1 || true)"
+if [[ -z "$APP_VERSION" ]]; then
+    echo "警告：无法从 Maven 读取版本号，使用默认值 0.1"
+    APP_VERSION="0.1"
+fi
 MAIN_JAR="easy-deploy-${APP_VERSION}.jar"
 echo "版本号：$APP_VERSION"
 
 "$MVN" clean package -DskipTests
+
+if [[ ! -f "$ROOT_DIR/easy-deploy-app/target/$MAIN_JAR" ]]; then
+    echo "错误：找不到 easy-deploy-app/target/$MAIN_JAR（版本号读取有误，请检查 mvn help:evaluate 是否可用）"
+    exit 1
+fi
 
 # [3/4] 图标：从 app_icon.png 生成 .icns
 echo
