@@ -49,7 +49,7 @@ class EasyFileDeployerTest {
         EasySshClient.setUnknownHostKeyCallback((host, alg, fp) -> true);
 
         server = new EmbeddedSshServer(tempDir.resolve("server"));
-        backupDir = Files.createDirectories(tempDir.resolve("backup"));
+        backupDir = Files.createDirectories(server.getRoot().resolve("backup"));
 
         SQLiteDataSource dataSource = new SQLiteDataSource();
         dataSource.setUrl("jdbc:sqlite:" + tempDir.resolve("setting.db"));
@@ -79,7 +79,7 @@ class EasyFileDeployerTest {
     @org.junit.jupiter.api.BeforeEach
     void resetState() throws Exception {
         // 每个用例独立的远端目录与备份账本，避免互相影响
-        remoteDir = Files.createDirectories(tempDir.resolve("remote" + System.nanoTime()));
+        remoteDir = Files.createDirectories(server.getRoot().resolve("remote" + System.nanoTime()));
         dbManager.update("DELETE FROM easy_backup_file_list");
         dbManager.update("DELETE FROM easy_backup_task");
     }
@@ -119,7 +119,7 @@ class EasyFileDeployerTest {
         Files.createDirectories(existing.getParent());
         Files.writeString(existing, "old-content");
 
-        HostServerConfig host = server.hostConfig(remoteDir.toString(), backupDir.toString());
+        HostServerConfig host = server.hostConfig(server.sftpPath(remoteDir), server.sftpPath(backupDir));
         deployAndWait(files, host);
 
         // 远端内容已更新
@@ -149,7 +149,7 @@ class EasyFileDeployerTest {
     @Test
     void secondDeploySkipsUnchangedFiles() throws Exception {
         List<EasyDeployFile> files = localFiles(5, "same");
-        HostServerConfig host = server.hostConfig(remoteDir.toString(), backupDir.toString());
+        HostServerConfig host = server.hostConfig(server.sftpPath(remoteDir), server.sftpPath(backupDir));
         deployAndWait(files, host);
 
         Integer fileRowsBefore = dbManager.getJdbcTemplate()

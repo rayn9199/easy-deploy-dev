@@ -43,9 +43,9 @@ class EasyBackupManagerTest {
         EasySshClient.setUnknownHostKeyCallback((host, alg, fp) -> true);
 
         server = new EmbeddedSshServer(tempDir.resolve("server"));
-        remoteDir = Files.createDirectories(tempDir.resolve("remote"));
-        backupDir = Files.createDirectories(tempDir.resolve("backup"));
-        host = server.hostConfig(remoteDir.toString(), backupDir.toString());
+        remoteDir = Files.createDirectories(server.getRoot().resolve("remote"));
+        backupDir = Files.createDirectories(server.getRoot().resolve("backup"));
+        host = server.hostConfig(server.sftpPath(remoteDir), server.sftpPath(backupDir));
 
         SQLiteDataSource dataSource = new SQLiteDataSource();
         dataSource.setUrl("jdbc:sqlite:" + tempDir.resolve("setting.db"));
@@ -56,12 +56,12 @@ class EasyBackupManagerTest {
         dbManager.updateWithParams(
                 "INSERT INTO easy_host (env, ip, port, username, password, server_base_dir, backup_dir) VALUES (?,?,?,?,?,?,?)",
                 "dev", host.getIp(), host.getPort(), host.getUsername(), host.getPassword(),
-                remoteDir.toString(), backupDir.toString());
+                server.sftpPath(remoteDir), server.sftpPath(backupDir));
         // 保留策略测试使用独立用户名，与其他用例的任务隔离
         dbManager.updateWithParams(
                 "INSERT INTO easy_host (env, ip, port, username, password, server_base_dir, backup_dir) VALUES (?,?,?,?,?,?,?)",
                 "dev", host.getIp(), host.getPort(), "cleaner", host.getPassword(),
-                remoteDir.toString(), backupDir.toString());
+                server.sftpPath(remoteDir), server.sftpPath(backupDir));
 
         sshClient = new EasySshClient();
         backupManager = new EasyBackupManager();
@@ -91,18 +91,18 @@ class EasyBackupManagerTest {
     @Test
     void restoreFullTaskRestoresModifiedAndDeletesNewFiles() throws Exception {
         // 覆盖文件：远端当前值 v2，备份里是 v1
-        String sourceA = remoteDir.resolve("a.txt").toString();
+        String sourceA = server.sftpPath(remoteDir.resolve("a.txt"));
         Path backupCopy = backupDir.resolve("u/2024-01-01/000000000/a.txt");
         Files.createDirectories(backupCopy.getParent());
         Files.writeString(backupCopy, "v1");
         Files.writeString(remoteDir.resolve("a.txt"), "v2");
         // 新增文件：远端存在，回滚应删除
-        String sourceB = remoteDir.resolve("b.txt").toString();
+        String sourceB = server.sftpPath(remoteDir.resolve("b.txt"));
         Files.writeString(remoteDir.resolve("b.txt"), "brand new");
 
         String taskId = newTask(EmbeddedSshServer.USERNAME, System.currentTimeMillis());
-        addFileRow(taskId, sourceA, backupCopy.toString(), false);
-        addFileRow(taskId, sourceB, backupDir.resolve("u/2024-01-01/000000000/b.txt").toString(), true);
+        addFileRow(taskId, sourceA, server.sftpPath(backupCopy), false);
+        addFileRow(taskId, sourceB, server.sftpPath(backupDir.resolve("u/2024-01-01/000000000/b.txt")), true);
 
         EasyBackupManager.RestoreResult result = backupManager.restore(taskId);
 
@@ -113,8 +113,8 @@ class EasyBackupManagerTest {
 
     @Test
     void restorePartialOnlyTouchesSelectedFiles() throws Exception {
-        String sourceA = remoteDir.resolve("p-a.txt").toString();
-        String sourceB = remoteDir.resolve("p-b.txt").toString();
+        String sourceA = server.sftpPath(remoteDir.resolve("p-a.txt"));
+        String sourceB = server.sftpPath(remoteDir.resolve("p-b.txt"));
         Path backupCopyA = backupDir.resolve("u/2024-01-02/000000000/p-a.txt");
         Files.createDirectories(backupCopyA.getParent());
         Files.writeString(backupCopyA, "orig-a");
@@ -122,8 +122,8 @@ class EasyBackupManagerTest {
         Files.writeString(remoteDir.resolve("p-b.txt"), "new-b");
 
         String taskId = newTask(EmbeddedSshServer.USERNAME, System.currentTimeMillis());
-        addFileRow(taskId, sourceA, backupCopyA.toString(), false);
-        addFileRow(taskId, sourceB, backupDir.resolve("u/2024-01-02/000000000/p-b.txt").toString(), true);
+        addFileRow(taskId, sourceA, server.sftpPath(backupCopyA), false);
+        addFileRow(taskId, sourceB, server.sftpPath(backupDir.resolve("u/2024-01-02/000000000/p-b.txt")), true);
 
         EasyBackupManager.RestoreResult result = backupManager.restore(taskId, List.of(sourceA));
 
@@ -141,11 +141,11 @@ class EasyBackupManagerTest {
         for (int i = 0; i < 12; i++) {
             // 独立用户名：与其他用例的任务隔离（保留策略按主机分组）
             taskIds[i] = newTask("cleaner", old + i);
-            String source = remoteDir.resolve("clean-" + i + ".txt").toString();
+            String source = server.sftpPath(remoteDir.resolve("clean-" + i + ".txt"));
             Path backupCopy = backupDir.resolve("cleaner/2024-01-01/t" + i + "/clean-" + i + ".txt");
             Files.createDirectories(backupCopy.getParent());
             Files.writeString(backupCopy, "x");
-            addFileRow(taskIds[i], source, backupCopy.toString(), false);
+            addFileRow(taskIds[i], source, server.sftpPath(backupCopy), false);
         }
 
         backupManager.cleanExpiredBackups();
