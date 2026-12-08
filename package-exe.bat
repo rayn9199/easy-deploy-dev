@@ -75,7 +75,7 @@ call jpackage --type app-image ^
     --name EasyDeploy ^
     --input easy-deploy-app\target ^
     --main-jar easy-deploy-%APP_VERSION%.jar ^
-    --main-class com.easy.deploy.EasyDeployApplication ^
+    --main-class org.springframework.boot.loader.launch.JarLauncher ^
     --app-version %APP_VERSION% ^
     --java-options "-Dfile.encoding=UTF-8" ^
     --icon easy-deploy-app\src\main\resources\icons\app_icon.ico

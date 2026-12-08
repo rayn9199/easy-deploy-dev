@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT_DIR="$(pwd)"
 APP_NAME="EasyDeploy"
-MAIN_CLASS="com.easy.deploy.EasyDeployApplication"
+MAIN_CLASS="org.springframework.boot.loader.launch.JarLauncher"
 TYPE="app-image"
 if [[ "${1:-}" == "dmg" ]]; then
     TYPE="dmg"
