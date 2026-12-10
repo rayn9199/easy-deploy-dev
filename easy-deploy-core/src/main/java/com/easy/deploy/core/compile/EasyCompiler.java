@@ -229,7 +229,30 @@ public class EasyCompiler {
             }
         }
         entries.removeIf(e -> e == null || e.isBlank());
-        return new ArrayList<>(entries);
+        return expandWildcardEntries(new ArrayList<>(entries));
+    }
+
+    /**
+     * 展开 classpath 中的目录通配符（lib/*）。通配符展开由 java/javac 的 C 启动器在解析命令行 argv 时完成，
+     * 而 javac 从 @argfile 读取参数时不经过启动器，通配符不会被展开，必须显式列出目录下的 jar。
+     */
+    static List<String> expandWildcardEntries(List<String> entries) {
+        List<String> result = new ArrayList<>();
+        for (String entry : entries) {
+            if (entry.endsWith("*")) {
+                File dir = new File(entry.substring(0, entry.length() - 1));
+                File[] jars = dir.listFiles((d, name) -> name.endsWith(".jar") || name.endsWith(".zip"));
+                if (jars != null) {
+                    Arrays.sort(jars, Comparator.comparing(File::getName));
+                    for (File jar : jars) {
+                        result.add(jar.getAbsolutePath());
+                    }
+                }
+            } else {
+                result.add(entry);
+            }
+        }
+        return result;
     }
 
     /**
