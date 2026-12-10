@@ -83,9 +83,9 @@ To add or change text, see [docs/i18n.md](docs/i18n.md).
 ### First use
 
 1. On first start, the app asks you to add a repository. Choose a local Git or SVN working copy. The type is detected for you.
-2. Open **设置 (Settings) → 服务器管理 (Server management)**. Create an environment group, then add a server: IP, port, user name, password, project root directory, and backup directory.
-3. Optional: set a pre-deploy hook, a post-deploy hook, the hook timeout, and the incremental sync switch for each server.
-4. In the main window, select files, select a server, and click **发布 (Deploy)**.
+2. Open **设置 (Settings) → 服务器管理 (Server management)**. Create an environment, then add a server on the **Connection** and **Deployment & hooks** tabs. Browsing environments does not change the deployment target; click **Use for deploy** to switch it explicitly. You can test the connection before saving, or save a temporarily unreachable server.
+3. Optional: expand the advanced deployment options to set a pre-deploy hook, a post-deploy hook, the hook timeout, and the incremental sync switch for each server.
+4. In the main window, choose the target environment, select files and one or more servers, then click **发布 (Deploy)**. The selection count is preserved across refreshes and environment switches.
    Click **仅打包 (Package only)** to build a zip without deploying.
 
 ## How a deployment works

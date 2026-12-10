@@ -1,180 +1,308 @@
 package com.easy.deploy.ui.component;
 
+import com.easy.deploy.core.global.event.bean.EasyResult;
+import com.easy.deploy.core.global.event.constant.EasyEventConstant;
+import com.easy.deploy.core.global.event.manager.EasyNoticeEventManager;
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
+import com.easy.deploy.ui.component.common.EasyTableStyles;
+import com.easy.deploy.util.SpringContextUtil;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.CheckBoxTableCell;
 import javafx.scene.control.cell.PropertyValueFactory;
-import com.easy.deploy.core.global.event.constant.EasyEventConstant;
-import com.easy.deploy.core.global.event.bean.EasyResult;
-import com.easy.deploy.core.global.event.manager.EasyNoticeEventManager;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-/**
- * 服务器列表
- */
 public class EasyServerHostPan {
+    private final ConfigRegistry configRegistry;
+    private final MultiEnvManager multiEnvManager;
+    private final ObservableList<HostServerConfig> obsHostList = FXCollections.observableArrayList();
+    private final Map<String, BooleanProperty> selectionProperties = new LinkedHashMap<>();
+    private final Map<String, Set<String>> selectedHostIdsByEnv = new HashMap<>();
+    private final ComboBox<String> environmentComboBox = new ComboBox<>();
+    private final Label selectionSummaryLabel = new Label();
+    private final Button manageHostsButton = new Button(Messages.get("main.configureServers"));
+    private final CheckBox selectAllCheckBox = new CheckBox();
+
     private TableView<HostServerConfig> tableView;
-
-    private CheckBox selectAllCheckBox;
-
-    // 用 Map 存储复选框状态
-    private final Map<HostServerConfig, BooleanProperty> selectionMap = new HashMap<>();
-
-    private ObservableList<HostServerConfig> obsHostList = FXCollections.observableArrayList();
+    private String displayedEnv;
+    private boolean updatingSelection;
+    private boolean updatingEnvironment;
+    private Runnable manageHostsAction = () -> { };
 
     public EasyServerHostPan() {
+        this(SpringContextUtil.getBean(ConfigRegistry.class), SpringContextUtil.getBean(MultiEnvManager.class));
+    }
+
+    EasyServerHostPan(ConfigRegistry configRegistry, MultiEnvManager multiEnvManager) {
+        this.configRegistry = configRegistry;
+        this.multiEnvManager = multiEnvManager;
         EasyNoticeEventManager.addListener(event -> {
-            Object source = event.getSource();
-            if (source instanceof EasyResult) {
-                EasyResult result = (EasyResult) source;
-                if (EasyEventConstant.EASY_RESULT_HOST_REFRESH.equals(result.getType()) && result.isSuccess()) {
-                    refresh();
-                }
+            if (event.getSource() instanceof EasyResult result
+                    && EasyEventConstant.EASY_RESULT_HOST_REFRESH.equals(result.getType()) && result.isSuccess()) {
+                refresh();
             }
         });
     }
 
     public void show() {
-        // 创建 TableView
-        this.tableView = new TableView<>();
-        this.tableView.setItems(this.obsHostList);
+        environmentComboBox.setPromptText(Messages.get("main.noEnvironment"));
+        environmentComboBox.setMaxWidth(Double.MAX_VALUE);
+        environmentComboBox.setOnAction(event -> switchEnvironment());
+        manageHostsButton.setOnAction(event -> manageHostsAction.run());
+        selectAllCheckBox.setAccessibleText(Messages.get("main.selectAllServers"));
+        selectAllCheckBox.setOnAction(event -> selectAll());
+
+        tableView = new TableView<>();
+        tableView.setItems(obsHostList);
         tableView.setEditable(true);
-        this.tableView.setStyle("-fx-focus-color: transparent;");
+        tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
+        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
-        TableColumn<HostServerConfig, String> displayNameColumn = new TableColumn<>("name");
-        displayNameColumn.setCellValueFactory(new PropertyValueFactory<>("displayName"));
-        displayNameColumn.setMinWidth(100);
-        displayNameColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
-
-        TableColumn<HostServerConfig, String> ipColumn = new TableColumn<>("ip");
-        ipColumn.setCellValueFactory(new PropertyValueFactory<>("ip"));
-        ipColumn.setMinWidth(100);
-        ipColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
-
-        TableColumn<HostServerConfig, String> usernameColumn = new TableColumn<>("username");
-        usernameColumn.setCellValueFactory(new PropertyValueFactory<>("username"));
-        usernameColumn.setMinWidth(100);
-        usernameColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
-
-        // 创建 Select 列（带复选框）
-        TableColumn<HostServerConfig, Boolean> selectColumn = new TableColumn<>("");
-        selectColumn.setCellValueFactory(cellData -> {
-            HostServerConfig host = cellData.getValue();
-            return selectionMap.get(host);
-        }); // 绑定布尔属性
-        selectColumn.setCellFactory(CheckBoxTableCell.forTableColumn(selectColumn)); // 使用 CheckBoxTableCell
+        TableColumn<HostServerConfig, Boolean> selectColumn = new TableColumn<>(Messages.get("main.select"));
+        selectColumn.setCellValueFactory(cellData -> selectionProperties.get(stableHostId(cellData.getValue())));
+        selectColumn.setCellFactory(CheckBoxTableCell.forTableColumn(selectColumn));
         selectColumn.setEditable(true);
-        selectColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
+        selectColumn.setGraphic(selectAllCheckBox);
+        selectColumn.setSortable(false);
+        selectColumn.setPrefWidth(72);
 
-        this.selectAllCheckBox = new CheckBox("");
-        selectColumn.setGraphic(this.selectAllCheckBox);
-        this.selectAllCheckBox.selectedProperty().addListener((observable, oldValue, newValue) -> {
-            Set<HostServerConfig> keys = this.selectionMap.keySet();
-            for (HostServerConfig host : keys) {
-                this.selectionMap.get(host).set(newValue);
-            }
-        });
-
-        tableView.setRowFactory(tv -> new TableRow<HostServerConfig>() {
+        TableColumn<HostServerConfig, String> displayNameColumn = new TableColumn<>(Messages.get("host.column.name"));
+        displayNameColumn.setCellValueFactory(new PropertyValueFactory<>("displayName"));
+        displayNameColumn.setCellFactory(column -> new javafx.scene.control.TableCell<>() {
             @Override
-            protected void updateItem(HostServerConfig config, boolean empty) {
-                super.updateItem(config, empty);
-                // 如果该行不为空，并且满足某种条件
-                if (config != null && !empty) {
-                    // delete把文字设置成红色
-//                    if (logFile.getAction() == EasyCommitActionEnum.DELETE) {
-////                        setStyle("-fx-background-color: #fc9797;");
-//                    } else {
-//                        setStyle(""); // 清除样式
-//                    }
-                    // 悬停效果：鼠标移到行上时动态修改样式
-                    setOnMouseEntered(event -> {
-                        // 鼠标移出后恢复原样
-                        setStyle("-fx-background-color: rgb(204,231,254);-fx-border-width: 0 0 0 0;");
-                    });
-
-                    setOnMouseExited(event -> {
-                        if (!isSelected()) {
-                            setStyle("-fx-border-width: 0 0 0 0;");
-                        }
-                    });
-
-                    selectedProperty().addListener((obs, wasSelected, isNowSelected) -> {
-                        if (isNowSelected) {
-                            setStyle("-fx-background-color: rgb(204,231,254);");
-                        } else {
-                            setStyle("");
-                        }
-                    });
-
-
-                } else {
-                    // 清除样式
-                    setStyle("");
-                }
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                HostServerConfig host = empty ? null : getTableView().getItems().get(getIndex());
+                setText(host == null ? null : displayName(host));
             }
         });
 
-        // 将列添加到 TableView 中
-        tableView.getColumns().addAll(selectColumn, ipColumn, displayNameColumn, usernameColumn);
+        TableColumn<HostServerConfig, String> addressColumn = new TableColumn<>(Messages.get("main.serverAddress"));
+        addressColumn.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(hostAddress(cellData.getValue())));
+
+        TableColumn<HostServerConfig, String> channelColumn = new TableColumn<>(Messages.get("host.column.channel"));
+        channelColumn.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(
+                cellData.getValue().isAgentChannel() ? "Agent" : "SFTP"));
+
+        tableView.getColumns().setAll(selectColumn, displayNameColumn, addressColumn, channelColumn);
+        selectionSummaryLabel.getStyleClass().add("server-selection-summary");
+        refresh();
     }
 
-    // 创建一组表格的数据 (ObservableList)
     public void refresh() {
-        MultiEnvHostServerConfig currentEnv = com.easy.deploy.util.SpringContextUtil.getBean(MultiEnvManager.class).getCurrentEnv();
-        if (currentEnv == null) {
+        configRegistry.refresh();
+        multiEnvManager.refresh();
+        refreshEnvironmentChoices();
+        renderCurrentEnvironment();
+    }
+
+    private void refreshEnvironmentChoices() {
+        updatingEnvironment = true;
+        try {
+            environmentComboBox.getItems().setAll(configRegistry.getHostServerConfigMap().keySet());
+            MultiEnvHostServerConfig currentEnv = multiEnvManager.getCurrentEnv();
+            environmentComboBox.getSelectionModel().select(currentEnv == null ? null : currentEnv.getEnv());
+        } finally {
+            updatingEnvironment = false;
+        }
+    }
+
+    private void renderCurrentEnvironment() {
+        MultiEnvHostServerConfig currentEnv = multiEnvManager.getCurrentEnv();
+        displayedEnv = currentEnv == null ? null : currentEnv.getEnv();
+        List<HostServerConfig> hosts = currentEnv == null || currentEnv.getHostServerConfigList() == null
+                ? List.of() : currentEnv.getHostServerConfigList();
+        Set<String> selectedIds = selectedHostIdsByEnv.computeIfAbsent(displayedEnv, key -> new HashSet<>());
+        Set<String> availableIds = new HashSet<>();
+        for (HostServerConfig host : hosts) {
+            availableIds.add(stableHostId(host));
+        }
+        int removedSelections = selectedIds.size();
+        selectedIds.retainAll(availableIds);
+        removedSelections -= selectedIds.size();
+
+        updatingSelection = true;
+        try {
+            selectionProperties.clear();
+            obsHostList.setAll(hosts);
+            for (HostServerConfig host : hosts) {
+                String hostId = stableHostId(host);
+                BooleanProperty selected = new SimpleBooleanProperty(selectedIds.contains(hostId));
+                selected.addListener((observable, oldValue, newValue) -> {
+                    if (updatingSelection) {
+                        return;
+                    }
+                    if (newValue) {
+                        selectedIds.add(hostId);
+                    } else {
+                        selectedIds.remove(hostId);
+                    }
+                    updateSelectionState();
+                });
+                selectionProperties.put(hostId, selected);
+            }
+        } finally {
+            updatingSelection = false;
+        }
+        updateSelectionState(removedSelections);
+        updateEmptyPlaceholder();
+    }
+
+    private void switchEnvironment() {
+        if (updatingEnvironment) {
             return;
         }
-        this.selectionMap.clear();
-        List<HostServerConfig> hostServerConfigList = currentEnv.getHostServerConfigList();
-        // 设置表格的数据源
-        this.obsHostList.setAll(hostServerConfigList);
-        for (HostServerConfig host : this.obsHostList) {
-            BooleanProperty simpleBooleanProperty = new SimpleBooleanProperty(false);
-            this.selectionMap.put(host, simpleBooleanProperty); // 初始化复选框为 false
-            simpleBooleanProperty.addListener((observable, oldValue, newValue) -> {
-                boolean allSelected = this.selectionMap.values().stream().allMatch(BooleanProperty::getValue);
-                boolean noneSelected = this.selectionMap.values().stream().noneMatch(BooleanProperty::getValue);
-                if (allSelected) {
-                    this.selectAllCheckBox.setSelected(true);
-                    selectAllCheckBox.setIndeterminate(false);
-                } else if (noneSelected){
-                    this.selectAllCheckBox.setSelected(false);
-                    selectAllCheckBox.setIndeterminate(false);
-                } else {
-                    selectAllCheckBox.setIndeterminate(true); // 部分选中状态
-                }
-            });
-
+        String selectedEnv = environmentComboBox.getSelectionModel().getSelectedItem();
+        if (selectedEnv == null || selectedEnv.equals(displayedEnv)) {
+            return;
         }
-//        tableView.getSelectionModel().select(0);
+        try {
+            multiEnvManager.switchTo(selectedEnv);
+            renderCurrentEnvironment();
+        } catch (Exception e) {
+            refreshEnvironmentChoices();
+            EasyHostSettingMenuAccess.showError(Messages.get("main.environmentSwitchFailed", selectedEnv, e.getMessage()));
+        }
+    }
+
+    private void selectAll() {
+        if (displayedEnv == null) {
+            return;
+        }
+        Set<String> selectedIds = selectedHostIdsByEnv.computeIfAbsent(displayedEnv, key -> new HashSet<>());
+        updatingSelection = true;
+        try {
+            boolean selected = selectAllCheckBox.isSelected();
+            for (Map.Entry<String, BooleanProperty> entry : selectionProperties.entrySet()) {
+                entry.getValue().set(selected);
+                if (selected) {
+                    selectedIds.add(entry.getKey());
+                } else {
+                    selectedIds.remove(entry.getKey());
+                }
+            }
+        } finally {
+            updatingSelection = false;
+        }
+        updateSelectionState();
+    }
+
+    private void updateSelectionState() {
+        updateSelectionState(0);
+    }
+
+    private void updateSelectionState(int removedSelections) {
+        int selectedCount = getSelectedHostCount();
+        int total = obsHostList.size();
+        updatingSelection = true;
+        try {
+            selectAllCheckBox.setDisable(total == 0);
+            selectAllCheckBox.setSelected(total > 0 && selectedCount == total);
+            selectAllCheckBox.setIndeterminate(selectedCount > 0 && selectedCount < total);
+        } finally {
+            updatingSelection = false;
+        }
+        String summary = Messages.get("main.selectedServers", selectedCount, total);
+        if (removedSelections > 0) {
+            summary += Messages.get("main.selectedServersRemoved", removedSelections);
+        }
+        selectionSummaryLabel.setText(summary);
+    }
+
+    private void updateEmptyPlaceholder() {
+        if (displayedEnv == null) {
+            tableView.setPlaceholder(new Label(Messages.get("main.noEnvironmentSelected")));
+            return;
+        }
+        Label emptyLabel = new Label(Messages.get("main.noServersInEnvironment"));
+        Button addButton = new Button(Messages.get("main.configureServers"));
+        addButton.setOnAction(event -> manageHostsAction.run());
+        VBox placeholder = new VBox(10, emptyLabel, addButton);
+        placeholder.setAlignment(Pos.CENTER);
+        tableView.setPlaceholder(placeholder);
+    }
+
+    public List<HostServerConfig> getAllSelectedHosts() {
+        Set<String> selectedIds = selectedHostIdsByEnv.getOrDefault(displayedEnv, Set.of());
+        List<HostServerConfig> result = new ArrayList<>();
+        for (HostServerConfig host : obsHostList) {
+            if (selectedIds.contains(stableHostId(host))) {
+                result.add(host);
+            }
+        }
+        return result;
+    }
+
+    public int getSelectedHostCount() {
+        return selectedHostIdsByEnv.getOrDefault(displayedEnv, Set.of()).size();
     }
 
     public TableView<HostServerConfig> getTableView() {
         return tableView;
     }
 
-    /**
-     * 获取选中的服务器列表
-     */
-    public List<HostServerConfig> getAllSelectedHosts() {
-        List<HostServerConfig> selectedHosts = new ArrayList<>();
-        for (Map.Entry<HostServerConfig, BooleanProperty> entry : selectionMap.entrySet()) {
-            if (entry.getValue().get()) { // 如果复选框的值为 true
-                selectedHosts.add(entry.getKey()); // 添加对应的 HostServerConfig
-            }
+    public ComboBox<String> getEnvironmentComboBox() {
+        return environmentComboBox;
+    }
+
+    public Label getSelectionSummaryLabel() {
+        return selectionSummaryLabel;
+    }
+
+    public Button getManageHostsButton() {
+        return manageHostsButton;
+    }
+
+    public void setManageHostsAction(Runnable manageHostsAction) {
+        this.manageHostsAction = manageHostsAction == null ? () -> { } : manageHostsAction;
+    }
+
+    static String stableHostId(HostServerConfig host) {
+        if (host.getId() > 0) {
+            return "id:" + host.getId();
         }
-        return selectedHosts;
+        return "config:" + host.getEnv() + ':' + host.getIp() + ':' + host.getPort() + ':' + host.getUsername();
+    }
+
+    static String hostAddress(HostServerConfig host) {
+        return host.getIp() + ':' + host.getPort();
+    }
+
+    static String displayName(HostServerConfig host) {
+        return host.getDisplayName() == null || host.getDisplayName().isBlank()
+                ? host.getUsername() + '@' + hostAddress(host) : host.getDisplayName();
+    }
+
+    private static final class EasyHostSettingMenuAccess {
+        private static void showError(String message) {
+            javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR);
+            alert.setTitle(Messages.get("common.error"));
+            alert.setHeaderText(null);
+            alert.setContentText(message);
+            alert.showAndWait();
+        }
     }
 }

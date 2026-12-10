@@ -7,7 +7,7 @@ import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -54,14 +54,25 @@ public class HostDAO extends BaseDAO {
      * 查询所有主机，按环境分组
      */
     public Map<String, MultiEnvHostServerConfig> findAllGroupByEnv() {
-        Map<String, MultiEnvHostServerConfig> result = new HashMap<>();
-        String sql = "SELECT " + COLUMNS + " FROM easy_host";
+        Map<String, MultiEnvHostServerConfig> result = new LinkedHashMap<>();
+        List<String> environments = queryList("SELECT env FROM easy_host_env ORDER BY env COLLATE NOCASE", rs -> {
+            try {
+                return rs.getString("env");
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        for (String env : environments) {
+            MultiEnvHostServerConfig multiEnv = new MultiEnvHostServerConfig();
+            multiEnv.setEnv(env);
+            multiEnv.setHostServerConfigList(new ArrayList<>());
+            result.put(env, multiEnv);
+        }
 
+        String sql = "SELECT " + COLUMNS + " FROM easy_host ORDER BY env COLLATE NOCASE, id";
         List<HostServerConfig> hosts = queryList(sql, HostDAO::mapRow);
-
         for (HostServerConfig host : hosts) {
-            String env = host.getEnv();
-            MultiEnvHostServerConfig multiEnv = result.computeIfAbsent(env, k -> {
+            MultiEnvHostServerConfig multiEnv = result.computeIfAbsent(host.getEnv(), k -> {
                 MultiEnvHostServerConfig m = new MultiEnvHostServerConfig();
                 m.setEnv(k);
                 m.setHostServerConfigList(new ArrayList<>());
@@ -69,7 +80,6 @@ public class HostDAO extends BaseDAO {
             });
             multiEnv.getHostServerConfigList().add(host);
         }
-
         return result;
     }
 
@@ -126,13 +136,14 @@ public class HostDAO extends BaseDAO {
     /**
      * 新增主机
      */
-    public void insert(HostServerConfig config) {
+    public int insert(HostServerConfig config) {
+        ensureEnv(config.getEnv());
         String sql = "INSERT INTO easy_host(env, ip, port, display_name, username, " +
                      "password, server_base_dir, backup_dir, auth_type, private_key_path, passphrase, " +
                      "channel_type, jump_host, jump_port, jump_username, jump_auth_type, jump_password, " +
                      "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token) " +
                      "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        executeUpdate(sql, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
+        return (int) insertAndGetId(sql, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
                 config.getUsername(), config.getPassword(), config.getBaseDir(), config.getBackupDir(),
                 config.getAuthType(), config.getPrivateKeyPath(), config.getPassphrase(),
                 config.getChannelType(), config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
@@ -141,10 +152,43 @@ public class HostDAO extends BaseDAO {
                 config.getAgentToken());
     }
 
+    public void ensureEnv(String env) {
+        executeUpdate("INSERT OR IGNORE INTO easy_host_env(env) VALUES(?)", env);
+    }
+
+    public void deleteEnv(String env) {
+        try (java.sql.Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                executeUpdate(conn, "DELETE FROM easy_host_hook WHERE host_id IN (SELECT id FROM easy_host WHERE env=?)", env);
+                executeUpdate(conn, "DELETE FROM easy_host WHERE env=?", env);
+                executeUpdate(conn, "DELETE FROM easy_host_env WHERE env=?", env);
+                conn.commit();
+            } catch (Exception e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (Exception e) {
+            throw new RuntimeException(Messages.get("data.dao.updateFailed", "delete environment"), e);
+        }
+    }
+
+    private void executeUpdate(java.sql.Connection conn, String sql, Object... params) throws java.sql.SQLException {
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                ps.setObject(i + 1, params[i]);
+            }
+            ps.executeUpdate();
+        }
+    }
+
     /**
      * 更新主机
      */
     public void update(HostServerConfig config) {
+        ensureEnv(config.getEnv());
         String sql = "UPDATE easy_host SET env=?, ip=?, port=?, display_name=?, " +
                      "username=?, password=?, server_base_dir=?, backup_dir=?, " +
                      "auth_type=?, private_key_path=?, passphrase=?, channel_type=?, " +

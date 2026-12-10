@@ -1,55 +1,78 @@
 package com.easy.deploy.ui.component.menu.host;
 
 import com.easy.deploy.core.global.event.bean.EasyResult;
-import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.global.event.constant.EasyEventConstant;
 import com.easy.deploy.core.global.event.manager.EasyNoticeEventManager;
 import com.easy.deploy.core.global.event.notice.EasyNoticeEvent;
+import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
+import com.easy.deploy.ui.component.common.EasyTableStyles;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.SelectionMode;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 public class EasyHostSettingMenu {
     private static final Logger log = LoggerFactory.getLogger(EasyHostSettingMenu.class);
     private final Stage ownerStage;
-
-    private List<String> groupList = new ArrayList<>();
-
-    // 数据模型
-    private final ObservableList<String> leftItems = FXCollections.observableArrayList(groupList);
-
-    ListView<String> groupListView;
-
-    private Stage settingsStage;
-
-    private ObservableList<HostServerConfig> obsHostList;
-
-    // 表格选项模型
-    private TableView<HostServerConfig> tableView = new TableView<>();
-
     private final ConfigRegistry configRegistry;
     private final MultiEnvManager multiEnvManager;
-
     private final HostHookConfigStore hookConfigStore = new HostHookConfigStore();
+    private final ObservableList<String> leftItems = FXCollections.observableArrayList();
+    private final ObservableList<HostServerConfig> obsHostList = FXCollections.observableArrayList();
+    private final List<HostServerConfig> currentHosts = new ArrayList<>();
+    private final Map<String, String> connectionStatuses = new java.util.HashMap<>();
+
+    private ListView<String> groupListView;
+    private TableView<HostServerConfig> tableView;
+    private TextField searchField;
+    private VBox detailsPane;
+    private Label statusLabel;
+    private Button useEnvironmentButton;
+    private Button deleteEnvironmentButton;
+    private Button addHostButton;
+    private Button editHostButton;
+    private Button deleteHostButton;
+    private Button testHostButton;
+    private Stage settingsStage;
     private HostEditDialog hostEditDialog;
     private HostImportExport hostImportExport;
+    private String pendingHostId;
+    private String testingHostId;
+    private boolean refreshing;
 
     public EasyHostSettingMenu(Stage ownerStage, ConfigRegistry configRegistry, MultiEnvManager multiEnvManager) {
         this.ownerStage = ownerStage;
@@ -58,197 +81,473 @@ public class EasyHostSettingMenu {
     }
 
     public EasyHostSettingMenu(Stage ownerStage) {
-        this.ownerStage = ownerStage;
-        ConfigRegistry tempConfigRegistry = null;
-        MultiEnvManager tempMultiEnvManager = null;
-        try {
-            tempConfigRegistry = com.easy.deploy.util.SpringContextUtil.getBean(ConfigRegistry.class);
-            tempMultiEnvManager = com.easy.deploy.util.SpringContextUtil.getBean(MultiEnvManager.class);
-        } catch (Exception e) {
-            log.error(Messages.log("host.log.springBeanUnavailable"), e);
-        }
-        this.configRegistry = tempConfigRegistry;
-        this.multiEnvManager = tempMultiEnvManager;
+        this(ownerStage, com.easy.deploy.util.SpringContextUtil.getBean(ConfigRegistry.class),
+                com.easy.deploy.util.SpringContextUtil.getBean(MultiEnvManager.class));
     }
 
     public void popupSettingMenu() {
-        // 创建一个新的窗口（Stage）
+        if (settingsStage != null && settingsStage.isShowing()) {
+            settingsStage.toFront();
+            return;
+        }
         settingsStage = new Stage();
+        settingsStage.setTitle(Messages.get("host.title"));
+        settingsStage.initModality(Modality.WINDOW_MODAL);
+        settingsStage.initOwner(ownerStage);
+        settingsStage.setMinWidth(900);
+        settingsStage.setMinHeight(560);
 
-        this.hostEditDialog = new HostEditDialog(ownerStage, settingsStage, multiEnvManager,
-                hookConfigStore, this::refreshHost, this::fireHostChangedListener);
-        this.hostImportExport = new HostImportExport(settingsStage, configRegistry, multiEnvManager,
+        hostEditDialog = new HostEditDialog(ownerStage, settingsStage, multiEnvManager, hookConfigStore, this::onHostSaved);
+        hostImportExport = new HostImportExport(settingsStage, configRegistry, multiEnvManager,
                 leftItems, this::refreshHost, this::fireHostChangedListener);
 
-        // 设置窗口的标题
-        settingsStage.setTitle(Messages.get("host.title"));
-
-        // 设置窗口为模态窗口（阻塞主窗口的交互）
-        settingsStage.initModality(Modality.WINDOW_MODAL);
-        settingsStage.initOwner(ownerStage); // 设置父窗口为主窗口
-
-        // 左侧布局
-        VBox leftBox = createGroupPane();
-
-        // 右侧布局
-        VBox rightBox = createHostListPane();
+        BorderPane root = new BorderPane();
+        root.setLeft(createGroupPane());
+        root.setCenter(createHostListPane());
+        root.setRight(createDetailsPane());
+        root.setBottom(createBottomPane());
+        BorderPane.setMargin(root.getLeft(), new Insets(12, 6, 12, 12));
+        BorderPane.setMargin(root.getCenter(), new Insets(12, 6, 12, 6));
+        BorderPane.setMargin(root.getRight(), new Insets(12, 12, 12, 6));
 
         refreshHost();
-
-        // 底部按钮
-        HBox bottomBox = createBottomPane(settingsStage);
-
         MultiEnvHostServerConfig currentEnv = multiEnvManager.getCurrentEnv();
-        if (currentEnv != null) {
+        if (currentEnv != null && leftItems.contains(currentEnv.getEnv())) {
             groupListView.getSelectionModel().select(currentEnv.getEnv());
+        } else if (!leftItems.isEmpty()) {
+            groupListView.getSelectionModel().select(0);
         }
+        renderHosts();
 
-        // 主布局
-        BorderPane root = new BorderPane();
-        root.setLeft(leftBox);
-        root.setCenter(rightBox);
-        root.setBottom(bottomBox);
-
-        // 设置场景
-        Scene scene = new Scene(root, 1000, 400);
-        settingsStage.setScene(scene);
-        settingsStage.show();
-
-        // 创建场景并设置到窗口
-        settingsStage.setScene(scene);
-
-        // 显示设置窗口
+        settingsStage.setScene(new Scene(root, 1120, 680));
         settingsStage.show();
     }
 
     private VBox createGroupPane() {
-        Map<String, MultiEnvHostServerConfig> hostServerConfigMap = configRegistry.getHostServerConfigMap();
-        Set<String> hostEnvSet = hostServerConfigMap.keySet();
-        leftItems.setAll(hostEnvSet);
-        // TreeView（或列表视图替代）
+        Label title = new Label(Messages.get("host.group.title"));
+        title.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+        Button groupAddButton = new Button(Messages.get("host.group.add"));
+        groupAddButton.setMaxWidth(Double.MAX_VALUE);
+        groupAddButton.setOnAction(event -> popupAddHostGroupPan());
+
         groupListView = new ListView<>(leftItems);
         groupListView.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
-        // 顶部新增和删除按钮
-        Button groupAddButton = new Button(Messages.get("host.group.add"));
-        groupAddButton.setStyle("-fx-border-color: transparent;-fx-font-size:12;");
-        Button groupDeleteButton = new Button(Messages.get("host.group.delete"));
-        groupDeleteButton.setStyle("-fx-border-color: transparent;-fx-font-size:12;");
-
-        // 新增分组按钮
-        groupAddButton.setOnAction(e -> {
-            popupAddHostGroupPan();
-//            String newItem = "Item " + (leftItems.size() + 1);
-//            leftItems.add(newItem);
-        });
-        // 删除分组按钮
-        groupDeleteButton.setOnAction(e -> {
-            String selectedItem = groupListView.getSelectionModel().getSelectedItem();
-            if (selectedItem != null) {
-                leftItems.remove(selectedItem);
-                obsHostList.clear(); // 清空右侧数据
-            }
-        });
-
-        // 监听左侧选择变化，联动更新右侧表格数据
-        groupListView.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
-            if (newVal != null) {
-                Map<String, MultiEnvHostServerConfig> newHostServerConfigMap = configRegistry.getHostServerConfigMap();
-                MultiEnvHostServerConfig multiEnvHostServerConfig = newHostServerConfigMap.get(newVal);
-                if (multiEnvHostServerConfig != null && multiEnvHostServerConfig.getHostServerConfigList() != null) {
-                    obsHostList.setAll(multiEnvHostServerConfig.getHostServerConfigList());
-                    multiEnvManager.switchTo(newVal);
-                } else {
-                    obsHostList.clear();
+        groupListView.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    return;
                 }
-                fireHostChangedListener();
+                MultiEnvHostServerConfig config = configRegistry.getHostServerConfigMap().get(item);
+                int count = config == null || config.getHostServerConfigList() == null
+                        ? 0 : config.getHostServerConfigList().size();
+                String current = multiEnvManager.getCurrentEnv() != null
+                        && item.equals(multiEnvManager.getCurrentEnv().getEnv())
+                        ? Messages.get("host.group.currentSuffix") : "";
+                setText(item + " · " + count + current);
             }
         });
+        groupListView.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
+            if (!refreshing) {
+                renderHosts();
+            }
+        });
+        groupListView.setPlaceholder(new Label(Messages.get("host.group.empty")));
+        VBox.setVgrow(groupListView, Priority.ALWAYS);
 
-        // 左侧布局
-        HBox leftButtons = new HBox(10, groupAddButton, groupDeleteButton);
-        VBox leftBox = new VBox(10, leftButtons, groupListView);
-        leftBox.setPrefWidth(200);
-        obsHostList = FXCollections.observableArrayList();
-        return leftBox;
+        useEnvironmentButton = new Button(Messages.get("host.group.useForDeploy"));
+        useEnvironmentButton.setDefaultButton(false);
+        useEnvironmentButton.setOnAction(event -> useSelectedEnvironment());
+        deleteEnvironmentButton = new Button(Messages.get("host.group.delete"));
+        deleteEnvironmentButton.setOnAction(event -> deleteSelectedGroup());
+        HBox actions = new HBox(8, useEnvironmentButton, deleteEnvironmentButton);
+        HBox.setHgrow(useEnvironmentButton, Priority.ALWAYS);
+        useEnvironmentButton.setMaxWidth(Double.MAX_VALUE);
+
+        VBox pane = new VBox(10, title, groupAddButton, groupListView, actions);
+        pane.setPrefWidth(205);
+        return pane;
     }
 
     private VBox createHostListPane() {
-        // 表格实现
-        TableColumn<HostServerConfig, String> nameColumn = new TableColumn<>(Messages.get("host.column.name"));
-        nameColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getDisplayName()));
+        searchField = new TextField();
+        searchField.setPromptText(Messages.get("host.search.prompt"));
+        searchField.textProperty().addListener((obs, oldValue, newValue) -> renderHosts());
+        addHostButton = new Button(Messages.get("host.add"));
+        addHostButton.setOnAction(event -> popupHostPan(false));
+        HBox toolbar = new HBox(8, searchField, addHostButton);
+        HBox.setHgrow(searchField, Priority.ALWAYS);
 
-        TableColumn<HostServerConfig, String> ipColumn = new TableColumn<>("ip");
-        ipColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getIp()));
-
-        TableColumn<HostServerConfig, String> usernameColumn = new TableColumn<>(Messages.get("host.column.username"));
-        usernameColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getUsername()));
-
-        TableColumn<HostServerConfig, String> baseDirColumn = new TableColumn<>(Messages.get("host.column.baseDir"));
-        baseDirColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getBaseDir()));
-
-        TableColumn<HostServerConfig, String> backupDirColumn = new TableColumn<>(Messages.get("host.column.backupDir"));
-        backupDirColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getBackupDir()));
-
-        tableView.getColumns().setAll(nameColumn, ipColumn, usernameColumn, baseDirColumn, backupDirColumn);
+        tableView = new TableView<>();
         tableView.setItems(obsHostList);
+        tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
+        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        TableColumn<HostServerConfig, String> nameColumn = new TableColumn<>(Messages.get("host.column.name"));
+        nameColumn.setCellValueFactory(cellData -> new SimpleStringProperty(displayName(cellData.getValue())));
+        TableColumn<HostServerConfig, String> addressColumn = new TableColumn<>(Messages.get("main.serverAddress"));
+        addressColumn.setCellValueFactory(cellData -> new SimpleStringProperty(address(cellData.getValue())));
+        TableColumn<HostServerConfig, String> channelColumn = new TableColumn<>(Messages.get("host.column.channel"));
+        channelColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().isAgentChannel() ? "Agent" : "SFTP"));
+        TableColumn<HostServerConfig, String> statusColumn = new TableColumn<>(Messages.get("host.column.status"));
+        statusColumn.setCellValueFactory(cellData -> new SimpleStringProperty(
+                connectionStatuses.getOrDefault(stableHostId(cellData.getValue()), Messages.get("host.test.notTested"))));
+        tableView.getColumns().setAll(nameColumn, addressColumn, channelColumn, statusColumn);
+        tableView.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> updateSelectionState());
         tableView.setOnMouseClicked(event -> {
-            if (event.getClickCount() == 2) {
+            if (event.getClickCount() == 2 && tableView.getSelectionModel().getSelectedItem() != null) {
                 popupHostPan(true);
             }
         });
-        // 顶部新增和删除按钮
-        Button addRightButton = new Button(Messages.get("common.add"));
-        Button editHostButton = new Button(Messages.get("common.edit"));
-        Button deleteRightButton = new Button(Messages.get("common.delete"));
-
-        // 右侧按钮功能
-        addRightButton.setOnAction(e -> popupHostPan(false));
-        deleteRightButton.setOnAction(e -> deleteHost());
-        editHostButton.setOnAction(e -> popupHostPan(true));
-
-        // 右侧布局
-        HBox rightButtons = new HBox(10, addRightButton, editHostButton, deleteRightButton);
-        VBox rightBox = new VBox(10, rightButtons, tableView);
-        rightBox.setPrefWidth(200);
-        return rightBox;
+        VBox.setVgrow(tableView, Priority.ALWAYS);
+        return new VBox(10, toolbar, tableView);
     }
 
-    private HBox createBottomPane(Stage primaryStage) {
+    private ScrollPane createDetailsPane() {
+        detailsPane = new VBox(10);
+        detailsPane.setPadding(new Insets(4));
+        ScrollPane scrollPane = new ScrollPane(detailsPane);
+        scrollPane.setFitToWidth(true);
+        scrollPane.setPrefWidth(320);
+        scrollPane.setMinWidth(280);
+        updateDetails(null);
+        return scrollPane;
+    }
+
+    private HBox createBottomPane() {
         Button exportButton = new Button(Messages.get("common.export"));
-        exportButton.setStyle("-fx-background-color: #4CAF50; -fx-text-fill: white;");
-        exportButton.setOnAction(e -> hostImportExport.exportHosts());
-
+        exportButton.setOnAction(event -> hostImportExport.exportHosts());
         Button importButton = new Button(Messages.get("common.import"));
-        importButton.setStyle("-fx-background-color: #2196F3; -fx-text-fill: white;");
-        importButton.setOnAction(e -> hostImportExport.importHosts());
-
+        importButton.setOnAction(event -> hostImportExport.importHosts());
+        statusLabel = new Label();
+        statusLabel.setWrapText(true);
+        HBox.setHgrow(statusLabel, Priority.ALWAYS);
         Button closeButton = new Button(Messages.get("common.close"));
-        closeButton.setOnAction(e -> primaryStage.close());
+        closeButton.setCancelButton(true);
+        closeButton.setOnAction(event -> settingsStage.close());
+        HBox bottom = new HBox(10, importButton, exportButton, statusLabel, closeButton);
+        bottom.setAlignment(Pos.CENTER_LEFT);
+        bottom.setPadding(new Insets(0, 12, 12, 12));
+        return bottom;
+    }
 
-        HBox leftButtons = new HBox(10, exportButton, importButton);
-        leftButtons.setAlignment(Pos.CENTER_LEFT);
+    private void renderHosts() {
+        if (tableView == null) {
+            return;
+        }
+        String selectedGroup = groupListView.getSelectionModel().getSelectedItem();
+        MultiEnvHostServerConfig config = configRegistry.getHostServerConfigMap().get(selectedGroup);
+        currentHosts.clear();
+        if (config != null && config.getHostServerConfigList() != null) {
+            currentHosts.addAll(config.getHostServerConfigList());
+        }
+        String query = searchField.getText() == null ? "" : searchField.getText().trim().toLowerCase();
+        List<HostServerConfig> filtered = currentHosts.stream()
+                .filter(host -> query.isEmpty() || (displayName(host) + ' ' + address(host) + ' ' + host.getUsername())
+                        .toLowerCase().contains(query))
+                .toList();
+        obsHostList.setAll(filtered);
+        if (pendingHostId != null) {
+            filtered.stream().filter(host -> stableHostId(host).equals(pendingHostId)).findFirst()
+                    .ifPresent(host -> tableView.getSelectionModel().select(host));
+            pendingHostId = null;
+        }
+        if (!query.isEmpty() && filtered.isEmpty()) {
+            tableView.setPlaceholder(new Label(Messages.get("host.search.empty", query)));
+        } else {
+            tableView.setPlaceholder(new Label(Messages.get("host.list.empty")));
+        }
+        groupListView.refresh();
+        updateSelectionState();
+    }
 
-        HBox rightButtons = new HBox(10, closeButton);
-        rightButtons.setAlignment(Pos.CENTER_RIGHT);
+    private void updateSelectionState() {
+        HostServerConfig selected = tableView.getSelectionModel().getSelectedItem();
+        boolean hasSelection = selected != null;
+        boolean hasEnvironment = groupListView.getSelectionModel().getSelectedItem() != null;
+        addHostButton.setDisable(!hasEnvironment);
+        if (editHostButton != null) {
+            editHostButton.setDisable(!hasSelection);
+        }
+        if (deleteHostButton != null) {
+            deleteHostButton.setDisable(!hasSelection);
+        }
+        if (testHostButton != null) {
+            testHostButton.setDisable(!hasSelection || stableHostId(selected).equals(testingHostId));
+        }
+        useEnvironmentButton.setDisable(!hasEnvironment || isCurrentEnvironment(groupListView.getSelectionModel().getSelectedItem()));
+        deleteEnvironmentButton.setDisable(!hasEnvironment);
+        updateDetails(selected);
+    }
 
-        BorderPane bottomPane = new BorderPane();
-        bottomPane.setLeft(leftButtons);
-        bottomPane.setRight(rightButtons);
-        bottomPane.setPadding(new Insets(10));
+    private void updateDetails(HostServerConfig host) {
+        detailsPane.getChildren().clear();
+        Label title = new Label(host == null ? Messages.get("host.details.title") : displayName(host));
+        title.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+        title.setWrapText(true);
+        detailsPane.getChildren().add(title);
+        if (host == null) {
+            Label hint = new Label(Messages.get("host.details.empty"));
+            hint.setWrapText(true);
+            detailsPane.getChildren().add(hint);
+            return;
+        }
+        GridPane grid = new GridPane();
+        grid.setHgap(8);
+        grid.setVgap(10);
+        int row = 0;
+        row = addDetail(grid, row, Messages.get("main.serverAddress"), address(host));
+        row = addDetail(grid, row, Messages.get("host.column.username"), host.getUsername());
+        row = addDetail(grid, row, Messages.get("host.column.channel"), host.isAgentChannel() ? "Agent" : "SFTP");
+        row = addDetail(grid, row, Messages.get("host.form.authType"),
+                host.isKeyAuth() ? Messages.get("host.form.authKey") : Messages.get("host.form.authPassword"));
+        row = addDetail(grid, row, Messages.get("host.column.baseDir"), host.getBaseDir());
+        row = addDetail(grid, row, Messages.get("host.column.backupDir"), host.getBackupDir());
+        addDetail(grid, row, Messages.get("host.column.status"),
+                connectionStatuses.getOrDefault(stableHostId(host), Messages.get("host.test.notTested")));
+        detailsPane.getChildren().add(grid);
 
-        HBox bottomBox = new HBox(bottomPane);
-        bottomBox.setStyle("-fx-padding: 10;");
-        HBox.setHgrow(bottomPane, javafx.scene.layout.Priority.ALWAYS);
-        return bottomBox;
+        editHostButton = new Button(Messages.get("common.edit"));
+        editHostButton.setOnAction(event -> popupHostPan(true));
+        testHostButton = new Button(Messages.get("host.testConnection"));
+        testHostButton.setOnAction(event -> testSelectedHost());
+        deleteHostButton = new Button(Messages.get("common.delete"));
+        deleteHostButton.setOnAction(event -> deleteHost());
+        HBox actions = new HBox(8, editHostButton, testHostButton, deleteHostButton);
+        detailsPane.getChildren().add(actions);
+    }
+
+    private int addDetail(GridPane grid, int row, String labelText, String value) {
+        Label label = new Label(labelText);
+        label.setStyle("-fx-text-fill: #666;");
+        Label valueLabel = new Label(value == null || value.isBlank() ? "—" : value);
+        valueLabel.setWrapText(true);
+        valueLabel.setMaxWidth(170);
+        grid.add(label, 0, row);
+        grid.add(valueLabel, 1, row);
+        return row + 1;
+    }
+
+    public void popupAddHostGroupPan() {
+        Stage dialog = new Stage();
+        dialog.setTitle(Messages.get("host.group.addTitle"));
+        dialog.initModality(Modality.WINDOW_MODAL);
+        dialog.initOwner(settingsStage);
+        dialog.setResizable(false);
+
+        Label nameLabel = new Label(Messages.get("host.group.name"));
+        TextField nameField = new TextField();
+        nameField.setPromptText(Messages.get("host.group.namePrompt"));
+        Label errorLabel = new Label();
+        errorLabel.setStyle("-fx-text-fill: #bd0c0c;");
+        Button createButton = new Button(Messages.get("host.group.create"));
+        createButton.setDefaultButton(true);
+        createButton.disableProperty().bind(nameField.textProperty().isEmpty());
+        Button cancelButton = new Button(Messages.get("common.cancel"));
+        cancelButton.setCancelButton(true);
+        cancelButton.setOnAction(event -> dialog.close());
+        createButton.setOnAction(event -> {
+            String env = nameField.getText() == null ? "" : nameField.getText().trim();
+            if (env.isEmpty()) {
+                errorLabel.setText(Messages.get("host.group.nameRequired"));
+                return;
+            }
+            if (leftItems.stream().anyMatch(item -> item.equalsIgnoreCase(env))) {
+                errorLabel.setText(Messages.get("host.group.existsNamed", env));
+                return;
+            }
+            try {
+                multiEnvManager.addEnv(env);
+                dialog.close();
+                refreshHost();
+                groupListView.getSelectionModel().select(env);
+                fireHostChangedListener();
+                popupHostPan(false);
+            } catch (Exception e) {
+                errorLabel.setText(Messages.get("host.group.createFailed", e.getMessage()));
+            }
+        });
+        HBox buttons = new HBox(8, cancelButton, createButton);
+        buttons.setAlignment(Pos.CENTER_RIGHT);
+        VBox content = new VBox(10, nameLabel, nameField, errorLabel, buttons);
+        content.setPadding(new Insets(20));
+        dialog.setScene(new Scene(content, 380, 180));
+        dialog.showAndWait();
+    }
+
+    public void popupHostPan(boolean isEdit) {
+        HostServerConfig selectedHost = tableView.getSelectionModel().getSelectedItem();
+        String title = groupListView.getSelectionModel().getSelectedItem();
+        hostEditDialog.popupHostPan(isEdit, selectedHost, title, leftItems.isEmpty());
+    }
+
+    private void onHostSaved(int hostId) {
+        pendingHostId = "id:" + hostId;
+        refreshHost();
+        fireHostChangedListener();
+        statusLabel.setText(Messages.get("host.save.success"));
+    }
+
+    private void useSelectedEnvironment() {
+        String env = groupListView.getSelectionModel().getSelectedItem();
+        if (env == null) {
+            return;
+        }
+        try {
+            multiEnvManager.switchTo(env);
+            groupListView.refresh();
+            updateSelectionState();
+            fireHostChangedListener();
+            statusLabel.setText(Messages.get("host.group.activated", env));
+        } catch (Exception e) {
+            showAlert(settingsStage, Alert.AlertType.ERROR, Messages.get("common.error"),
+                    Messages.get("main.environmentSwitchFailed", env, e.getMessage()));
+        }
+    }
+
+    private void deleteSelectedGroup() {
+        String env = groupListView.getSelectionModel().getSelectedItem();
+        if (env == null) {
+            return;
+        }
+        MultiEnvHostServerConfig config = configRegistry.getHostServerConfigMap().get(env);
+        int count = config == null || config.getHostServerConfigList() == null ? 0 : config.getHostServerConfigList().size();
+        String message = count == 0 ? Messages.get("host.group.deleteEmptyMessage", env)
+                : Messages.get("host.group.deleteMessage", env, count);
+        if (!confirm(Messages.get("host.group.deleteTitle"), message, Messages.get("host.group.delete"))) {
+            return;
+        }
+        try {
+            multiEnvManager.deleteEnv(env);
+            refreshHost();
+            if (!leftItems.isEmpty()) {
+                groupListView.getSelectionModel().select(0);
+            }
+            renderHosts();
+            fireHostChangedListener();
+            statusLabel.setText(Messages.get("host.group.deleted", env));
+        } catch (Exception e) {
+            refreshHost();
+            showAlert(settingsStage, Alert.AlertType.ERROR, Messages.get("common.error"),
+                    Messages.get("host.group.deleteFailed", env, e.getMessage()));
+        }
+    }
+
+    private void deleteHost() {
+        HostServerConfig host = tableView.getSelectionModel().getSelectedItem();
+        if (host == null) {
+            return;
+        }
+        String name = displayName(host);
+        if (!confirm(Messages.get("host.delete.title"), Messages.get("host.delete.message", name, address(host)),
+                Messages.get("host.delete.confirm"))) {
+            return;
+        }
+        try {
+            multiEnvManager.deleteHost(String.valueOf(host.getId()));
+            hookConfigStore.deleteHookConfig(host.getId());
+            connectionStatuses.remove(stableHostId(host));
+            refreshHost();
+            fireHostChangedListener();
+            statusLabel.setText(Messages.get("host.delete.deleted", name));
+        } catch (Exception e) {
+            refreshHost();
+            showAlert(settingsStage, Alert.AlertType.ERROR, Messages.get("common.error"),
+                    Messages.get("host.delete.failed", name, e.getMessage()));
+        }
+    }
+
+    private void testSelectedHost() {
+        HostServerConfig host = tableView.getSelectionModel().getSelectedItem();
+        if (host == null) {
+            return;
+        }
+        String hostId = stableHostId(host);
+        testingHostId = hostId;
+        connectionStatuses.put(hostId, Messages.get("host.test.testing"));
+        tableView.refresh();
+        updateSelectionState();
+        HostConnectionTester.test(host, error -> {
+            testingHostId = null;
+            String result = error == null ? Messages.get("host.test.successAt", java.time.LocalTime.now()
+                    .withNano(0).format(java.time.format.DateTimeFormatter.ISO_LOCAL_TIME))
+                    : Messages.get("host.test.failedInline", error);
+            connectionStatuses.put(hostId, result);
+            tableView.refresh();
+            updateSelectionState();
+            if (error != null) {
+                statusLabel.setText(result);
+            }
+        });
+    }
+
+    private boolean confirm(String title, String message, String confirmText) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.initOwner(settingsStage);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        ButtonType cancel = new ButtonType(Messages.get("common.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType confirm = new ButtonType(confirmText, ButtonBar.ButtonData.OK_DONE);
+        alert.getButtonTypes().setAll(cancel, confirm);
+        Optional<ButtonType> result = alert.showAndWait();
+        return result.isPresent() && result.get() == confirm;
+    }
+
+    private boolean isCurrentEnvironment(String env) {
+        return env != null && multiEnvManager.getCurrentEnv() != null && env.equals(multiEnvManager.getCurrentEnv().getEnv());
+    }
+
+    private void fireHostChangedListener() {
+        EasyNoticeEventManager.fireEasyResultEvent(new EasyNoticeEvent(new EasyResult(EasyEventConstant.EASY_RESULT_HOST_REFRESH)));
+    }
+
+    private void refreshHost() {
+        if (groupListView == null) {
+            return;
+        }
+        refreshing = true;
+        try {
+            String selectedGroup = groupListView.getSelectionModel().getSelectedItem();
+            String selectedHostId = pendingHostId != null ? pendingHostId
+                    : tableView.getSelectionModel().getSelectedItem() == null ? null
+                    : stableHostId(tableView.getSelectionModel().getSelectedItem());
+            configRegistry.refresh();
+            multiEnvManager.refresh();
+            leftItems.setAll(configRegistry.getHostServerConfigMap().keySet());
+            if (selectedGroup != null && leftItems.contains(selectedGroup)) {
+                groupListView.getSelectionModel().select(selectedGroup);
+            } else if (!leftItems.isEmpty()) {
+                groupListView.getSelectionModel().select(0);
+            } else {
+                groupListView.getSelectionModel().clearSelection();
+            }
+            pendingHostId = selectedHostId;
+        } finally {
+            refreshing = false;
+        }
+        renderHosts();
+    }
+
+    static String displayName(HostServerConfig host) {
+        return host.getDisplayName() == null || host.getDisplayName().isBlank()
+                ? host.getUsername() + '@' + address(host) : host.getDisplayName();
+    }
+
+    static String address(HostServerConfig host) {
+        return host.getIp() + ':' + host.getPort();
+    }
+
+    static String stableHostId(HostServerConfig host) {
+        return host.getId() > 0 ? "id:" + host.getId()
+                : "config:" + host.getEnv() + ':' + host.getIp() + ':' + host.getPort() + ':' + host.getUsername();
     }
 
     static void showAlert(Alert.AlertType type, String title, String message) {
         showAlert(null, type, title, message);
     }
 
-    /**
-     * 弹出提示；指定 owner 时提示框显示在该窗口之上（macOS 上模态子窗口会遮住无 owner 的提示框）
-     */
     static void showAlert(Stage owner, Alert.AlertType type, String title, String message) {
         Alert alert = new Alert(type);
         if (owner != null) {
@@ -260,102 +559,8 @@ public class EasyHostSettingMenu {
         alert.showAndWait();
     }
 
-    /**
-     * 校验服务器表单（密码认证），返回第一条错误信息，全部通过返回 null
-     */
     static String validateHost(String env, String ip, String port, String username, String password,
                                String baseDir, String backupDir) {
         return HostEditDialog.validateHost(env, ip, port, username, password, baseDir, backupDir);
     }
-
-    public void popupAddHostGroupPan() {
-        // 创建一个新的窗口（Stage）
-        Stage addHostEnvStage = new Stage();
-
-        // 设置窗口的标题
-        addHostEnvStage.setTitle(Messages.get("host.group.addTitle"));
-
-        // 设置窗口为模态窗口（阻塞主窗口的交互）
-        addHostEnvStage.initModality(Modality.WINDOW_MODAL);
-        addHostEnvStage.initOwner(settingsStage); // 设置父窗口为主窗口
-
-        // 左侧布局
-        TextField textField = new TextField();
-        // 监听 Enter 键操作
-        textField.setOnAction(event -> {
-            String newEvnName = textField.getText();
-            boolean notExists = true;
-            for (String envName : this.leftItems) {
-                if (envName.equals(newEvnName)) {
-                    // 创建一个信息提示弹框
-                    Alert alert = new Alert(Alert.AlertType.ERROR);
-                    alert.setTitle(Messages.get("common.tip"));
-                    alert.setHeaderText(Messages.get("host.group.exists"));
-//                    alert.setContentText("分支已存在");
-                    // 显示弹框
-                    alert.showAndWait();
-                    notExists = false;
-                    break;
-                }
-            }
-            if (notExists) {
-                this.leftItems.add(newEvnName);
-                groupListView.getSelectionModel().select(newEvnName);
-                textField.clear(); // 可选：清空文本框
-                addHostEnvStage.close();
-            }
-        });
-
-        // 主布局
-        BorderPane root = new BorderPane();
-        root.setCenter(textField);
-
-        // 设置场景
-        Scene scene = new Scene(root, 400, 50);
-        addHostEnvStage.setScene(scene);
-        addHostEnvStage.show();
-
-        // 创建场景并设置到窗口
-        addHostEnvStage.setScene(scene);
-
-        // 显示设置窗口
-        addHostEnvStage.show();
-    }
-
-    public void popupHostPan(boolean isEdit) {
-        HostServerConfig selectedHost = tableView.getSelectionModel().getSelectedItem();
-        String title = groupListView.getSelectionModel().getSelectedItem();
-        hostEditDialog.popupHostPan(isEdit, selectedHost, title, leftItems.isEmpty());
-    }
-
-    private void deleteHost() {
-        ObservableList<HostServerConfig> selectedHosts = tableView.getSelectionModel().getSelectedItems();
-        for (HostServerConfig host : selectedHosts) {
-            multiEnvManager.deleteHost(host.getEnv(), host.getIp(), host.getUsername());
-            // 同步删除该主机的钩子配置
-            hookConfigStore.deleteHookConfig(host.getId());
-        }
-        refreshHost();
-        fireHostChangedListener();
-    }
-
-    private void fireHostChangedListener() {
-        EasyNoticeEventManager.fireEasyResultEvent(new EasyNoticeEvent(new EasyResult(EasyEventConstant.EASY_RESULT_HOST_REFRESH)));
-    }
-
-    private void refreshHost() {
-        configRegistry.refresh();
-        multiEnvManager.refresh();
-        String selectedGroup = this.groupListView.getSelectionModel().getSelectedItem();
-        if (selectedGroup != null) {
-            MultiEnvHostServerConfig multiEnvHostServerConfig = configRegistry.getHostServerConfigMap().get(selectedGroup);
-            if (multiEnvHostServerConfig == null) {
-                obsHostList.clear();
-            } else {
-                obsHostList.setAll(multiEnvHostServerConfig.getHostServerConfigList());
-            }
-
-        }
-    }
-
 }

@@ -59,9 +59,8 @@ public class MultiEnvManager {
 
         // 使用DAO获取当前环境
         String currentEnvName = repoDAO.getCurrentEnv("host");
-        if (currentEnvName != null && !currentEnvName.isEmpty()) {
-            setCurrentEnv(this.hostServerConfigMap.get(currentEnvName));
-        }
+        setCurrentEnv(currentEnvName == null || currentEnvName.isEmpty()
+                ? null : this.hostServerConfigMap.get(currentEnvName));
     }
 
     public boolean refresh() {
@@ -96,10 +95,22 @@ public class MultiEnvManager {
         return this.currentEnv;
     }
 
+    public void addEnv(String env) {
+        hostDAO.ensureEnv(env);
+    }
+
+    public void deleteEnv(String env) {
+        hostDAO.deleteEnv(env);
+        if (currentEnv != null && currentEnv.getEnv().equals(env)) {
+            setCurrentEnv(null);
+            repoDAO.updateCurrentEnv("", "host");
+        }
+    }
+
     /**
      * 新增主机 - 使用DAO，参数化查询防止SQL注入
      */
-    public void addHost(String env, String hostname, String hostIP, int hostPort,
+    public int addHost(String env, String hostname, String hostIP, int hostPort,
                         String username, String password, String baseDir, String backupDir,
                         String authType, String privateKeyPath, String passphrase) {
         com.easy.deploy.core.reader.beans.config.HostServerConfig config =
@@ -115,7 +126,7 @@ public class MultiEnvManager {
         config.setAuthType(authType);
         config.setPrivateKeyPath(privateKeyPath);
         config.setPassphrase(passphrase);
-        hostDAO.insert(config);
+        return hostDAO.insert(config);
     }
 
     /**
@@ -162,8 +173,8 @@ public class MultiEnvManager {
     /**
      * 新增主机 - 接受 HostServerConfig 参数
      */
-    public void addHost(com.easy.deploy.core.reader.beans.config.HostServerConfig serverConfig) {
-        hostDAO.insert(serverConfig);
+    public int addHost(com.easy.deploy.core.reader.beans.config.HostServerConfig serverConfig) {
+        return hostDAO.insert(serverConfig);
     }
 
     /**
