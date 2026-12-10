@@ -41,7 +41,9 @@ class EasyCompilerTest {
         EasyIdeaConfig config = new EasyIdeaConfigReader(null, null).read(root.toString(), null);
         EasyModuleConfig module = config.getModuleConfigList().get(0);
         List<String> cp = EasyCompiler.buildClasspath(module, config.getModuleConfigList(), root.toString(), m -> { });
-        assertTrue(cp.contains(root.resolve("WebRoot/WEB-INF/lib").toString() + File.separator + "*"), cp.toString());
+        // 通配符目录必须展开为显式 jar 路径：javac 从 @argfile 读取参数时不会展开通配符
+        assertTrue(cp.contains(root.resolve("WebRoot/WEB-INF/lib/a.jar").toString()), cp.toString());
+        assertTrue(cp.stream().noneMatch(e -> e.endsWith("*")), cp.toString());
         assertFalse(cp.stream().anyMatch(e -> e.contains("node_modules")), cp.toString());
     }
 

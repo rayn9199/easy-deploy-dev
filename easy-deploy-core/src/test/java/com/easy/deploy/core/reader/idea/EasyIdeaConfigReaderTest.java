@@ -102,6 +102,46 @@ class EasyIdeaConfigReaderTest {
     }
 
     @Test
+    void projectEncodingFromEncodingsXml() throws Exception {
+        SampleProjects.createIdeaMultiModule(root);
+        SampleProjects.write(root, ".idea/encodings.xml", """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project version="4"><component name="Encoding">
+                  <file url="PROJECT" charset="GBK" />
+                </component></project>
+                """);
+        EasyIdeaConfig config = new EasyIdeaConfigReader(null, null).read(root.toString(), null);
+        assertEquals("GBK", module(config, "core").getEncoding());
+        assertEquals("GBK", module(config, "app").getEncoding());
+    }
+
+    @Test
+    void projectEncodingFromDefaultCharsetAttribute() throws Exception {
+        SampleProjects.createIdeaMultiModule(root);
+        SampleProjects.write(root, ".idea/encodings.xml", """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project version="4"><component name="Encoding" defaultCharset="GB18030" />
+                </project>
+                """);
+        EasyIdeaConfig config = new EasyIdeaConfigReader(null, null).read(root.toString(), null);
+        assertEquals("GB18030", module(config, "core").getEncoding());
+    }
+
+    @Test
+    void mavenEncodingWinsOverEncodingsXml() throws Exception {
+        SampleProjects.createMavenMultiModule(root);
+        SampleProjects.write(root, ".idea/encodings.xml", """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project version="4"><component name="Encoding">
+                  <file url="PROJECT" charset="GBK" />
+                </component></project>
+                """);
+        EasyIdeaConfig config = new EasyIdeaConfigReader(null, null).read(root.toString(), null);
+        // pom 声明 UTF-8 时以 pom 为准
+        assertEquals("UTF-8", module(config, "shop-common").getEncoding());
+    }
+
+    @Test
     void ideaUrlToLocalPath() {
         String p = EasyIdeaConfigReader.toLocalPath("jar://$MODULE_DIR$/lib/a.jar!/", "/m", "/p");
         assertEquals(new File("/m/lib/a.jar").toPath().normalize().toString(), p);

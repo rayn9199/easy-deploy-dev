@@ -93,6 +93,7 @@ public class EasyIdeaConfigReader {
         }
         String projectSdk = readProjectSDK(root);
         String projectLanguageLevel = readProjectLanguageLevel(root);
+        String projectEncoding = readProjectEncoding(root);
 
         // 3. 合并：同一模块目录以 Maven 为准，补上 IDEA 的 JDK
         Map<String, EasyModuleConfig> ideaByDir = new HashMap<>();
@@ -138,6 +139,10 @@ public class EasyIdeaConfigReader {
             }
             if (module.getLanguageLevel() == null || module.getLanguageLevel().isEmpty()) {
                 module.setLanguageLevel(projectLanguageLevel);
+            }
+            // 编译编码：Maven 模块沿用 pom 声明，其余用 .idea/encodings.xml 的项目默认编码
+            if (module.getEncoding() == null) {
+                module.setEncoding(projectEncoding);
             }
             if (module.getProjectRoot() == null) {
                 module.setProjectRoot(root);
@@ -240,6 +245,42 @@ public class EasyIdeaConfigReader {
             return null;
         }
         return normalizeIdeaLevel(rootManager.getAttribute("languageLevel"));
+    }
+
+    /**
+     * 读取项目默认编码（.idea/encodings.xml 中 <file url="PROJECT" charset="GBK" />，
+     * 或新版 IDEA 写入组件的 defaultCharset 属性）
+     */
+    public String readProjectEncoding(String localRepoRoot) {
+        File encodingsXml = new File(localRepoRoot, ".idea" + File.separator + "encodings.xml");
+        if (!encodingsXml.isFile()) {
+            return null;
+        }
+        try {
+            Document document = XmlUtils.parse(encodingsXml);
+            NodeList components = document.getElementsByTagName("component");
+            for (int i = 0; i < components.getLength(); i++) {
+                Element component = (Element) components.item(i);
+                if (!"Encoding".equals(component.getAttribute("name"))) {
+                    continue;
+                }
+                for (Element file : XmlUtils.children(component, "file")) {
+                    if ("PROJECT".equals(file.getAttribute("url"))) {
+                        String charset = file.getAttribute("charset");
+                        if (!charset.isEmpty()) {
+                            return charset;
+                        }
+                    }
+                }
+                String defaultCharset = component.getAttribute("defaultCharset");
+                if (!defaultCharset.isEmpty()) {
+                    return defaultCharset;
+                }
+            }
+        } catch (Exception e) {
+            log.warn(Messages.log("core.idea.log.encodingsXmlFailed"), encodingsXml, e);
+        }
+        return null;
     }
 
     private Element readProjectRootManager(String localRepoRoot) {
