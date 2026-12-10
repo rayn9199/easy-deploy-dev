@@ -59,6 +59,15 @@ class HostImportExport {
             return;
         }
 
+        Alert credentialNotice = new Alert(Alert.AlertType.CONFIRMATION);
+        credentialNotice.initOwner(ownerStage);
+        credentialNotice.setTitle(Messages.get("host.export.dialogTitle"));
+        credentialNotice.setHeaderText(null);
+        credentialNotice.setContentText(Messages.get("host.export.credentialNotice"));
+        if (credentialNotice.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+            return;
+        }
+
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle(Messages.get("host.export.dialogTitle"));
         fileChooser.setInitialFileName("servers_export.json");
@@ -159,7 +168,12 @@ class HostImportExport {
                     return;
                 }
 
-                // 显示导入预览对话框
+                for (HostImportData data : importDataList) {
+                    String error = validateImport(data);
+                    if (error != null) {
+                        data.validationError = error;
+                    }
+                }
                 showImportPreviewDialog(importDataList);
 
             } catch (Exception e) {
@@ -340,21 +354,27 @@ class HostImportExport {
         userCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().username));
         userCol.setPrefWidth(100);
 
-        previewTable.getColumns().addAll(envCol, nameCol, ipCol, userCol);
+        TableColumn<HostImportData, String> statusCol = new TableColumn<>(Messages.get("host.import.column.status"));
+        statusCol.setPrefWidth(210);
+
+        previewTable.getColumns().addAll(envCol, nameCol, ipCol, userCol, statusCol);
         previewTable.setItems(FXCollections.observableArrayList(importDataList));
 
-        // 导入选项
         CheckBox skipExisting = new CheckBox(Messages.get("host.import.skipExisting"));
         skipExisting.setSelected(true);
+        statusCol.setCellValueFactory(c -> new SimpleStringProperty(importStatus(c.getValue(), skipExisting.isSelected())));
+        skipExisting.setOnAction(event -> previewTable.refresh());
 
         HBox buttonBox = new HBox(10);
         buttonBox.setAlignment(Pos.CENTER_RIGHT);
 
         Button confirmButton = new Button(Messages.get("host.import.confirm"));
         confirmButton.setStyle("-fx-background-color: #4CAF50; -fx-text-fill: white;");
+        confirmButton.setDisable(importDataList.stream().allMatch(data -> data.validationError != null));
         confirmButton.setOnAction(e -> {
-            executeImport(importDataList, skipExisting.isSelected());
+            ImportResult result = executeImport(importDataList, skipExisting.isSelected());
             previewStage.close();
+            showImportResult(result);
         });
 
         Button cancelButton = new Button(Messages.get("common.cancel"));
@@ -364,7 +384,7 @@ class HostImportExport {
 
         content.getChildren().addAll(infoLabel, previewTable, skipExisting, buttonBox);
 
-        Scene scene = new Scene(content, 500, 400);
+        Scene scene = new Scene(content, 850, 440);
         previewStage.setScene(scene);
         previewStage.show();
     }
@@ -372,76 +392,110 @@ class HostImportExport {
     /**
      * 执行导入操作
      */
-    private void executeImport(List<HostImportData> importDataList, boolean skipExisting) {
-        int imported = 0;
-        int skipped = 0;
-
-        Map<String, MultiEnvHostServerConfig> existingConfig = configRegistry.getHostServerConfigMap();
-
+    private ImportResult executeImport(List<HostImportData> importDataList, boolean skipExisting) {
+        ImportResult result = new ImportResult();
         for (HostImportData data : importDataList) {
-            // 检查是否已存在
-            boolean exists = false;
-            if (skipExisting) {
-                MultiEnvHostServerConfig envConfig = existingConfig.get(data.env);
-                if (envConfig != null && envConfig.getHostServerConfigList() != null) {
-                    for (HostServerConfig host : envConfig.getHostServerConfigList()) {
-                        if (host.getIp().equals(data.ip) &&
-                                host.getPort().equals(data.port) &&
-                                host.getUsername().equals(data.username)) {
-                            exists = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (exists) {
-                skipped++;
+            if (data.validationError != null) {
+                result.failed++;
+                result.errors.add(data.env + '/' + data.ip + ": " + data.validationError);
                 continue;
             }
-
-            // 确保环境存在
-            if (!leftItems.contains(data.env)) {
-                leftItems.add(data.env);
+            if (skipExisting && isExisting(data)) {
+                result.skipped++;
+                continue;
             }
-
-            // 添加服务器
             try {
-                HostServerConfig config = new HostServerConfig();
-                config.setEnv(data.env);
-                config.setDisplayName(data.displayName);
-                config.setIp(data.ip);
-                config.setPort(data.port != null && !data.port.isEmpty() ? data.port : "22");
-                config.setUsername(data.username);
-                config.setPassword(data.password);
-                config.setBaseDir(data.baseDir);
-                config.setBackupDir(data.backupDir);
-                config.setAuthType(data.authType);
-                config.setPrivateKeyPath(data.privateKeyPath);
-                config.setPassphrase(data.passphrase);
-                config.setChannelType(data.channelType);
-                config.setJumpHost(data.jumpHost);
-                config.setJumpPort(data.jumpPort);
-                config.setJumpUsername(data.jumpUsername);
-                config.setJumpAuthType(data.jumpAuthType);
-                config.setJumpPassword(data.jumpPassword);
-                config.setJumpPrivateKeyPath(data.jumpPrivateKeyPath);
-                config.setJumpPassphrase(data.jumpPassphrase);
-                config.setAgentRelayUrl(data.agentRelayUrl);
-                config.setAgentId(data.agentId);
-                config.setAgentToken(data.agentToken);
-                multiEnvManager.addHost(config);
-                imported++;
+                multiEnvManager.addHost(toHostConfig(data));
+                result.imported++;
             } catch (Exception e) {
-                e.printStackTrace();
+                result.failed++;
+                result.errors.add(data.env + '/' + data.ip + ": " + HostConnectionTester.rootMessage(e));
+                log.error(Messages.log("host.log.importFailed"), e);
             }
         }
-
         refreshCallback.run();
         hostChangedCallback.run();
+        return result;
+    }
 
-        String message = Messages.get("host.import.result", imported, skipped);
-        EasyHostSettingMenu.showAlert(Alert.AlertType.INFORMATION, Messages.get("host.import.resultTitle"), message);
+    private void showImportResult(ImportResult result) {
+        StringBuilder message = new StringBuilder(Messages.get("host.import.resultDetailed",
+                result.imported, result.skipped, result.failed));
+        if (!result.errors.isEmpty()) {
+            message.append("\n\n").append(String.join("\n", result.errors));
+        }
+        EasyHostSettingMenu.showAlert(result.failed == 0 ? Alert.AlertType.INFORMATION : Alert.AlertType.WARNING,
+                Messages.get("host.import.resultTitle"), message.toString());
+    }
+
+    private String importStatus(HostImportData data, boolean skipExisting) {
+        if (data.validationError != null) {
+            return Messages.get("host.import.invalid", data.validationError);
+        }
+        if (skipExisting && isExisting(data)) {
+            return Messages.get("host.import.existing");
+        }
+        return Messages.get("host.import.newServer");
+    }
+
+    private boolean isExisting(HostImportData data) {
+        MultiEnvHostServerConfig envConfig = configRegistry.getHostServerConfigMap().get(data.env);
+        if (envConfig == null || envConfig.getHostServerConfigList() == null) {
+            return false;
+        }
+        String port = data.port == null || data.port.isEmpty() ? "22" : data.port;
+        return envConfig.getHostServerConfigList().stream().anyMatch(host -> host.getIp().equals(data.ip)
+                && host.getPort().equals(port) && host.getUsername().equals(data.username));
+    }
+
+    private HostServerConfig toHostConfig(HostImportData data) {
+        HostServerConfig config = new HostServerConfig();
+        config.setEnv(data.env);
+        config.setDisplayName(data.displayName);
+        config.setIp(data.ip);
+        config.setPort(data.port != null && !data.port.isEmpty() ? data.port : "22");
+        config.setUsername(data.username);
+        config.setPassword(data.password);
+        config.setBaseDir(data.baseDir);
+        config.setBackupDir(data.backupDir);
+        config.setAuthType(data.authType);
+        config.setPrivateKeyPath(data.privateKeyPath);
+        config.setPassphrase(data.passphrase);
+        config.setChannelType(data.channelType);
+        config.setJumpHost(data.jumpHost);
+        config.setJumpPort(data.jumpPort);
+        config.setJumpUsername(data.jumpUsername);
+        config.setJumpAuthType(data.jumpAuthType);
+        config.setJumpPassword(data.jumpPassword);
+        config.setJumpPrivateKeyPath(data.jumpPrivateKeyPath);
+        config.setJumpPassphrase(data.jumpPassphrase);
+        config.setAgentRelayUrl(data.agentRelayUrl);
+        config.setAgentId(data.agentId);
+        config.setAgentToken(data.agentToken);
+        return config;
+    }
+
+    private String validateImport(HostImportData data) {
+        HostServerConfig config = toHostConfig(data);
+        String error = HostEditDialog.validateHost(HostEditDialog.trim(config.getEnv()), HostEditDialog.trim(config.getIp()),
+                HostEditDialog.trim(config.getPort()), HostEditDialog.trim(config.getUsername()), config.getPassword(),
+                HostEditDialog.trim(config.getBaseDir()), HostEditDialog.trim(config.getBackupDir()),
+                config.getAuthType(), config.getPrivateKeyPath());
+        if (error == null) {
+            error = HostEditDialog.validateChannel(config.isAgentChannel(), config.hasJumpConfig(),
+                    HostEditDialog.trim(config.getJumpHost()), HostEditDialog.trim(config.getJumpPort()),
+                    HostEditDialog.trim(config.getJumpUsername()), config.isJumpKeyAuth(),
+                    config.getJumpPassword(), config.getJumpPrivateKeyPath(), config.getAgentRelayUrl(),
+                    HostEditDialog.trim(config.getAgentId()), config.getAgentToken());
+        }
+        return error;
+    }
+
+    private static final class ImportResult {
+        private int imported;
+        private int skipped;
+        private int failed;
+        private final List<String> errors = new ArrayList<>();
     }
 
     /**
@@ -470,5 +524,6 @@ class HostImportExport {
         String agentRelayUrl;
         String agentId;
         String agentToken;
+        String validationError;
     }
 }

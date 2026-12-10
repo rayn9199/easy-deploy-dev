@@ -63,6 +63,11 @@ public class EasyDatabaseInit {
             "backup_dir TEXT" +
             ")");
 
+        dbManager.update("CREATE TABLE IF NOT EXISTS easy_host_env (" +
+            "env TEXT PRIMARY KEY" +
+            ")");
+        dbManager.update("INSERT OR IGNORE INTO easy_host_env(env) SELECT DISTINCT env FROM easy_host");
+
         // 创建当前环境配置表
         dbManager.update("CREATE TABLE IF NOT EXISTS easy_current_env (" +
             "id INTEGER PRIMARY KEY AUTOINCREMENT," +

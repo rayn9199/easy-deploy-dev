@@ -57,6 +57,10 @@ public class MainFrame {
 
     private EasyServerHostPan serverHostPan;
 
+    private Button deployButton;
+    private Label deployHintLabel;
+    private boolean deploymentInProgress;
+
     public void start(Stage stage) {
         stage.setTitle("EasyDeploy");
         // 设置程序图标
@@ -162,26 +166,40 @@ public class MainFrame {
         // 服务器列表
         serverHostPan = new EasyServerHostPan();
         serverHostPan.show();
-        serverHostPan.getTableView().setMinHeight(UIConstant.FRAME_HEIGHT * 0.32 + 35);
-        serverHostPan.getTableView().setMaxHeight(UIConstant.FRAME_HEIGHT * 0.32 + 35);
+        serverHostPan.setManageHostsAction(menuPan::popupHostSettingMenu);
+        serverHostPan.getTableView().setMinHeight(UIConstant.FRAME_HEIGHT * 0.28);
         TableView<HostServerConfig> serverTable = serverHostPan.getTableView();
-        serverTable.setPlaceholder(new Label(Messages.get("main.serverListEmpty")));
-        serverHostPan.refresh();
+        Label environmentLabel = new Label(Messages.get("main.targetEnvironment"));
+        HBox environmentBox = new HBox(8, environmentLabel, serverHostPan.getEnvironmentComboBox(),
+                serverHostPan.getManageHostsButton());
+        environmentBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        HBox.setHgrow(serverHostPan.getEnvironmentComboBox(), Priority.ALWAYS);
+        deployHintLabel = new Label();
+        deployHintLabel.setWrapText(true);
+        VBox serverSection = new VBox(6, environmentBox, serverHostPan.getSelectionSummaryLabel(),
+                serverTable, deployHintLabel);
+        VBox.setVgrow(serverTable, Priority.ALWAYS);
 
         // 操作日志
         EasyDeployLogPan logPan = EasyDeployLogPan.getInstance();
 
         // 发布按钮和打包按钮
-        Button deployButton = new Button(Messages.get("main.deploy"));
+        deployButton = new Button(Messages.get("main.deploy"));
         deployButton.setMaxWidth(Double.MAX_VALUE);
         Button packageOnlyButton = new Button(Messages.get("main.packageOnly"));
         packageOnlyButton.setMaxWidth(Double.MAX_VALUE);
         HBox buttonBox = new HBox(5, deployButton, packageOnlyButton);
         HBox.setHgrow(deployButton, Priority.ALWAYS);
         HBox.setHgrow(packageOnlyButton, Priority.ALWAYS);
-        rightPane.getChildren().addAll(serverTable, logPan.getLogArea(), buttonBox);
+        rightPane.getChildren().addAll(serverSection, logPan.getLogArea(), buttonBox);
         VBox.setVgrow(logPan.getLogArea(), Priority.ALWAYS);
-        VBox.setVgrow(serverTable, Priority.ALWAYS);
+        VBox.setVgrow(serverSection, Priority.ALWAYS);
+        serverHostPan.getSelectionSummaryLabel().textProperty().addListener((obs, oldValue, newValue) -> updateDeployButtonState());
+        commitFileTable.getTableView().getSelectionModel().getSelectedItems().addListener(
+                (ListChangeListener<CommitLogFile>) change -> updateDeployButtonState());
+        localFileTable.getTableView().getSelectionModel().getSelectedItems().addListener(
+                (ListChangeListener<CommitLogFile>) change -> updateDeployButtonState());
+        updateDeployButtonState();
 
         StackPane root = new StackPane();
         HBox mainContent = new HBox(5);
@@ -224,87 +242,66 @@ public class MainFrame {
 
 
         deployButton.setOnAction(event -> {
+            List<EasyDeployFile> easyDeployFileList = collectDeployFiles(commitFileTable, localFileTable, logPan);
             List<HostServerConfig> allSelectedHosts = serverHostPan.getAllSelectedHosts();
+            if (easyDeployFileList == null || allSelectedHosts.isEmpty()) {
+                updateDeployButtonState();
+                return;
+            }
             AtomicInteger counter = new AtomicInteger(allSelectedHosts.size());
             final EasyDeployListener[] listeners = new EasyDeployListener[2];
-            listeners[0] = new EasyDeployListener() {
-                @Override
-                public void onMessage(EasyDeployEvent event) {
-                    if (counter.decrementAndGet() == 0) {
-                        EasyFileDeployer.removeHostDeploySuccessListener(listeners[0]);
-                        EasyFileDeployer.removeHostDeployFailedListener(listeners[1]);
-                        javafx.application.Platform.runLater(() -> deployButton.setDisable(false));
-                    }
+            Runnable completed = () -> {
+                if (counter.decrementAndGet() == 0) {
+                    EasyFileDeployer.removeHostDeploySuccessListener(listeners[0]);
+                    EasyFileDeployer.removeHostDeployFailedListener(listeners[1]);
+                    finishDeploymentAction();
                 }
             };
-            listeners[1] = new EasyDeployListener() {
-                @Override
-                public void onMessage(EasyDeployEvent event) {
-                    if (counter.decrementAndGet() == 0) {
-                        EasyFileDeployer.removeHostDeploySuccessListener(listeners[0]);
-                        EasyFileDeployer.removeHostDeployFailedListener(listeners[1]);
-                        javafx.application.Platform.runLater(() -> deployButton.setDisable(false));
-                    }
-                }
-            };
+            listeners[0] = ignoredEvent -> completed.run();
+            listeners[1] = ignoredEvent -> completed.run();
             EasyFileDeployer.addHostDeploySuccessListener(listeners[0]);
             EasyFileDeployer.addHostDeployFailedListener(listeners[1]);
-            deployButton.setDisable(true);
-
+            beginDeploymentAction();
             logPan.log(Messages.get("main.deployStart"));
-            List<EasyDeployFile> easyDeployFileList = collectDeployFiles(commitFileTable, localFileTable, logPan);
-            if (easyDeployFileList == null) {
-                deployButton.setDisable(false);
-                return;
-            }
-            if (allSelectedHosts.isEmpty()) {
-                logPan.log(Messages.get("main.selectServer"));
-                deployButton.setDisable(false);
-                return;
-            }
             try {
                 EasyFileDeployer.deploy(easyDeployFileList, allSelectedHosts, false);
             } catch (Exception e) {
+                EasyFileDeployer.removeHostDeploySuccessListener(listeners[0]);
+                EasyFileDeployer.removeHostDeployFailedListener(listeners[1]);
                 logPan.log(Messages.get("main.deployFailed"));
                 logPan.log(e.getMessage());
-                deployButton.setDisable(false);
+                finishDeploymentAction();
                 log.error(Messages.log("main.log.deployFailed"), e);
             }
         });
 
         // 仅打包：只将代码打包成 zip，不发布到服务器
         packageOnlyButton.setOnAction(event -> {
-            final EasyDeployListener packageSuccessListener = new EasyDeployListener() {
-                @Override
-                public void onMessage(EasyDeployEvent event) {
-                    ZipFileUploader.removePackageSuccessListener(this);
-                    deployButton.setDisable(false);
-                }
-            };
-            ZipFileUploader.addPackageSuccessListener(packageSuccessListener);
-            final EasyDeployListener packageFailedListener = new EasyDeployListener() {
-                @Override
-                public void onMessage(EasyDeployEvent event) {
-                    ZipFileUploader.removePackageFailedListener(this);
-                    deployButton.setDisable(false);
-                }
-            };
-            ZipFileUploader.addPackageFailedListener(packageFailedListener);
-            deployButton.setDisable(true);
-
-            logPan.log(Messages.get("main.packageStart"));
             List<EasyDeployFile> easyDeployFileList = collectDeployFiles(commitFileTable, localFileTable, logPan);
             if (easyDeployFileList == null) {
-                deployButton.setDisable(false);
                 return;
             }
+            final EasyDeployListener[] listeners = new EasyDeployListener[2];
+            Runnable completed = () -> {
+                ZipFileUploader.removePackageSuccessListener(listeners[0]);
+                ZipFileUploader.removePackageFailedListener(listeners[1]);
+                finishDeploymentAction();
+            };
+            listeners[0] = ignoredEvent -> completed.run();
+            listeners[1] = ignoredEvent -> completed.run();
+            ZipFileUploader.addPackageSuccessListener(listeners[0]);
+            ZipFileUploader.addPackageFailedListener(listeners[1]);
+            beginDeploymentAction();
+            logPan.log(Messages.get("main.packageStart"));
             try {
                 ZipFileUploader zipFileUploader = new ZipFileUploader(easyDeployFileList);
                 zipFileUploader.upload(easyDeployFileList, new ArrayList<>(), false);
             } catch (Exception e) {
+                ZipFileUploader.removePackageSuccessListener(listeners[0]);
+                ZipFileUploader.removePackageFailedListener(listeners[1]);
                 logPan.log(Messages.get("main.packageFailed"));
                 logPan.log(e.getMessage());
-                deployButton.setDisable(false);
+                finishDeploymentAction();
                 log.error(Messages.log("main.log.packageFailed"), e);
             }
         });
@@ -324,6 +321,39 @@ public class MainFrame {
             this.refresh();
         }
 
+    }
+
+    private void beginDeploymentAction() {
+        deploymentInProgress = true;
+        updateDeployButtonState();
+    }
+
+    private void finishDeploymentAction() {
+        deploymentInProgress = false;
+        Platform.runLater(this::updateDeployButtonState);
+    }
+
+    private void updateDeployButtonState() {
+        if (deployButton == null || serverHostPan == null) {
+            return;
+        }
+        int hostCount = serverHostPan.getSelectedHostCount();
+        boolean hasFiles = !commitFileTable.getSelectedFileList().isEmpty()
+                || !localFileTable.getSelectedFileList().isEmpty();
+        deployButton.setText(hostCount > 0 ? Messages.get("main.deployToServers", hostCount)
+                : Messages.get("main.deploy"));
+        deployButton.setDisable(deploymentInProgress || hostCount == 0 || !hasFiles);
+        if (deploymentInProgress) {
+            deployHintLabel.setText(Messages.get("main.deployInProgress"));
+        } else if (hostCount == 0 && !hasFiles) {
+            deployHintLabel.setText(Messages.get("main.deployNeedsFilesAndServers"));
+        } else if (hostCount == 0) {
+            deployHintLabel.setText(Messages.get("main.selectServer"));
+        } else if (!hasFiles) {
+            deployHintLabel.setText(Messages.get("main.selectFiles"));
+        } else {
+            deployHintLabel.setText(Messages.get("main.deployReady", hostCount));
+        }
     }
 
     /**
@@ -401,21 +431,18 @@ public class MainFrame {
         }
         Task<Void> revisionRefreshTask = createRefreshTask(revisionTable::refresh);
         Task<Void> localFileRefreshTask = createRefreshTask(localFileTable::refresh);
-        Task<Void> hostRefreshTask = createRefreshTask(serverHostPan::refresh);
 
-        AtomicInteger counter = new AtomicInteger(3);
+        AtomicInteger counter = new AtomicInteger(2);
+        Platform.runLater(serverHostPan::refresh);
         revisionRefreshTask.setOnSucceeded(e -> processAfterTaskComplete(counter)); // 隐藏覆盖层
         revisionRefreshTask.setOnFailed(e -> processAfterTaskComplete(counter)); // 处理任何异常后隐藏覆盖层
 
         localFileRefreshTask.setOnSucceeded(e -> processAfterTaskComplete(counter)); // 隐藏覆盖层
         localFileRefreshTask.setOnFailed(e -> processAfterTaskComplete(counter)); // 处理任何异常后隐藏覆盖层
 
-        hostRefreshTask.setOnSucceeded(e -> processAfterTaskComplete(counter)); // 隐藏覆盖层
-        hostRefreshTask.setOnFailed(e -> processAfterTaskComplete(counter)); // 处理任何异常后隐藏覆盖层
         Platform.runLater(() -> {
             new Thread(revisionRefreshTask).start();
             new Thread(localFileRefreshTask).start();
-            new Thread(hostRefreshTask).start();
         });
     }
 

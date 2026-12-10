@@ -63,4 +63,20 @@ class EasyHostSettingMenuTest {
         assertEquals("请把目录中的 ${hostUser} 替换为实际路径",
                 validate("g", "1.2.3.4", "22", "root", "p", "/export/home/${hostUser}", "/b"));
     }
+
+    @Test
+    void generatedDirectoriesAreValidAndUseActualUsername() {
+        String baseDir = HostEditDialog.defaultBaseDir("deploy");
+        String backupDir = HostEditDialog.defaultBackupDir("deploy");
+        assertEquals("/export/home/deploy", baseDir);
+        assertEquals("/export/home/deploy/backup", backupDir);
+        assertNull(validate("dev", "10.0.0.12", "22", "deploy", "secret", baseDir, backupDir));
+    }
+
+    @Test
+    void hookTimeoutMustBePositive() {
+        assertNull(HostEditDialog.validateHookTimeout("120"));
+        assertEquals("钩子超时必须是大于 0 的整数", HostEditDialog.validateHookTimeout("0"));
+        assertEquals("钩子超时必须是大于 0 的整数", HostEditDialog.validateHookTimeout("abc"));
+    }
 }
