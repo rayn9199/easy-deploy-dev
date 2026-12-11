@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.menu.host;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
@@ -369,12 +371,11 @@ class HostImportExport {
         buttonBox.setAlignment(Pos.CENTER_RIGHT);
 
         Button confirmButton = new Button(Messages.get("host.import.confirm"));
-        confirmButton.setStyle("-fx-background-color: #4CAF50; -fx-text-fill: white;");
+        confirmButton.getStyleClass().add(com.easy.deploy.ui.theme.EasyTheme.BTN_PRIMARY);
         confirmButton.setDisable(importDataList.stream().allMatch(data -> data.validationError != null));
         confirmButton.setOnAction(e -> {
-            ImportResult result = executeImport(importDataList, skipExisting.isSelected());
             previewStage.close();
-            showImportResult(result);
+            executeImportWithProgress(importDataList, skipExisting.isSelected());
         });
 
         Button cancelButton = new Button(Messages.get("common.cancel"));
@@ -385,16 +386,52 @@ class HostImportExport {
         content.getChildren().addAll(infoLabel, previewTable, skipExisting, buttonBox);
 
         Scene scene = new Scene(content, 850, 440);
+
+        EasyTheme.apply(scene);
         previewStage.setScene(scene);
         previewStage.show();
     }
 
     /**
+     * 后台执行导入：逐条进度和当前对象可见，写入中的操作真实呈现
+     */
+    private void executeImportWithProgress(List<HostImportData> importDataList, boolean skipExisting) {
+        Stage progressStage = new Stage();
+        progressStage.setTitle(Messages.get("host.import.progressTitle"));
+        progressStage.initModality(Modality.WINDOW_MODAL);
+        progressStage.initOwner(ownerStage);
+        Label progressLabel = new Label(Messages.get("host.import.progressStart"));
+        progressLabel.setWrapText(true);
+        ProgressIndicator indicator = new ProgressIndicator();
+        VBox progressLayout = new VBox(12, indicator, progressLabel);
+        progressLayout.setPadding(new Insets(18));
+        progressLayout.setAlignment(Pos.CENTER);
+        progressStage.setScene(EasyTheme.apply(new Scene(progressLayout, 420, 140)));
+        progressStage.show();
+
+        Thread thread = new Thread(() -> {
+            ImportResult result = executeImport(importDataList, skipExisting,
+                    current -> javafx.application.Platform.runLater(() -> progressLabel.setText(
+                            Messages.get("host.import.progressCurrent", current.env + "/" + current.ip))));
+            javafx.application.Platform.runLater(() -> {
+                progressStage.close();
+                showImportResult(result);
+            });
+        });
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /**
      * 执行导入操作
      */
-    private ImportResult executeImport(List<HostImportData> importDataList, boolean skipExisting) {
+    private ImportResult executeImport(List<HostImportData> importDataList, boolean skipExisting,
+                                       java.util.function.Consumer<HostImportData> progress) {
         ImportResult result = new ImportResult();
         for (HostImportData data : importDataList) {
+            if (progress != null) {
+                progress.accept(data);
+            }
             if (data.validationError != null) {
                 result.failed++;
                 result.errors.add(data.env + '/' + data.ip + ": " + data.validationError);
@@ -413,8 +450,10 @@ class HostImportExport {
                 log.error(Messages.log("host.log.importFailed"), e);
             }
         }
-        refreshCallback.run();
-        hostChangedCallback.run();
+        javafx.application.Platform.runLater(() -> {
+            refreshCallback.run();
+            hostChangedCallback.run();
+        });
         return result;
     }
 

@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.menu.host;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+
 import com.easy.deploy.core.global.event.bean.EasyResult;
 import com.easy.deploy.core.global.event.constant.EasyEventConstant;
 import com.easy.deploy.core.global.event.manager.EasyNoticeEventManager;
@@ -19,13 +21,12 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonBar;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SelectionMode;
+import javafx.scene.control.Separator;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
@@ -37,13 +38,13 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 public class EasyHostSettingMenu {
     private static final Logger log = LoggerFactory.getLogger(EasyHostSettingMenu.class);
@@ -55,6 +56,15 @@ public class EasyHostSettingMenu {
     private final ObservableList<HostServerConfig> obsHostList = FXCollections.observableArrayList();
     private final List<HostServerConfig> currentHosts = new ArrayList<>();
     private final Map<String, String> connectionStatuses = new java.util.HashMap<>();
+    private final Map<String, TestState> testStates = new java.util.HashMap<>();
+
+    /** 连接测试状态：仅来自用户主动测试，不表达持续在线状态 */
+    private enum TestState {
+        NOT_TESTED,
+        TESTING,
+        SUCCESS,
+        FAILED
+    }
 
     private ListView<String> groupListView;
     private TableView<HostServerConfig> tableView;
@@ -70,6 +80,15 @@ public class EasyHostSettingMenu {
     private Stage settingsStage;
     private HostEditDialog hostEditDialog;
     private HostImportExport hostImportExport;
+    private ScrollPane detailsScrollPane;
+    private Button detailsToggleButton;
+    private final javafx.beans.property.BooleanProperty detailsForced =
+            new javafx.beans.property.SimpleBooleanProperty(false);
+    private Label headerCountLabel;
+    private Label browsingEnvironmentLabel;
+    private Label deploymentEnvironmentLabel;
+    private Label hostListTitle;
+    private Label hostListCountLabel;
     private String pendingHostId;
     private String testingHostId;
     private boolean refreshing;
@@ -94,6 +113,7 @@ public class EasyHostSettingMenu {
         settingsStage.setTitle(Messages.get("host.title"));
         settingsStage.initModality(Modality.WINDOW_MODAL);
         settingsStage.initOwner(ownerStage);
+        settingsStage.initStyle(StageStyle.UNDECORATED);
         settingsStage.setMinWidth(900);
         settingsStage.setMinHeight(560);
 
@@ -101,14 +121,35 @@ public class EasyHostSettingMenu {
         hostImportExport = new HostImportExport(settingsStage, configRegistry, multiEnvManager,
                 leftItems, this::refreshHost, this::fireHostChangedListener);
 
+        // 头部：标题 + 环境/服务器计数 + 关闭按钮
+        Label titleLabel = new Label(Messages.get("host.title"));
+        titleLabel.getStyleClass().add("section-header");
+        headerCountLabel = new Label();
+        headerCountLabel.getStyleClass().add("section-count");
+        Button headerCloseButton = new Button();
+        headerCloseButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
+        headerCloseButton.getGraphic().setScaleX(0.65);
+        headerCloseButton.getGraphic().setScaleY(0.65);
+        headerCloseButton.getStyleClass().add("window-button");
+        headerCloseButton.setAccessibleText(Messages.get("common.close"));
+        headerCloseButton.setTooltip(new javafx.scene.control.Tooltip(Messages.get("common.close")));
+        headerCloseButton.setOnAction(event -> settingsStage.close());
+        Region headerSpacer = new Region();
+        HBox.setHgrow(headerSpacer, Priority.ALWAYS);
+        HBox header = new HBox(10, titleLabel, headerCountLabel, headerSpacer, headerCloseButton);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("dialog-header");
+
         BorderPane root = new BorderPane();
+        root.getStyleClass().add("dialog-root");
+        root.setTop(header);
         root.setLeft(createGroupPane());
         root.setCenter(createHostListPane());
         root.setRight(createDetailsPane());
         root.setBottom(createBottomPane());
-        BorderPane.setMargin(root.getLeft(), new Insets(12, 6, 12, 12));
+        BorderPane.setMargin(root.getLeft(), new Insets(12, 6, 12, 16));
         BorderPane.setMargin(root.getCenter(), new Insets(12, 6, 12, 6));
-        BorderPane.setMargin(root.getRight(), new Insets(12, 12, 12, 6));
+        BorderPane.setMargin(root.getRight(), new Insets(12, 16, 12, 6));
 
         refreshHost();
         MultiEnvHostServerConfig currentEnv = multiEnvManager.getCurrentEnv();
@@ -119,18 +160,31 @@ public class EasyHostSettingMenu {
         }
         renderHosts();
 
-        settingsStage.setScene(new Scene(root, 1120, 680));
+        // 窄窗口（<1040px）时详情默认隐藏为按需侧栏，通过切换按钮展开
+        detailsScrollPane.visibleProperty().bind(
+                settingsStage.widthProperty().greaterThanOrEqualTo(1040).or(detailsForced));
+        detailsScrollPane.managedProperty().bind(detailsScrollPane.visibleProperty());
+        detailsToggleButton.visibleProperty().bind(
+                settingsStage.widthProperty().lessThan(1040));
+        detailsToggleButton.managedProperty().bind(detailsToggleButton.visibleProperty());
+
+        settingsStage.setScene(EasyTheme.apply(new Scene(root, 1120, 680)));
         settingsStage.show();
     }
 
     private VBox createGroupPane() {
         Label title = new Label(Messages.get("host.group.title"));
-        title.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+        title.getStyleClass().add("section-header");
+        HBox titleRow = new HBox(title);
+        titleRow.setPadding(new Insets(4, 16, 8, 16));
         Button groupAddButton = new Button(Messages.get("host.group.add"));
+        groupAddButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
         groupAddButton.setMaxWidth(Double.MAX_VALUE);
         groupAddButton.setOnAction(event -> popupAddHostGroupPan());
+        VBox.setMargin(groupAddButton, new Insets(0, 16, 12, 16));
 
         groupListView = new ListView<>(leftItems);
+        groupListView.getStyleClass().add("environment-list");
         groupListView.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
         groupListView.setCellFactory(list -> new ListCell<>() {
             @Override
@@ -138,15 +192,27 @@ public class EasyHostSettingMenu {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
+                    setGraphic(null);
                     return;
                 }
                 MultiEnvHostServerConfig config = configRegistry.getHostServerConfigMap().get(item);
                 int count = config == null || config.getHostServerConfigList() == null
                         ? 0 : config.getHostServerConfigList().size();
-                String current = multiEnvManager.getCurrentEnv() != null
-                        && item.equals(multiEnvManager.getCurrentEnv().getEnv())
-                        ? Messages.get("host.group.currentSuffix") : "";
-                setText(item + " · " + count + current);
+                Label name = new Label(item);
+                Region spacer = new Region();
+                HBox.setHgrow(spacer, Priority.ALWAYS);
+                Label countLabel = new Label(String.valueOf(count));
+                countLabel.getStyleClass().add("section-count");
+                HBox content = new HBox(8, name, spacer);
+                content.setAlignment(Pos.CENTER_LEFT);
+                if (isCurrentEnvironment(item)) {
+                    Label currentTag = new Label(Messages.get("host.group.currentTag"));
+                    currentTag.getStyleClass().addAll("tag", "neutral");
+                    content.getChildren().add(currentTag);
+                }
+                content.getChildren().add(countLabel);
+                setText(null);
+                setGraphic(content);
             }
         });
         groupListView.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
@@ -155,44 +221,122 @@ public class EasyHostSettingMenu {
             }
         });
         groupListView.setPlaceholder(new Label(Messages.get("host.group.empty")));
-        VBox.setVgrow(groupListView, Priority.ALWAYS);
+        groupListView.setPrefHeight(230);
+        groupListView.setMinHeight(230);
+        groupListView.setMaxHeight(230);
+        VBox.setVgrow(groupListView, Priority.NEVER);
 
-        useEnvironmentButton = new Button(Messages.get("host.group.useForDeploy"));
+        browsingEnvironmentLabel = new Label();
+        deploymentEnvironmentLabel = new Label();
+        Label browsingCaption = new Label(Messages.get("host.group.browsing"));
+        browsingCaption.getStyleClass().add("field-hint");
+        Label deploymentCaption = new Label(Messages.get("host.group.deploying"));
+        deploymentCaption.getStyleClass().add("field-hint");
+        GridPane environmentState = new GridPane();
+        environmentState.setHgap(12);
+        environmentState.setVgap(8);
+        environmentState.add(browsingCaption, 0, 0);
+        environmentState.add(browsingEnvironmentLabel, 1, 0);
+        environmentState.add(deploymentCaption, 0, 1);
+        environmentState.add(deploymentEnvironmentLabel, 1, 1);
+        environmentState.setPadding(new Insets(12, 16, 8, 16));
+        environmentState.setStyle("-fx-border-color: -ed-border transparent transparent transparent; -fx-border-width: 1px;");
+
+        useEnvironmentButton = new Button();
+        useEnvironmentButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
         useEnvironmentButton.setDefaultButton(false);
-        useEnvironmentButton.setOnAction(event -> useSelectedEnvironment());
-        deleteEnvironmentButton = new Button(Messages.get("host.group.delete"));
-        deleteEnvironmentButton.setOnAction(event -> deleteSelectedGroup());
-        HBox actions = new HBox(8, useEnvironmentButton, deleteEnvironmentButton);
-        HBox.setHgrow(useEnvironmentButton, Priority.ALWAYS);
         useEnvironmentButton.setMaxWidth(Double.MAX_VALUE);
+        useEnvironmentButton.setOnAction(event -> useSelectedEnvironment());
+        VBox.setMargin(useEnvironmentButton, new Insets(0, 16, 4, 16));
+        deleteEnvironmentButton = new Button(Messages.get("host.group.delete"));
+        deleteEnvironmentButton.getStyleClass().add("danger-link");
+        deleteEnvironmentButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.trash());
+        deleteEnvironmentButton.getGraphic().setScaleX(0.55);
+        deleteEnvironmentButton.getGraphic().setScaleY(0.55);
+        deleteEnvironmentButton.setOnAction(event -> deleteSelectedGroup());
+        VBox.setMargin(deleteEnvironmentButton, new Insets(0, 16, 4, 16));
+        Label note = new Label(Messages.get("host.group.browseNote"));
+        note.getStyleClass().add("field-hint");
+        note.setWrapText(true);
+        Region groupSpacer = new Region();
+        VBox.setVgrow(groupSpacer, Priority.ALWAYS);
+        VBox.setMargin(note, new Insets(0, 16, 12, 16));
 
-        VBox pane = new VBox(10, title, groupAddButton, groupListView, actions);
-        pane.setPrefWidth(205);
+        VBox pane = new VBox(8, titleRow, groupAddButton, groupListView, environmentState,
+                useEnvironmentButton, deleteEnvironmentButton, groupSpacer, note);
+        pane.getStyleClass().add("card");
+        pane.setPrefWidth(192);
+        pane.setMinWidth(192);
+        pane.setMaxWidth(192);
         return pane;
     }
 
     private VBox createHostListPane() {
+        hostListTitle = new Label();
+        hostListTitle.getStyleClass().add("section-header");
+        Label browsingTag = new Label(Messages.get("host.list.browsing"));
+        browsingTag.getStyleClass().addAll("tag", "neutral");
+        addHostButton = new Button(Messages.get("host.add"));
+        addHostButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
+        addHostButton.setOnAction(event -> popupHostPan(false));
+        detailsToggleButton = new Button(Messages.get("host.details.toggle"));
+        detailsToggleButton.setOnAction(event -> detailsForced.set(!detailsForced.get()));
+        Region headerSpacer = new Region();
+        HBox.setHgrow(headerSpacer, Priority.ALWAYS);
+        HBox header = new HBox(10, hostListTitle, browsingTag, headerSpacer, detailsToggleButton, addHostButton);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("card-header-with-field");
+
         searchField = new TextField();
         searchField.setPromptText(Messages.get("host.search.prompt"));
         searchField.textProperty().addListener((obs, oldValue, newValue) -> renderHosts());
-        addHostButton = new Button(Messages.get("host.add"));
-        addHostButton.setOnAction(event -> popupHostPan(false));
-        HBox toolbar = new HBox(8, searchField, addHostButton);
-        HBox.setHgrow(searchField, Priority.ALWAYS);
+        VBox.setMargin(searchField, new Insets(0, 16, 12, 16));
 
         tableView = new TableView<>();
+        tableView.getStyleClass().add("host-table");
         tableView.setItems(obsHostList);
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
         tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         TableColumn<HostServerConfig, String> nameColumn = new TableColumn<>(Messages.get("host.column.name"));
         nameColumn.setCellValueFactory(cellData -> new SimpleStringProperty(displayName(cellData.getValue())));
+        nameColumn.setPrefWidth(160);
         TableColumn<HostServerConfig, String> addressColumn = new TableColumn<>(Messages.get("main.serverAddress"));
         addressColumn.setCellValueFactory(cellData -> new SimpleStringProperty(address(cellData.getValue())));
+        addressColumn.setPrefWidth(150);
+        addressColumn.setCellFactory(EasyTableStyles.createEllipsisCellFactory(true));
         TableColumn<HostServerConfig, String> channelColumn = new TableColumn<>(Messages.get("host.column.channel"));
         channelColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().isAgentChannel() ? "Agent" : "SFTP"));
+        channelColumn.setPrefWidth(70);
         TableColumn<HostServerConfig, String> statusColumn = new TableColumn<>(Messages.get("host.column.status"));
         statusColumn.setCellValueFactory(cellData -> new SimpleStringProperty(
                 connectionStatuses.getOrDefault(stableHostId(cellData.getValue()), Messages.get("host.test.notTested"))));
+        statusColumn.setPrefWidth(128);
+        statusColumn.setCellFactory(column -> new javafx.scene.control.TableCell<>() {
+            @Override
+            protected void updateItem(String text, boolean empty) {
+                super.updateItem(text, empty);
+                getStyleClass().removeAll("cell-test-success", "cell-test-failed", "cell-test-testing");
+                if (empty || text == null) {
+                    setText(null);
+                    return;
+                }
+                HostServerConfig host = getTableView().getItems().get(getIndex());
+                TestState state = testStates.getOrDefault(stableHostId(host), TestState.NOT_TESTED);
+                String glyph = switch (state) {
+                    case SUCCESS -> "✓ ";
+                    case FAILED -> "✗ ";
+                    case TESTING -> "◌ ";
+                    default -> "· ";
+                };
+                switch (state) {
+                    case SUCCESS -> getStyleClass().add("cell-test-success");
+                    case FAILED -> getStyleClass().add("cell-test-failed");
+                    case TESTING -> getStyleClass().add("cell-test-testing");
+                    default -> { }
+                }
+                setText(glyph + text);
+            }
+        });
         tableView.getColumns().setAll(nameColumn, addressColumn, channelColumn, statusColumn);
         tableView.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> updateSelectionState());
         tableView.setOnMouseClicked(event -> {
@@ -200,19 +344,36 @@ public class EasyHostSettingMenu {
                 popupHostPan(true);
             }
         });
-        VBox.setVgrow(tableView, Priority.ALWAYS);
-        return new VBox(10, toolbar, tableView);
+        tableView.setPrefHeight(304);
+        tableView.setMinHeight(160);
+        VBox.setVgrow(tableView, Priority.NEVER);
+        hostListCountLabel = new Label();
+        hostListCountLabel.getStyleClass().add("field-hint");
+        HBox footer = new HBox(hostListCountLabel);
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("card-footer");
+        Label filterNote = new Label(Messages.get("host.list.filterNote"));
+        filterNote.getStyleClass().add("field-hint");
+        Region listSpacer = new Region();
+        VBox.setVgrow(listSpacer, Priority.ALWAYS);
+        VBox.setMargin(filterNote, new Insets(0, 16, 12, 16));
+        VBox pane = new VBox(header, searchField, tableView, footer, listSpacer, filterNote);
+        pane.getStyleClass().add("card");
+        return pane;
     }
 
     private ScrollPane createDetailsPane() {
         detailsPane = new VBox(10);
-        detailsPane.setPadding(new Insets(4));
-        ScrollPane scrollPane = new ScrollPane(detailsPane);
-        scrollPane.setFitToWidth(true);
-        scrollPane.setPrefWidth(320);
-        scrollPane.setMinWidth(280);
+        detailsPane.setPadding(new Insets(16));
+        detailsScrollPane = new ScrollPane(detailsPane);
+        detailsScrollPane.getStyleClass().addAll("card", "details-scroll");
+        detailsScrollPane.setFitToWidth(true);
+        detailsScrollPane.setPrefWidth(364);
+        detailsScrollPane.setMinWidth(320);
+        detailsScrollPane.setMaxWidth(364);
+        detailsPane.minHeightProperty().bind(detailsScrollPane.heightProperty().subtract(2));
         updateDetails(null);
-        return scrollPane;
+        return detailsScrollPane;
     }
 
     private HBox createBottomPane() {
@@ -221,14 +382,19 @@ public class EasyHostSettingMenu {
         Button importButton = new Button(Messages.get("common.import"));
         importButton.setOnAction(event -> hostImportExport.importHosts());
         statusLabel = new Label();
+        statusLabel.getStyleClass().add("field-hint");
         statusLabel.setWrapText(true);
-        HBox.setHgrow(statusLabel, Priority.ALWAYS);
+        Label importNote = new Label(Messages.get("host.footer.importNote"));
+        importNote.getStyleClass().add("field-hint");
+        Region bottomSpacer = new Region();
+        HBox.setHgrow(bottomSpacer, Priority.ALWAYS);
         Button closeButton = new Button(Messages.get("common.close"));
+        closeButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
         closeButton.setCancelButton(true);
         closeButton.setOnAction(event -> settingsStage.close());
-        HBox bottom = new HBox(10, importButton, exportButton, statusLabel, closeButton);
+        HBox bottom = new HBox(12, importButton, exportButton, statusLabel, bottomSpacer, importNote, closeButton);
         bottom.setAlignment(Pos.CENTER_LEFT);
-        bottom.setPadding(new Insets(0, 12, 12, 12));
+        bottom.getStyleClass().add("dialog-footer");
         return bottom;
     }
 
@@ -252,6 +418,8 @@ public class EasyHostSettingMenu {
             filtered.stream().filter(host -> stableHostId(host).equals(pendingHostId)).findFirst()
                     .ifPresent(host -> tableView.getSelectionModel().select(host));
             pendingHostId = null;
+        } else if (!filtered.isEmpty() && !filtered.contains(tableView.getSelectionModel().getSelectedItem())) {
+            tableView.getSelectionModel().select(0);
         }
         if (!query.isEmpty() && filtered.isEmpty()) {
             tableView.setPlaceholder(new Label(Messages.get("host.search.empty", query)));
@@ -259,6 +427,13 @@ public class EasyHostSettingMenu {
             tableView.setPlaceholder(new Label(Messages.get("host.list.empty")));
         }
         groupListView.refresh();
+        if (hostListTitle != null) {
+            hostListTitle.setText(Messages.get("host.list.environmentTitle",
+                    selectedGroup == null ? "-" : selectedGroup));
+        }
+        if (hostListCountLabel != null) {
+            hostListCountLabel.setText(Messages.get("host.list.footer", filtered.size()));
+        }
         updateSelectionState();
     }
 
@@ -276,53 +451,143 @@ public class EasyHostSettingMenu {
         if (testHostButton != null) {
             testHostButton.setDisable(!hasSelection || stableHostId(selected).equals(testingHostId));
         }
-        useEnvironmentButton.setDisable(!hasEnvironment || isCurrentEnvironment(groupListView.getSelectionModel().getSelectedItem()));
+        String selectedEnvironment = groupListView.getSelectionModel().getSelectedItem();
+        useEnvironmentButton.setDisable(!hasEnvironment || isCurrentEnvironment(selectedEnvironment));
+        useEnvironmentButton.setText(Messages.get("host.group.useNamed",
+                selectedEnvironment == null ? "-" : selectedEnvironment));
         deleteEnvironmentButton.setDisable(!hasEnvironment);
+        if (browsingEnvironmentLabel != null) {
+            browsingEnvironmentLabel.setText(selectedEnvironment == null ? "-" : selectedEnvironment);
+        }
+        if (deploymentEnvironmentLabel != null) {
+            MultiEnvHostServerConfig current = multiEnvManager.getCurrentEnv();
+            deploymentEnvironmentLabel.setText(current == null ? "-" : current.getEnv());
+        }
         updateDetails(selected);
     }
 
     private void updateDetails(HostServerConfig host) {
         detailsPane.getChildren().clear();
-        Label title = new Label(host == null ? Messages.get("host.details.title") : displayName(host));
-        title.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
-        title.setWrapText(true);
-        detailsPane.getChildren().add(title);
         if (host == null) {
+            Label title = new Label(Messages.get("host.details.title"));
+            title.getStyleClass().add("section-header");
             Label hint = new Label(Messages.get("host.details.empty"));
             hint.setWrapText(true);
-            detailsPane.getChildren().add(hint);
+            hint.getStyleClass().add("field-hint");
+            detailsPane.getChildren().addAll(title, hint);
             return;
         }
-        GridPane grid = new GridPane();
-        grid.setHgap(8);
-        grid.setVgap(10);
-        int row = 0;
-        row = addDetail(grid, row, Messages.get("main.serverAddress"), address(host));
-        row = addDetail(grid, row, Messages.get("host.column.username"), host.getUsername());
-        row = addDetail(grid, row, Messages.get("host.column.channel"), host.isAgentChannel() ? "Agent" : "SFTP");
-        row = addDetail(grid, row, Messages.get("host.form.authType"),
-                host.isKeyAuth() ? Messages.get("host.form.authKey") : Messages.get("host.form.authPassword"));
-        row = addDetail(grid, row, Messages.get("host.column.baseDir"), host.getBaseDir());
-        row = addDetail(grid, row, Messages.get("host.column.backupDir"), host.getBackupDir());
-        addDetail(grid, row, Messages.get("host.column.status"),
-                connectionStatuses.getOrDefault(stableHostId(host), Messages.get("host.test.notTested")));
-        detailsPane.getChildren().add(grid);
+        // 标题 + 通道标签
+        Label title = new Label(displayName(host));
+        title.getStyleClass().add("section-header");
+        title.setWrapText(true);
+        Label channelTag = new Label(host.isAgentChannel() ? "Agent" : "SFTP");
+        channelTag.getStyleClass().addAll("tag", "info");
+        Region titleSpacer = new Region();
+        HBox.setHgrow(titleSpacer, Priority.ALWAYS);
+        HBox titleRow = new HBox(8, title, titleSpacer, channelTag);
+        titleRow.setAlignment(Pos.CENTER_LEFT);
+        Label addressLabel = new Label(address(host));
+        addressLabel.getStyleClass().addAll("mono", "field-hint");
+        detailsPane.getChildren().addAll(titleRow, addressLabel);
 
-        editHostButton = new Button(Messages.get("common.edit"));
+        // 操作按钮：编辑（主） / 测试连接（次） / 复制为新（次）
+        editHostButton = new Button(Messages.get("host.editServer"));
+        editHostButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
+        editHostButton.setPrefWidth(104);
         editHostButton.setOnAction(event -> popupHostPan(true));
         testHostButton = new Button(Messages.get("host.testConnection"));
+        testHostButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
+        testHostButton.setPrefWidth(96);
         testHostButton.setOnAction(event -> testSelectedHost());
-        deleteHostButton = new Button(Messages.get("common.delete"));
+        deleteHostButton = new Button(Messages.get("host.delete.confirm"));
+        Button copyButton = new Button(Messages.get("host.copyAsNew"));
+        copyButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
+        copyButton.setPrefWidth(88);
+        copyButton.setOnAction(event -> hostEditDialog.popupCopyPan(tableView.getSelectionModel().getSelectedItem(),
+                groupListView.getSelectionModel().getSelectedItem()));
+        HBox actions = new HBox(8, editHostButton, testHostButton, copyButton);
+        Separator actionSeparator = new Separator();
+        VBox.setMargin(actionSeparator, new Insets(6, 0, 6, 0));
+        detailsPane.getChildren().addAll(actions, actionSeparator);
+
+        // 连接区块
+        Label connectionSection = new Label(Messages.get("host.details.connection"));
+        connectionSection.getStyleClass().add("form-section");
+        GridPane connectionGrid = new GridPane();
+        connectionGrid.setHgap(8);
+        connectionGrid.setVgap(8);
+        int row = 0;
+        row = addDetail(connectionGrid, row, Messages.get("host.column.username"), host.getUsername());
+        String authText = host.isKeyAuth()
+                ? Messages.get("host.form.authKey") + " " + (host.getPrivateKeyPath() == null ? ""
+                        : new java.io.File(host.getPrivateKeyPath()).getName())
+                : Messages.get("host.form.authPassword");
+        row = addDetail(connectionGrid, row, Messages.get("host.form.authType"), authText);
+        if (host.hasJumpConfig()) {
+            addDetail(connectionGrid, row, Messages.get("host.form.jumpHost"), host.getJumpHost() + ":" + host.getJumpPort());
+        }
+        Separator connectionSeparator = new Separator();
+        VBox.setMargin(connectionSeparator, new Insets(6, 0, 6, 0));
+        detailsPane.getChildren().addAll(connectionSection, connectionGrid, connectionSeparator);
+
+        // 部署区块
+        Label deploySection = new Label(Messages.get("host.details.deploy"));
+        deploySection.getStyleClass().add("form-section");
+        GridPane deployGrid = new GridPane();
+        deployGrid.setHgap(8);
+        deployGrid.setVgap(8);
+        int deployRow = 0;
+        deployRow = addDetail(deployGrid, deployRow, Messages.get("host.column.baseDir"), host.getBaseDir());
+        deployRow = addDetail(deployGrid, deployRow, Messages.get("host.column.backupDir"), host.getBackupDir());
+        com.easy.deploy.core.reader.beans.config.EasyHostHookConfig hookConfig =
+                hookConfigStore.loadHookConfig(host.getId());
+        boolean incremental = hookConfig == null || hookConfig.isIncrementalSyncEnabled();
+        addDetail(deployGrid, deployRow, Messages.get("host.form.incrementalSync"),
+                Messages.get(incremental ? "host.details.incrementalOn" : "host.details.incrementalOff"));
+        detailsPane.getChildren().addAll(deploySection, deployGrid);
+        Region detailSpacer = new Region();
+        VBox.setVgrow(detailSpacer, Priority.ALWAYS);
+        detailsPane.getChildren().add(detailSpacer);
+
+        // 状态盒：仅表示本次主动测试结果
+        TestState state = testStates.getOrDefault(stableHostId(host), TestState.NOT_TESTED);
+        Label statusBox = new Label(connectionStatuses.getOrDefault(stableHostId(host),
+                Messages.get("host.test.notTested")) + "\n" + Messages.get("host.details.statusNote"));
+        statusBox.setWrapText(true);
+        String boxStyle = switch (state) {
+            case SUCCESS -> "success";
+            case FAILED -> "error";
+            case TESTING -> "info";
+            default -> "";
+        };
+        statusBox.getStyleClass().add("status-box");
+        statusBox.getStyleClass().add(boxStyle.isEmpty() ? "neutral" : boxStyle);
+        statusBox.setMaxWidth(Double.MAX_VALUE);
+        detailsPane.getChildren().add(statusBox);
+
+        // 删除服务器（危险文字按钮） + 不影响远程文件说明
+        deleteHostButton.getStyleClass().add("danger-link");
+        deleteHostButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.trash());
+        deleteHostButton.getGraphic().setScaleX(0.55);
+        deleteHostButton.getGraphic().setScaleY(0.55);
         deleteHostButton.setOnAction(event -> deleteHost());
-        HBox actions = new HBox(8, editHostButton, testHostButton, deleteHostButton);
-        detailsPane.getChildren().add(actions);
+        Label safeNote = new Label(Messages.get("host.delete.safeNote"));
+        safeNote.getStyleClass().add("field-hint");
+        Region deleteSpacer = new Region();
+        HBox.setHgrow(deleteSpacer, Priority.ALWAYS);
+        HBox deleteRow = new HBox(8, deleteHostButton, deleteSpacer, safeNote);
+        deleteRow.setAlignment(Pos.CENTER_LEFT);
+        detailsPane.getChildren().add(deleteRow);
     }
 
     private int addDetail(GridPane grid, int row, String labelText, String value) {
         Label label = new Label(labelText);
-        label.setStyle("-fx-text-fill: #666;");
+        label.getStyleClass().add("field-hint");
+        label.setMinHeight(24);
         Label valueLabel = new Label(value == null || value.isBlank() ? "—" : value);
         valueLabel.setWrapText(true);
+        valueLabel.setMinHeight(24);
         valueLabel.setMaxWidth(170);
         grid.add(label, 0, row);
         grid.add(valueLabel, 1, row);
@@ -372,7 +637,7 @@ public class EasyHostSettingMenu {
         buttons.setAlignment(Pos.CENTER_RIGHT);
         VBox content = new VBox(10, nameLabel, nameField, errorLabel, buttons);
         content.setPadding(new Insets(20));
-        dialog.setScene(new Scene(content, 380, 180));
+        dialog.setScene(EasyTheme.apply(new Scene(content, 380, 180)));
         dialog.showAndWait();
     }
 
@@ -465,11 +730,13 @@ public class EasyHostSettingMenu {
         }
         String hostId = stableHostId(host);
         testingHostId = hostId;
+        testStates.put(hostId, TestState.TESTING);
         connectionStatuses.put(hostId, Messages.get("host.test.testing"));
         tableView.refresh();
         updateSelectionState();
         HostConnectionTester.test(host, error -> {
             testingHostId = null;
+            testStates.put(hostId, error == null ? TestState.SUCCESS : TestState.FAILED);
             String result = error == null ? Messages.get("host.test.successAt", java.time.LocalTime.now()
                     .withNano(0).format(java.time.format.DateTimeFormatter.ISO_LOCAL_TIME))
                     : Messages.get("host.test.failedInline", error);
@@ -483,16 +750,8 @@ public class EasyHostSettingMenu {
     }
 
     private boolean confirm(String title, String message, String confirmText) {
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
-        alert.initOwner(settingsStage);
-        alert.setTitle(title);
-        alert.setHeaderText(null);
-        alert.setContentText(message);
-        ButtonType cancel = new ButtonType(Messages.get("common.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
-        ButtonType confirm = new ButtonType(confirmText, ButtonBar.ButtonData.OK_DONE);
-        alert.getButtonTypes().setAll(cancel, confirm);
-        Optional<ButtonType> result = alert.showAndWait();
-        return result.isPresent() && result.get() == confirm;
+        return com.easy.deploy.ui.component.common.EasyConfirmDialog.confirmDanger(
+                settingsStage, title, message, Messages.get("host.confirm.impactHint"), confirmText);
     }
 
     private boolean isCurrentEnvironment(String env) {
@@ -527,6 +786,12 @@ public class EasyHostSettingMenu {
         } finally {
             refreshing = false;
         }
+        // 头部计数：N 个环境 · N 台服务器
+        int hostCount = configRegistry.getHostServerConfigMap().values().stream()
+                .mapToInt(config -> config.getHostServerConfigList() == null ? 0
+                        : config.getHostServerConfigList().size())
+                .sum();
+        headerCountLabel.setText(Messages.get("host.header.count", leftItems.size(), hostCount));
         renderHosts();
     }
 

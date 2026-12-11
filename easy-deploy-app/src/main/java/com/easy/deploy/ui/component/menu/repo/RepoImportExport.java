@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.menu.repo;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
 import com.easy.deploy.core.reader.beans.config.RepositoryConfig;
@@ -59,6 +61,16 @@ class RepoImportExport {
         fileChooser.setTitle(Messages.get("repo.export.chooserTitle"));
         fileChooser.setInitialFileName("repos_export.json");
         fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(Messages.get("repo.file.json"), "*.json"));
+
+        // 导出凭证提醒：导出文件包含加密凭证，需妥善保管
+        Alert credentialNotice = new Alert(Alert.AlertType.CONFIRMATION);
+        credentialNotice.initOwner(ownerStage);
+        credentialNotice.setTitle(Messages.get("repo.export.chooserTitle"));
+        credentialNotice.setHeaderText(null);
+        credentialNotice.setContentText(Messages.get("repo.export.credentialNotice"));
+        if (credentialNotice.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+            return;
+        }
 
         File file = fileChooser.showSaveDialog(ownerStage);
         if (file != null) {
@@ -427,7 +439,7 @@ class RepoImportExport {
         buttonBox.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
 
         Button confirmButton = new Button(Messages.get("repo.import.confirm"));
-        confirmButton.setStyle("-fx-background-color: #4CAF50; -fx-text-fill: white;");
+        confirmButton.getStyleClass().add(com.easy.deploy.ui.theme.EasyTheme.BTN_PRIMARY);
         confirmButton.setOnAction(e -> {
             executeImport(importData, skipRepoExisting.isSelected(), skipCredExisting.isSelected());
             previewStage.close();
@@ -441,6 +453,8 @@ class RepoImportExport {
         content.getChildren().addAll(infoLabel, tabPane, optionsBox, buttonBox);
 
         Scene scene = new Scene(content, 600, 500);
+
+        EasyTheme.apply(scene);
         previewStage.setScene(scene);
         previewStage.show();
     }
@@ -483,8 +497,8 @@ class RepoImportExport {
                 repoConfig.setPassword(data.password);
                 newRepo.setRepositoryConfig(repoConfig);
 
-                // 保存到数据库
-                multiRepoManager.switchTo(newRepo);
+                // 保存到数据库：保存与切换工作区解耦，导入不隐式切换当前仓库
+                multiRepoManager.saveOrUpdate(newRepo);
 
                 // 刷新 IDEA 项目配置
                 if (easyIdeaProjectConfigManager != null) {
