@@ -121,6 +121,7 @@ public class EasyIdeaSettingMenu {
 
         // 创建场景和设置
         Scene scene = new Scene(gridPane, 600, 250);
+        com.easy.deploy.ui.component.common.UiStyles.apply(scene);
 
         Button closeButton = new Button("Close");
         closeButton.setOnAction(event -> settingsStage.close()); // 关闭设置窗口

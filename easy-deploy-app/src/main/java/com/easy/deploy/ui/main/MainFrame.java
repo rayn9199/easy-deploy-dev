@@ -25,6 +25,7 @@ import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
@@ -33,6 +34,8 @@ import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import com.easy.deploy.ui.component.*;
 import com.easy.deploy.ui.component.menu.EasyMenuPan;
+import com.easy.deploy.ui.component.common.WindowChrome;
+import com.easy.deploy.ui.component.common.UiStyles;
 import com.easy.deploy.ui.constant.UIConstant;
 import com.easy.deploy.ui.event.EasyMenuClickedEvent;
 import com.easy.deploy.ui.event.EasyMenuClickedListener;
@@ -59,7 +62,12 @@ public class MainFrame {
 
     private Button deployButton;
     private Label deployHintLabel;
+    private HBox deployButtonBox;
     private boolean deploymentInProgress;
+    private WindowChrome windowChrome;
+    private SplitPane mainSplitPane;
+    private SplitPane leftSplitPane;
+    private SplitPane rightSplitPane;
 
     public void start(Stage stage) {
         stage.setTitle("EasyDeploy");
@@ -79,6 +87,8 @@ public class MainFrame {
 
         EasyMenuPan menuPan = new EasyMenuPan(stage);
         HBox customTitleBar = menuPan.show();
+        menuPan.setOnRestoreLayout(this::restoreDefaultLayout);
+        windowChrome = new WindowChrome(stage, customTitleBar, menuPan.getMaximizeButton(), 1000, 650);
 
         // 全局错误信息提示
         EasyGlobalAlertUtils.addListener((message -> {
@@ -103,97 +113,112 @@ public class MainFrame {
             }
         });
 
-        // 添加拖拽事件实现窗口移动
-        final Delta dragDelta = new Delta();
-        customTitleBar.setOnMousePressed(mouseEvent -> {
-            dragDelta.x = stage.getX() - mouseEvent.getScreenX();
-            dragDelta.y = stage.getY() - mouseEvent.getScreenY();
-        });
-        customTitleBar.setOnMouseDragged(mouseEvent -> {
-            stage.setX(mouseEvent.getScreenX() + dragDelta.x);
-            stage.setY(mouseEvent.getScreenY() + dragDelta.y);
-        });
-
-
         // 左右内容区域和主窗口布局
         GridPane leftPane = new GridPane();
-        leftPane.setPadding(new Insets(5, 0, 5, 0));
-        leftPane.setVgap(10);
-        leftPane.setMinWidth(UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH);
-        leftPane.setMaxWidth(UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH);
+        leftPane.setVgap(8);
+        leftPane.setMinWidth(460);
+        ColumnConstraints leftColumn = new ColumnConstraints();
+        leftColumn.setPercentWidth(100);
+        leftPane.getColumnConstraints().add(leftColumn);
 
         // 提交记录搜索框 支持关键字搜索和文件名搜索
         EasySearchPane easySearchPane = new EasySearchPane();
         HBox filterBox = easySearchPane.show();
         leftPane.add(filterBox, 0, 0);
+        GridPane.setHgrow(filterBox, Priority.ALWAYS);
         // 提交记录表格
         revisionTable = new EasyCommitLogPan();
         revisionTable.show();
+        UiStyles.denseTable(revisionTable.getTableView());
         // 设置提交记录表格高度
-        revisionTable.getTableView().setMinHeight(UIConstant.FRAME_HEIGHT * 0.32);
-        revisionTable.getTableView().setMaxHeight(UIConstant.FRAME_HEIGHT * 0.32);
+        revisionTable.getTableView().setMinHeight(120);
+        revisionTable.getTableView().setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
         // 添加提交记录选中事件监听
         addVersionSelectListener(revisionTable.getTableView());
         // 添加搜索事件
         easySearchPane.getSearchField().textProperty().addListener((observable, oldValue, newValue) -> revisionTable.search(newValue));
-        easySearchPane.getSearchField().setMinHeight(25);
-        easySearchPane.getSearchField().setMaxHeight(25);
+        easySearchPane.getSearchField().setMinHeight(UiStyles.CONTROL_HEIGHT);
+        easySearchPane.getSearchField().setMaxHeight(UiStyles.CONTROL_HEIGHT);
+        filterBox.setPrefHeight(36);
+        filterBox.setPadding(new Insets(3, 0, 3, 0));
 
         // 提交记录关联的文件列表
         commitFileTable = new EasyCommitFileListPan();
         commitFileTable.show();
+        UiStyles.denseTable(commitFileTable.getTableView());
+        commitFileTable.getTableView().setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
         // 本地未提交的文件列表
         localFileTable = new EasyLocalFileListPan();
         localFileTable.show();
+        UiStyles.denseTable(localFileTable.getTableView());
+        localFileTable.getTableView().setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
-        VBox leftContent = new VBox(10, revisionTable.getTableView(), commitFileTable.getTableView(), localFileTable.getTableView());
-        VBox.setVgrow(revisionTable.getTableView(), Priority.ALWAYS);
-        VBox.setVgrow(commitFileTable.getTableView(), Priority.ALWAYS);
-        leftPane.add(leftContent, 0, 1);
+        leftSplitPane = new SplitPane(section(Messages.get("main.commitHistory"), revisionTable.getTableView()),
+                section(Messages.get("main.commitFiles"), commitFileTable.getTableView()),
+                section(Messages.get("main.localChanges"), localFileTable.getTableView()));
+        leftSplitPane.setOrientation(javafx.geometry.Orientation.VERTICAL);
+        leftSplitPane.setDividerPositions(0.32, 0.66);
+        leftPane.add(leftSplitPane, 0, 1);
         if (UIConstant.DEBUG) {
             leftPane.setStyle("-fx-border-color: red");
         }
-        GridPane.setVgrow(leftContent, Priority.ALWAYS);
+        GridPane.setVgrow(leftSplitPane, Priority.ALWAYS);
 
-        VBox rightPane = new VBox(10);
-        rightPane.setMinWidth(UIConstant.FRAME_WIDTH * (1-UIConstant.LEFT_PAN_WIDTH) - 15);
-        rightPane.setMaxWidth(UIConstant.FRAME_WIDTH * (1-UIConstant.LEFT_PAN_WIDTH) - 15);
-        rightPane.setPadding(new Insets(5, 0, 5, 0));
+        VBox rightPane = new VBox(8);
+        rightPane.setMinWidth(340);
         if (UIConstant.DEBUG) {
             rightPane.setStyle("-fx-border-color: red");
         }
         // 服务器列表
         serverHostPan = new EasyServerHostPan();
         serverHostPan.show();
+        UiStyles.denseTable(serverHostPan.getTableView());
         serverHostPan.setManageHostsAction(menuPan::popupHostSettingMenu);
-        serverHostPan.getTableView().setMinHeight(UIConstant.FRAME_HEIGHT * 0.28);
+        serverHostPan.getTableView().setMinHeight(140);
+        serverHostPan.getTableView().setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
         TableView<HostServerConfig> serverTable = serverHostPan.getTableView();
         Label environmentLabel = new Label(Messages.get("main.targetEnvironment"));
         HBox environmentBox = new HBox(8, environmentLabel, serverHostPan.getEnvironmentComboBox(),
                 serverHostPan.getManageHostsButton());
         environmentBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        environmentBox.setPrefHeight(36);
+        environmentBox.widthProperty().addListener((obs, oldWidth, newWidth) -> {
+            boolean compact = newWidth.doubleValue() < 340;
+            environmentLabel.setText(Messages.get(compact ? "main.environmentShort" : "main.targetEnvironment"));
+            serverHostPan.getManageHostsButton().setText(Messages.get(compact ? "main.servers" : "main.configureServers"));
+        });
         HBox.setHgrow(serverHostPan.getEnvironmentComboBox(), Priority.ALWAYS);
         deployHintLabel = new Label();
+        deployHintLabel.getStyleClass().add("hint-label");
         deployHintLabel.setWrapText(true);
-        VBox serverSection = new VBox(6, environmentBox, serverHostPan.getSelectionSummaryLabel(),
+        VBox serverSection = new VBox(4, environmentBox, serverHostPan.getSelectionSummaryLabel(),
                 serverTable, deployHintLabel);
         VBox.setVgrow(serverTable, Priority.ALWAYS);
 
         // 操作日志
         EasyDeployLogPan logPan = EasyDeployLogPan.getInstance();
+        logPan.getLogArea().setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
 
         // 发布按钮和打包按钮
         deployButton = new Button(Messages.get("main.deploy"));
+        UiStyles.primary(deployButton);
         deployButton.setMaxWidth(Double.MAX_VALUE);
         Button packageOnlyButton = new Button(Messages.get("main.packageOnly"));
         packageOnlyButton.setMaxWidth(Double.MAX_VALUE);
-        HBox buttonBox = new HBox(5, deployButton, packageOnlyButton);
+        deployButtonBox = new HBox(8, deployButton, packageOnlyButton);
+        HBox buttonBox = deployButtonBox;
+        buttonBox.widthProperty().addListener((obs, oldWidth, newWidth) -> {
+            packageOnlyButton.setText(Messages.get(newWidth.doubleValue() < 380 ? "main.packageOnlyShort" : "main.packageOnly"));
+            updateDeployButtonState();
+        });
         HBox.setHgrow(deployButton, Priority.ALWAYS);
         HBox.setHgrow(packageOnlyButton, Priority.ALWAYS);
-        rightPane.getChildren().addAll(serverSection, logPan.getLogArea(), buttonBox);
-        VBox.setVgrow(logPan.getLogArea(), Priority.ALWAYS);
-        VBox.setVgrow(serverSection, Priority.ALWAYS);
+        rightSplitPane = new SplitPane(serverSection, section(Messages.get("main.deployLogs"), logPan.getLogArea()));
+        rightSplitPane.setOrientation(javafx.geometry.Orientation.VERTICAL);
+        rightSplitPane.setDividerPositions(0.36);
+        rightPane.getChildren().addAll(rightSplitPane, buttonBox);
+        VBox.setVgrow(rightSplitPane, Priority.ALWAYS);
         serverHostPan.getSelectionSummaryLabel().textProperty().addListener((obs, oldValue, newValue) -> updateDeployButtonState());
         commitFileTable.getTableView().getSelectionModel().getSelectedItems().addListener(
                 (ListChangeListener<CommitLogFile>) change -> updateDeployButtonState());
@@ -202,14 +227,12 @@ public class MainFrame {
         updateDeployButtonState();
 
         StackPane root = new StackPane();
-        HBox mainContent = new HBox(5);
-        mainContent.getChildren().addAll(leftPane, rightPane);
-        mainContent.setPadding(new Insets(0, 5, 5, 5));
+        mainSplitPane = new SplitPane(leftPane, rightPane);
+        mainSplitPane.setDividerPositions(UIConstant.LEFT_PAN_WIDTH);
+        mainSplitPane.setPadding(Insets.EMPTY);
         if (UIConstant.DEBUG) {
-            mainContent.setStyle("-fx-border-color: green;");
+            mainSplitPane.setStyle("-fx-border-color: green;");
         }
-        HBox.setHgrow(leftPane, Priority.ALWAYS);
-        HBox.setHgrow(rightPane, Priority.ALWAYS);
 
         // 加载覆盖层 刷新时显示
         loadingOverlay = new StackPane();
@@ -222,13 +245,17 @@ public class MainFrame {
         loadingOverlay.prefWidthProperty().bind(root.widthProperty());
         loadingOverlay.prefHeightProperty().bind(root.heightProperty());
 
-        root.getChildren().addAll(mainContent, loadingOverlay);
+        root.getChildren().addAll(mainSplitPane, loadingOverlay);
 //        root.setStyle("-fx-border-color: red;");
 
-        VBox mainLayout = new VBox();
+        VBox mainLayout = new VBox(8);
+        mainLayout.setPadding(new Insets(UiStyles.CONTENT_INSET));
         mainLayout.getChildren().addAll(customTitleBar, root);
+        VBox.setVgrow(root, Priority.ALWAYS);
 
         Scene scene = new Scene(mainLayout, UIConstant.FRAME_WIDTH, UIConstant.FRAME_HEIGHT);
+        UiStyles.apply(scene);
+        windowChrome.install(scene);
 
         scene.setOnKeyPressed(event -> {
             // F5，或 Cmd+R（macOS）/ Ctrl+R：Mac 键盘上 F5 需要配合 fn 键
@@ -323,6 +350,19 @@ public class MainFrame {
 
     }
 
+    private VBox section(String title, Node content) {
+        VBox section = new VBox(UiStyles.sectionTitle(title), content);
+        VBox.setVgrow(content, Priority.ALWAYS);
+        return section;
+    }
+
+    private void restoreDefaultLayout() {
+        windowChrome.restoreDefaultBounds(UIConstant.FRAME_WIDTH, UIConstant.FRAME_HEIGHT);
+        mainSplitPane.setDividerPositions(UIConstant.LEFT_PAN_WIDTH);
+        leftSplitPane.setDividerPositions(0.32, 0.66);
+        rightSplitPane.setDividerPositions(0.36);
+    }
+
     private void beginDeploymentAction() {
         deploymentInProgress = true;
         updateDeployButtonState();
@@ -340,7 +380,8 @@ public class MainFrame {
         int hostCount = serverHostPan.getSelectedHostCount();
         boolean hasFiles = !commitFileTable.getSelectedFileList().isEmpty()
                 || !localFileTable.getSelectedFileList().isEmpty();
-        deployButton.setText(hostCount > 0 ? Messages.get("main.deployToServers", hostCount)
+        boolean compact = deployButtonBox != null && deployButtonBox.getWidth() < 380;
+        deployButton.setText(hostCount > 0 && !compact ? Messages.get("main.deployToServers", hostCount)
                 : Messages.get("main.deploy"));
         deployButton.setDisable(deploymentInProgress || hostCount == 0 || !hasFiles);
         if (deploymentInProgress) {
@@ -464,10 +505,6 @@ public class MainFrame {
             return null;
             }
         };
-    }
-
-    private static class Delta {
-        double x, y;
     }
 
     public void updateAlert() {

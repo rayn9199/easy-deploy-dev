@@ -168,6 +168,7 @@ public class EasyDiffDialog {
         root.getChildren().addAll(headerBox, splitPane);
 
         Scene scene = new Scene(root, UIConstant.FRAME_WIDTH * 0.85, UIConstant.FRAME_HEIGHT * 0.9);
+        UiStyles.apply(scene);
         dialogStage.setScene(scene);
         dialogStage.show();
 

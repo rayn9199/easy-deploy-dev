@@ -441,6 +441,7 @@ class RepoImportExport {
         content.getChildren().addAll(infoLabel, tabPane, optionsBox, buttonBox);
 
         Scene scene = new Scene(content, 600, 500);
+        com.easy.deploy.ui.component.common.UiStyles.apply(scene);
         previewStage.setScene(scene);
         previewStage.show();
     }

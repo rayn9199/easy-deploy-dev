@@ -222,6 +222,7 @@ class RepoEditDialog {
         dialogLayout.getChildren().addAll(gridPane, buttonBox);
 
         Scene dialogScene = new Scene(dialogLayout, 600, 350);
+        com.easy.deploy.ui.component.common.UiStyles.apply(dialogScene);
         dialogStage.setScene(dialogScene);
 
         // 保存按钮事件
@@ -409,6 +410,7 @@ class RepoEditDialog {
         dialogLayout.getChildren().addAll(label, listView, buttonBox);
 
         Scene dialogScene = new Scene(dialogLayout, 400, 300);
+        com.easy.deploy.ui.component.common.UiStyles.apply(dialogScene);
         dialogStage.setScene(dialogScene);
 
         // 默认选择第一个项目

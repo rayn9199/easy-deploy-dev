@@ -6,7 +6,6 @@ import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
-import com.easy.deploy.ui.constant.UIConstant;
 
 import java.time.LocalDate;
 
@@ -20,7 +19,8 @@ public class EasySearchPane {
 
     public HBox show() {
         this.searchField = new TextField();
-        this.searchField.setMinWidth(UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH);
+        this.searchField.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(this.searchField, javafx.scene.layout.Priority.ALWAYS);
         this.searchField.setPromptText(Messages.get("ui.searchPrompt"));
         this.searchField.setStyle("-fx-focus-color: transparent; -fx-padding: 5 0 5 5;");
         this.searchField.focusedProperty().addListener((obs, oldValue, newValue) -> {

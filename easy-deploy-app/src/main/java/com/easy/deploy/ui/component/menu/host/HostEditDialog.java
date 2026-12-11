@@ -1,5 +1,6 @@
 package com.easy.deploy.ui.component.menu.host;
 
+import com.easy.deploy.ui.component.common.UiStyles;
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.EasyHostHookConfig;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
@@ -161,6 +162,7 @@ class HostEditDialog {
             testStatusLabel.setWrapText(true);
             testStatusLabel.setMaxWidth(330);
             saveButton.setText(Messages.get(isEdit ? "host.save.changes" : "host.save.server"));
+            UiStyles.primary(saveButton);
             saveButton.setDefaultButton(true);
             saveButton.setOnAction(event -> save());
             cancelButton.setCancelButton(true);
@@ -179,6 +181,7 @@ class HostEditDialog {
             root.setBottom(bottom);
 
             dialog.setScene(new Scene(root, 760, 680));
+            UiStyles.apply(dialog.getScene());
             dialog.setOnCloseRequest(this::requestClose);
             dialog.show();
             initializing = false;
@@ -268,8 +271,8 @@ class HostEditDialog {
             addRow(agentGrid, agentRow, Messages.get("host.form.agentToken"), agentTokenField, true);
             configureGrid(agentGrid);
 
-            VBox page = new VBox(14, basic, authGrid, jumpContent, agentGrid);
-            page.setPadding(new Insets(18));
+            VBox page = new VBox(16, basic, authGrid, jumpContent, agentGrid);
+            page.setPadding(new Insets(16));
             return page;
         }
 
@@ -293,7 +296,7 @@ class HostEditDialog {
                     Messages.get("host.form.advancedDeploy"), new VBox(8, preHint, hooks, postHint));
             advanced.setExpanded(isEdit && (selectedHost != null && hookConfigStore.loadHookConfig(selectedHost.getId()) != null));
             VBox page = new VBox(16, paths, advanced);
-            page.setPadding(new Insets(18));
+            page.setPadding(new Insets(16));
             return page;
         }
 

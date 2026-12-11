@@ -1,5 +1,6 @@
 package com.easy.deploy.ui.component.menu.host;
 
+import com.easy.deploy.ui.component.common.UiStyles;
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
@@ -336,6 +337,7 @@ class HostImportExport {
 
         // 创建预览表格
         TableView<HostImportData> previewTable = new TableView<>();
+        UiStyles.denseTable(previewTable);
         previewTable.setPrefHeight(250);
 
         TableColumn<HostImportData, String> envCol = new TableColumn<>(Messages.get("host.import.column.env"));
@@ -369,7 +371,7 @@ class HostImportExport {
         buttonBox.setAlignment(Pos.CENTER_RIGHT);
 
         Button confirmButton = new Button(Messages.get("host.import.confirm"));
-        confirmButton.setStyle("-fx-background-color: #4CAF50; -fx-text-fill: white;");
+        UiStyles.primary(confirmButton);
         confirmButton.setDisable(importDataList.stream().allMatch(data -> data.validationError != null));
         confirmButton.setOnAction(e -> {
             ImportResult result = executeImport(importDataList, skipExisting.isSelected());
@@ -385,6 +387,7 @@ class HostImportExport {
         content.getChildren().addAll(infoLabel, previewTable, skipExisting, buttonBox);
 
         Scene scene = new Scene(content, 850, 440);
+        UiStyles.apply(scene);
         previewStage.setScene(scene);
         previewStage.show();
     }

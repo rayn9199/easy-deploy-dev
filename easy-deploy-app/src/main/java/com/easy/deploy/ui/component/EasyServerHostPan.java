@@ -108,7 +108,7 @@ public class EasyServerHostPan {
                 cellData.getValue().isAgentChannel() ? "Agent" : "SFTP"));
 
         tableView.getColumns().setAll(selectColumn, displayNameColumn, addressColumn, channelColumn);
-        selectionSummaryLabel.getStyleClass().add("server-selection-summary");
+        selectionSummaryLabel.getStyleClass().add("selection-label");
         refresh();
     }
 

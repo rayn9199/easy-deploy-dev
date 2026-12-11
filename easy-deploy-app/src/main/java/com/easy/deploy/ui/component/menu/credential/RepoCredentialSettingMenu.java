@@ -138,6 +138,7 @@ public class RepoCredentialSettingMenu {
 
         // 创建场景和设置到窗口
         Scene scene = new Scene(layout, 800, 500);
+        com.easy.deploy.ui.component.common.UiStyles.apply(scene);
 
         settingsStage.setScene(scene);
 
@@ -226,6 +227,7 @@ public class RepoCredentialSettingMenu {
         dialogLayout.getChildren().addAll(gridPane, buttonBox);
 
         Scene dialogScene = new Scene(dialogLayout, 500, 250);
+        com.easy.deploy.ui.component.common.UiStyles.apply(dialogScene);
         dialogStage.setScene(dialogScene);
 
         // 保存按钮事件

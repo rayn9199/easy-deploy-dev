@@ -10,6 +10,7 @@ import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
 import com.easy.deploy.ui.component.common.EasyTableStyles;
+import com.easy.deploy.ui.component.common.UiStyles;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -26,6 +27,7 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SelectionMode;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
@@ -102,13 +104,11 @@ public class EasyHostSettingMenu {
                 leftItems, this::refreshHost, this::fireHostChangedListener);
 
         BorderPane root = new BorderPane();
-        root.setLeft(createGroupPane());
-        root.setCenter(createHostListPane());
-        root.setRight(createDetailsPane());
-        root.setBottom(createBottomPane());
-        BorderPane.setMargin(root.getLeft(), new Insets(12, 6, 12, 12));
-        BorderPane.setMargin(root.getCenter(), new Insets(12, 6, 12, 6));
-        BorderPane.setMargin(root.getRight(), new Insets(12, 12, 12, 6));
+        SplitPane splitPane = new SplitPane(createGroupPane(), createHostListPane(), createDetailsPane());
+        splitPane.setDividerPositions(0.18, 0.68);
+        splitPane.setPadding(new Insets(UiStyles.CONTENT_INSET));
+        root.setCenter(splitPane);
+        root.setBottom(createBottomPane(splitPane));
 
         refreshHost();
         MultiEnvHostServerConfig currentEnv = multiEnvManager.getCurrentEnv();
@@ -120,17 +120,20 @@ public class EasyHostSettingMenu {
         renderHosts();
 
         settingsStage.setScene(new Scene(root, 1120, 680));
+        UiStyles.apply(settingsStage.getScene());
         settingsStage.show();
     }
 
     private VBox createGroupPane() {
         Label title = new Label(Messages.get("host.group.title"));
-        title.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+        title.getStyleClass().add("title-label");
         Button groupAddButton = new Button(Messages.get("host.group.add"));
+        UiStyles.primary(groupAddButton);
         groupAddButton.setMaxWidth(Double.MAX_VALUE);
         groupAddButton.setOnAction(event -> popupAddHostGroupPan());
 
         groupListView = new ListView<>(leftItems);
+        groupListView.setFixedCellSize(32);
         groupListView.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
         groupListView.setCellFactory(list -> new ListCell<>() {
             @Override
@@ -161,13 +164,20 @@ public class EasyHostSettingMenu {
         useEnvironmentButton.setDefaultButton(false);
         useEnvironmentButton.setOnAction(event -> useSelectedEnvironment());
         deleteEnvironmentButton = new Button(Messages.get("host.group.delete"));
+        UiStyles.danger(deleteEnvironmentButton);
         deleteEnvironmentButton.setOnAction(event -> deleteSelectedGroup());
         HBox actions = new HBox(8, useEnvironmentButton, deleteEnvironmentButton);
         HBox.setHgrow(useEnvironmentButton, Priority.ALWAYS);
         useEnvironmentButton.setMaxWidth(Double.MAX_VALUE);
 
         VBox pane = new VBox(10, title, groupAddButton, groupListView, actions);
+        pane.widthProperty().addListener((obs, oldWidth, newWidth) -> {
+            boolean compact = newWidth.doubleValue() < 220;
+            useEnvironmentButton.setText(Messages.get(compact ? "host.group.useForDeployShort" : "host.group.useForDeploy"));
+            deleteEnvironmentButton.setText(Messages.get(compact ? "host.group.deleteShort" : "host.group.delete"));
+        });
         pane.setPrefWidth(205);
+        pane.setMinWidth(160);
         return pane;
     }
 
@@ -176,11 +186,13 @@ public class EasyHostSettingMenu {
         searchField.setPromptText(Messages.get("host.search.prompt"));
         searchField.textProperty().addListener((obs, oldValue, newValue) -> renderHosts());
         addHostButton = new Button(Messages.get("host.add"));
+        UiStyles.primary(addHostButton);
         addHostButton.setOnAction(event -> popupHostPan(false));
         HBox toolbar = new HBox(8, searchField, addHostButton);
         HBox.setHgrow(searchField, Priority.ALWAYS);
 
         tableView = new TableView<>();
+        UiStyles.denseTable(tableView);
         tableView.setItems(obsHostList);
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
         tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
@@ -201,7 +213,9 @@ public class EasyHostSettingMenu {
             }
         });
         VBox.setVgrow(tableView, Priority.ALWAYS);
-        return new VBox(10, toolbar, tableView);
+        VBox pane = new VBox(10, toolbar, tableView);
+        pane.setMinWidth(300);
+        return pane;
     }
 
     private ScrollPane createDetailsPane() {
@@ -215,7 +229,7 @@ public class EasyHostSettingMenu {
         return scrollPane;
     }
 
-    private HBox createBottomPane() {
+    private HBox createBottomPane(SplitPane splitPane) {
         Button exportButton = new Button(Messages.get("common.export"));
         exportButton.setOnAction(event -> hostImportExport.exportHosts());
         Button importButton = new Button(Messages.get("common.import"));
@@ -223,12 +237,20 @@ public class EasyHostSettingMenu {
         statusLabel = new Label();
         statusLabel.setWrapText(true);
         HBox.setHgrow(statusLabel, Priority.ALWAYS);
+        Button restoreLayoutButton = new Button(Messages.get("menu.file.restoreLayout"));
+        restoreLayoutButton.setOnAction(event -> {
+            settingsStage.setMaximized(false);
+            settingsStage.setWidth(1120);
+            settingsStage.setHeight(680);
+            settingsStage.centerOnScreen();
+            splitPane.setDividerPositions(0.18, 0.68);
+        });
         Button closeButton = new Button(Messages.get("common.close"));
         closeButton.setCancelButton(true);
         closeButton.setOnAction(event -> settingsStage.close());
-        HBox bottom = new HBox(10, importButton, exportButton, statusLabel, closeButton);
+        HBox bottom = new HBox(10, importButton, exportButton, restoreLayoutButton, statusLabel, closeButton);
         bottom.setAlignment(Pos.CENTER_LEFT);
-        bottom.setPadding(new Insets(0, 12, 12, 12));
+        bottom.setPadding(new Insets(0, 8, 8, 8));
         return bottom;
     }
 
@@ -284,7 +306,7 @@ public class EasyHostSettingMenu {
     private void updateDetails(HostServerConfig host) {
         detailsPane.getChildren().clear();
         Label title = new Label(host == null ? Messages.get("host.details.title") : displayName(host));
-        title.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+        title.getStyleClass().add("title-label");
         title.setWrapText(true);
         detailsPane.getChildren().add(title);
         if (host == null) {
@@ -313,6 +335,7 @@ public class EasyHostSettingMenu {
         testHostButton = new Button(Messages.get("host.testConnection"));
         testHostButton.setOnAction(event -> testSelectedHost());
         deleteHostButton = new Button(Messages.get("common.delete"));
+        UiStyles.danger(deleteHostButton);
         deleteHostButton.setOnAction(event -> deleteHost());
         HBox actions = new HBox(8, editHostButton, testHostButton, deleteHostButton);
         detailsPane.getChildren().add(actions);
@@ -320,10 +343,11 @@ public class EasyHostSettingMenu {
 
     private int addDetail(GridPane grid, int row, String labelText, String value) {
         Label label = new Label(labelText);
-        label.setStyle("-fx-text-fill: #666;");
+        label.getStyleClass().add("secondary-label");
         Label valueLabel = new Label(value == null || value.isBlank() ? "—" : value);
         valueLabel.setWrapText(true);
-        valueLabel.setMaxWidth(170);
+        valueLabel.maxWidthProperty().bind(grid.widthProperty().subtract(135)
+                .map(width -> Math.max(80, width.doubleValue())));
         grid.add(label, 0, row);
         grid.add(valueLabel, 1, row);
         return row + 1;
@@ -343,6 +367,7 @@ public class EasyHostSettingMenu {
         errorLabel.setStyle("-fx-text-fill: #bd0c0c;");
         Button createButton = new Button(Messages.get("host.group.create"));
         createButton.setDefaultButton(true);
+        UiStyles.primary(createButton);
         createButton.disableProperty().bind(nameField.textProperty().isEmpty());
         Button cancelButton = new Button(Messages.get("common.cancel"));
         cancelButton.setCancelButton(true);
@@ -373,6 +398,7 @@ public class EasyHostSettingMenu {
         VBox content = new VBox(10, nameLabel, nameField, errorLabel, buttons);
         content.setPadding(new Insets(20));
         dialog.setScene(new Scene(content, 380, 180));
+        UiStyles.apply(dialog.getScene());
         dialog.showAndWait();
     }
 

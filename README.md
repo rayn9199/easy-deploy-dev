@@ -69,6 +69,8 @@ The app is not signed. On first start, right-click it in Finder and choose **Ope
 
 On macOS, press **Cmd+R** to refresh. **F5** still works on both systems.
 
+The integrated title bar supports maximize, restore, and resizing from the window edges. Use the dividers to resize the main columns, file areas, server list, and logs. The three server-management columns are adjustable too. **File → Restore default layout** restores the default window size and proportions without clearing the current selection.
+
 ### Language
 
 EasyDeploy follows the system language by default: Chinese on a Chinese system, English everywhere else.

@@ -18,7 +18,7 @@ import javafx.scene.input.MouseButton;
 import javafx.stage.Stage;
 import com.easy.deploy.ui.component.common.EasyDiffDialog;
 import com.easy.deploy.ui.component.common.EasyTableStyles;
-import com.easy.deploy.ui.constant.UIConstant;
+import com.easy.deploy.ui.component.common.ResponsiveTableColumns;
 import com.easy.deploy.core.global.event.bean.EasyResult;
 
 import java.util.ArrayList;
@@ -35,7 +35,6 @@ public class EasyLocalFileListPan {
     private List<CommitLogFile> selectedFileList;
     private ObservableList<CommitLogFile> obsFileList;
 
-    private static final double width = UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH;
 
     public void show() {
         selectedFileList = new ArrayList<>();
@@ -88,21 +87,16 @@ public class EasyLocalFileListPan {
         // 创建列
         TableColumn<CommitLogFile, String> pathColumn = new TableColumn<>("path");
         pathColumn.setCellValueFactory(new PropertyValueFactory<>("localAbsPath"));
-        pathColumn.setMinWidth(0.76 * width);
+        pathColumn.setPrefWidth(730);
         pathColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
-
-        TableColumn<CommitLogFile, String> extensionColumn = new TableColumn<>("extension");
-        extensionColumn.setCellValueFactory(new PropertyValueFactory<>("extension"));
-        extensionColumn.setMinWidth(100);
-        extensionColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
 
         TableColumn<CommitLogFile, EasyCommitActionEnum> actionColumn = new TableColumn<>("action");
         actionColumn.setCellValueFactory(new PropertyValueFactory<>("action"));
-        actionColumn.setMinWidth(0.12 * width);
+        actionColumn.setPrefWidth(115);
 
         TableColumn<CommitLogFile, Boolean> compiledColumn = new TableColumn<>("compiled");
         compiledColumn.setCellValueFactory(column -> column.getValue().compiledProperty());
-        compiledColumn.setMinWidth(0.12 * width);
+        compiledColumn.setPrefWidth(115);
 
         // 使用统一样式工厂（优化后：3行代码替代原来的90行）
         actionColumn.setCellFactory(EasyTableStyles.createActionCellFactory());
@@ -131,6 +125,7 @@ public class EasyLocalFileListPan {
         });
 
         this.tableView.getColumns().addAll(pathColumn, actionColumn, compiledColumn);
+        ResponsiveTableColumns.bind(tableView, 0.76, 0.12, 0.12);
 
         // 双击打开差异（允许通过双击直接查看diff）
         this.tableView.setOnMouseClicked(event -> {

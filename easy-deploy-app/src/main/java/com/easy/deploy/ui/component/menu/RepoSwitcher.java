@@ -52,13 +52,13 @@ class RepoSwitcher {
         this.repoSettingsCallback = repoSettingsCallback;
 
         repoLabel = new Label();
-        repoLabel.setStyle("-fx-padding:0 0 0 10px;-fx-font-size: 12px;-fx-text-fill: gray;");
+        repoLabel.getStyleClass().add("path-label");
 
         // 标题栏切换仓库
         repoNameComboBox = new ComboBox<>();
         repoNameComboBox.setMinWidth(100);
         repoNameComboBox.setEditable(false); // 设置为可编辑，用户也可以输入自定义仓库名称
-        repoNameComboBox.setStyle("-fx-background-color: transparent; -fx-text-fill: #242426;-fx-border-style: solid;-fx-border-color: #c4c2c2;-fx-border-width: 1px;-fx-border-radius: 6px;");
+        repoNameComboBox.setStyle("-fx-background-color: white; -fx-text-fill: #242426;-fx-border-style: solid;-fx-border-color: #d9d9d9;-fx-border-width: 1px;-fx-border-radius: 4px;");
         repoNameComboBox.setCellFactory(new Callback<ListView<LocalRepoInfo>, ListCell<LocalRepoInfo>>() {
             @Override
             public ListCell<LocalRepoInfo> call(ListView<LocalRepoInfo> param) {

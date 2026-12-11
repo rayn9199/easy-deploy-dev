@@ -89,12 +89,16 @@ public class EasyMenuPan {
      * 最小化按钮
      */
     private Button minimizeButton;
+    private Button maximizeButton;
+    private Runnable restoreLayoutAction = () -> { };
 
     public HBox show() {
         // 创建自定义标题栏
-        HBox customTitleBar = new HBox();
-        customTitleBar.setPadding(new Insets(2, 10, 0, 5));
-        customTitleBar.setSpacing(0);
+        HBox customTitleBar = new HBox(8);
+        customTitleBar.getStyleClass().add("title-bar");
+        customTitleBar.setPrefHeight(com.easy.deploy.ui.component.common.UiStyles.TITLE_BAR_HEIGHT);
+        customTitleBar.setMinHeight(com.easy.deploy.ui.component.common.UiStyles.TITLE_BAR_HEIGHT);
+        customTitleBar.setMaxHeight(com.easy.deploy.ui.component.common.UiStyles.TITLE_BAR_HEIGHT);
         customTitleBar.setStyle("-fx-alignment: center-left;");
         if (UIConstant.DEBUG) {
             customTitleBar.setStyle("-fx-border-color: #0bef31");
@@ -102,7 +106,7 @@ public class EasyMenuPan {
 
         // 添加窗口标题
         Label titleLabel = new Label("EasyDeploy");
-        titleLabel.setStyle(" -fx-font-size: 12px;-fx-padding: 0 0 0 5");
+        titleLabel.getStyleClass().add("title-label");
 
         // 添加菜单栏
         MenuBar menuBar = new MenuBar();
@@ -115,6 +119,10 @@ public class EasyMenuPan {
             fireRefreshEvent();
         });
         fileMenu.getItems().add(refreshItem);
+
+        MenuItem restoreLayoutItem = new MenuItem(Messages.get("menu.file.restoreLayout"));
+        restoreLayoutItem.setOnAction(event -> restoreLayoutAction.run());
+        fileMenu.getItems().add(restoreLayoutItem);
 
         MenuItem backupItem = new MenuItem(Messages.get("menu.file.backup"));
         backupItem.setOnAction(e -> {
@@ -173,30 +181,19 @@ public class EasyMenuPan {
 
         // 添加最小化、关闭按钮
         this.minimizeButton = new Button("-");
-        this.minimizeButton.setMinSize(25, 25);
+        com.easy.deploy.ui.component.common.UiStyles.iconButton(this.minimizeButton);
+        this.minimizeButton.setTooltip(new Tooltip(Messages.get("main.minimizeWindow")));
+        this.maximizeButton = new Button("□");
+        com.easy.deploy.ui.component.common.UiStyles.iconButton(this.maximizeButton);
+        this.maximizeButton.setTooltip(new Tooltip(Messages.get("main.maximizeWindow")));
 
         Button closeButton = new Button("×");
-        closeButton.setMinSize(25, 25);
-        closeButton.setOnMouseEntered(event -> {
-            closeButton.setStyle("-fx-background-color: #d31717; -fx-font-size: 14px;");
-        });
-        closeButton.setOnMouseExited(event -> {
-            closeButton.setStyle("-fx-background-color: transparent; -fx-font-size: 14px;");
-        });
+        com.easy.deploy.ui.component.common.UiStyles.iconButton(closeButton);
+        closeButton.getStyleClass().add("close-button");
         closeButton.setOnAction(e -> {
             Platform.exit();
             System.exit(0);
         });
-
-        this.minimizeButton.setOnMouseEntered(event -> {
-            this.minimizeButton.setStyle("-fx-background-color: lightgray; -fx-font-size: 14px;");
-        });
-        this.minimizeButton.setOnMouseExited(event -> {
-            this.minimizeButton.setStyle("-fx-background-color: transparent; -fx-font-size: 14px;");
-        });
-        // 设置按钮样式
-        this.minimizeButton.setStyle(" -fx-background-color: transparent; -fx-font-size: 14px;");
-        closeButton.setStyle("-fx-background-color: transparent; -fx-font-size: 14px;");
 
         // 标题栏布局
         Region spacer = new Region();
@@ -205,7 +202,8 @@ public class EasyMenuPan {
         repoSwitcher = new RepoSwitcher(configRegistry, multiRepoManager, this::fireRepoChangedEvent, this::popupRepoSettingMenu);
         MultiRepositoryConfig currentRepo = multiRepoManager.getCurrentRepo();
         repoSwitcher.resetRepoList(currentRepo);
-        customTitleBar.getChildren().addAll(titleLabel, menuBar, repoSwitcher.getComboBox(), repoSwitcher.getRepoLabel(), spacer, this.minimizeButton, closeButton);
+        customTitleBar.getChildren().addAll(titleLabel, menuBar, repoSwitcher.getComboBox(), repoSwitcher.getRepoLabel(), spacer,
+                this.minimizeButton, this.maximizeButton, closeButton);
         return customTitleBar;
     }
 
@@ -291,6 +289,14 @@ public class EasyMenuPan {
 
     public Button getMinimizeButton() {
         return minimizeButton;
+    }
+
+    public Button getMaximizeButton() {
+        return maximizeButton;
+    }
+
+    public void setOnRestoreLayout(Runnable restoreLayoutAction) {
+        this.restoreLayoutAction = restoreLayoutAction == null ? () -> { } : restoreLayoutAction;
     }
 
     public EasyRepoSettingMenu getRepoSettingMenu() {

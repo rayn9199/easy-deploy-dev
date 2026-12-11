@@ -241,6 +241,7 @@ public class EasyRepoSettingMenu {
 
         // 创建场景和设置到窗口
         Scene scene = new Scene(layout, 800, 500);
+        com.easy.deploy.ui.component.common.UiStyles.apply(scene);
 
         settingsStage.setScene(scene);
 

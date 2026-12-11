@@ -13,7 +13,7 @@ import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.text.Text;
 import com.easy.deploy.ui.component.common.EasyTableStyles;
-import com.easy.deploy.ui.constant.UIConstant;
+import com.easy.deploy.ui.component.common.ResponsiveTableColumns;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -33,7 +33,6 @@ public class EasyCommitLogPan {
     private List<CommitLogEntity> allCommitLog;
     private String searchPhrase;
 
-    private static final double width = UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH;
 
     public void show() {
         this.obsCommitLogList = FXCollections.observableArrayList(new ArrayList<>());
@@ -48,27 +47,27 @@ public class EasyCommitLogPan {
         // 创建列
         TableColumn<CommitLogEntity, String> commitIdColumn = new TableColumn<>("Revision");
         commitIdColumn.setCellValueFactory(new PropertyValueFactory<>("commitId"));
-        commitIdColumn.setMinWidth(0.07 * width);
+        commitIdColumn.setPrefWidth(70);
         commitIdColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
 
         TableColumn<CommitLogEntity, Set<EasyCommitActionEnum>> actionsColumn = new TableColumn<>("Actions");
         actionsColumn.setCellValueFactory(new PropertyValueFactory<>("actions"));
-        actionsColumn.setMinWidth(0.11 * width);
+        actionsColumn.setPrefWidth(105);
         actionsColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
 
         TableColumn<CommitLogEntity, String> authorColumn = new TableColumn<>("Author");
         authorColumn.setCellValueFactory(new PropertyValueFactory<>("author"));
-        authorColumn.setMinWidth(0.11 * width);
+        authorColumn.setPrefWidth(105);
         authorColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
 
         TableColumn<CommitLogEntity, Date> dateColumn = new TableColumn<>("Date");
         dateColumn.setCellValueFactory(new PropertyValueFactory<>("date"));
-        dateColumn.setMinWidth(0.18 * width);
+        dateColumn.setPrefWidth(170);
         dateColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
 
         TableColumn<CommitLogEntity, Integer> commentColumn = new TableColumn<>("Message");
         commentColumn.setCellValueFactory(new PropertyValueFactory<>("comment"));
-        commentColumn.setMinWidth(width * 0.53);
+        commentColumn.setPrefWidth(510);
         commentColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
 
         // 使用统一样式工厂（优化后：3行代码替代原来的70行）
@@ -77,6 +76,7 @@ public class EasyCommitLogPan {
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
 
         tableView.getColumns().addAll(commitIdColumn, actionsColumn, authorColumn, dateColumn, commentColumn);
+        ResponsiveTableColumns.bind(tableView, 0.07, 0.11, 0.11, 0.18, 0.53);
     }
 
     public void refresh() {

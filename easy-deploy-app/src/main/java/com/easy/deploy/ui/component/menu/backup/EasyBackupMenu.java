@@ -168,6 +168,7 @@ public class EasyBackupMenu {
         
         // 创建场景
         Scene scene = new Scene(layout, 900, 600);
+        com.easy.deploy.ui.component.common.UiStyles.apply(scene);
         backupStage.setScene(scene);
         
         // 显示窗口
@@ -227,6 +228,7 @@ public class EasyBackupMenu {
         VBox layout = new VBox(10, new Label(Messages.get("backup.ui.selectFiles")), listView, buttonBox);
         layout.setPadding(new Insets(15));
         selectStage.setScene(new Scene(layout, 700, 400));
+        com.easy.deploy.ui.component.common.UiStyles.apply(selectStage.getScene());
         selectStage.showAndWait();
 
         if (!confirmed[0]) {
@@ -355,6 +357,7 @@ public class EasyBackupMenu {
             new Label(Messages.get("backup.ui.fileList")), fileTable, closeButton);
         
         Scene scene = new Scene(layout, 800, 500);
+        com.easy.deploy.ui.component.common.UiStyles.apply(scene);
         detailStage.setScene(scene);
         detailStage.show();
     }

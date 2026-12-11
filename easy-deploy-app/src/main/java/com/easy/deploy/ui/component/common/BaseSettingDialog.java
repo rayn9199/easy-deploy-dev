@@ -66,6 +66,7 @@ public abstract class BaseSettingDialog {
         addSaveButton();
 
         Scene scene = new Scene(gridPane, width, height);
+        UiStyles.apply(scene);
         dialogStage.setScene(scene);
         dialogStage.show();
     }
