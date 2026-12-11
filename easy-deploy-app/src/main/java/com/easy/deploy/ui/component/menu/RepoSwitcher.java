@@ -42,6 +42,8 @@ class RepoSwitcher {
 
     private final Label repoLabel;
 
+    private final Label branchLabel;
+
     private final ComboBox<LocalRepoInfo> repoNameComboBox;
 
     RepoSwitcher(ConfigRegistry configRegistry, MultiRepoManager multiRepoManager,
@@ -52,13 +54,16 @@ class RepoSwitcher {
         this.repoSettingsCallback = repoSettingsCallback;
 
         repoLabel = new Label();
-        repoLabel.setStyle("-fx-padding:0 0 0 10px;-fx-font-size: 12px;-fx-text-fill: gray;");
+        repoLabel.getStyleClass().add("repo-path");
 
-        // 标题栏切换仓库
+        branchLabel = new Label();
+        branchLabel.getStyleClass().add("repo-branch");
+
+        // 标题栏切换仓库：扁平样式，品牌色文字
         repoNameComboBox = new ComboBox<>();
         repoNameComboBox.setMinWidth(100);
         repoNameComboBox.setEditable(false); // 设置为可编辑，用户也可以输入自定义仓库名称
-        repoNameComboBox.setStyle("-fx-background-color: transparent; -fx-text-fill: #242426;-fx-border-style: solid;-fx-border-color: #c4c2c2;-fx-border-width: 1px;-fx-border-radius: 6px;");
+        repoNameComboBox.getStyleClass().add("repo-switcher");
         repoNameComboBox.setCellFactory(new Callback<ListView<LocalRepoInfo>, ListCell<LocalRepoInfo>>() {
             @Override
             public ListCell<LocalRepoInfo> call(ListView<LocalRepoInfo> param) {
@@ -215,6 +220,10 @@ class RepoSwitcher {
         return repoLabel;
     }
 
+    Label getBranchLabel() {
+        return branchLabel;
+    }
+
     public void setRepoText(String text) {
         // 添加窗口标题
         repoLabel.setText(text);
@@ -265,6 +274,26 @@ class RepoSwitcher {
             repoNameComboBox.setValue(new LocalRepoInfo(currentRepo.getRepo()));
             setRepoText(currentRepo.getRepositoryConfig().getLocalRepoRoot());
         }
+        updateBranchLabel(currentRepo);
+    }
+
+    /**
+     * 标题栏分支信息标签：Git · main / SVN 等
+     */
+    private void updateBranchLabel(MultiRepositoryConfig repo) {
+        if (repo == null) {
+            branchLabel.setText("");
+            return;
+        }
+        String typeText = EasyRepoConstant.REPO_TYPE_SVN.equals(repo.getType()) ? "SVN" : "Git";
+        String branch = "";
+        try {
+            LocalRepoInfo info = getLocalRepoInfo(repo.getType(), repo.getRepositoryConfig().getLocalRepoRoot());
+            branch = info.getBranchName();
+        } catch (Exception ignored) {
+        }
+        branchLabel.setText(branch != null && !branch.isBlank()
+                ? typeText + " · " + branch : typeText);
     }
 
     private LocalRepoInfo getLocalRepoInfo(String type, String path) {
@@ -288,6 +317,7 @@ class RepoSwitcher {
                 throw new RuntimeException(Messages.get("menu.repoSwitchFailed"));
             }
             repoChangedCallback.accept(anotherRepo);
+            updateBranchLabel(anotherRepo);
         }
 
     }

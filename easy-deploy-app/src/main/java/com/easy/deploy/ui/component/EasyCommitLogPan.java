@@ -39,54 +39,53 @@ public class EasyCommitLogPan {
         this.obsCommitLogList = FXCollections.observableArrayList(new ArrayList<>());
         this.tableView = new TableView<>(this.obsCommitLogList);
         this.tableView.setPlaceholder(new Label(Messages.get("ui.noData")));
-        this.tableView.setStyle("-fx-focus-color: transparent; ");
 
         // 多选模式
         TableView.TableViewSelectionModel<CommitLogEntity> selectionModel = this.tableView.getSelectionModel();
         selectionModel.setSelectionMode(SelectionMode.MULTIPLE);
 
-        // 创建列
-        TableColumn<CommitLogEntity, String> commitIdColumn = new TableColumn<>("Revision");
+        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
+        TableColumn<CommitLogEntity, String> commitIdColumn = new TableColumn<>(Messages.get("commit.column.revision"));
         commitIdColumn.setCellValueFactory(new PropertyValueFactory<>("commitId"));
-        commitIdColumn.setMinWidth(0.07 * width);
-        commitIdColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
+        commitIdColumn.setPrefWidth(width * 0.13);
 
-        TableColumn<CommitLogEntity, Set<EasyCommitActionEnum>> actionsColumn = new TableColumn<>("Actions");
-        actionsColumn.setCellValueFactory(new PropertyValueFactory<>("actions"));
-        actionsColumn.setMinWidth(0.11 * width);
-        actionsColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
-
-        TableColumn<CommitLogEntity, String> authorColumn = new TableColumn<>("Author");
+        TableColumn<CommitLogEntity, String> authorColumn = new TableColumn<>(Messages.get("commit.column.author"));
         authorColumn.setCellValueFactory(new PropertyValueFactory<>("author"));
-        authorColumn.setMinWidth(0.11 * width);
-        authorColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
+        authorColumn.setPrefWidth(width * 0.11);
 
-        TableColumn<CommitLogEntity, Date> dateColumn = new TableColumn<>("Date");
+        TableColumn<CommitLogEntity, Date> dateColumn = new TableColumn<>(Messages.get("commit.column.date"));
         dateColumn.setCellValueFactory(new PropertyValueFactory<>("date"));
-        dateColumn.setMinWidth(0.18 * width);
-        dateColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
+        dateColumn.setPrefWidth(width * 0.18);
 
-        TableColumn<CommitLogEntity, Integer> commentColumn = new TableColumn<>("Message");
+        TableColumn<CommitLogEntity, String> commentColumn = new TableColumn<>(Messages.get("commit.column.message"));
         commentColumn.setCellValueFactory(new PropertyValueFactory<>("comment"));
-        commentColumn.setMinWidth(width * 0.53);
-        commentColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
+        commentColumn.setPrefWidth(width * 0.52);
 
-        // 使用统一样式工厂（优化后：3行代码替代原来的70行）
-        actionsColumn.setCellFactory(EasyTableStyles.createActionSetCellFactory());
-        dateColumn.setCellFactory(EasyTableStyles.createDateCellFactory());
+        TableColumn<CommitLogEntity, String> filesColumn = new TableColumn<>(Messages.get("commit.column.files"));
+        filesColumn.setCellValueFactory(entity -> new javafx.beans.property.SimpleStringProperty(
+                entity.getValue().getLogFileList() == null ? "0" : String.valueOf(entity.getValue().getLogFileList().size())));
+        filesColumn.setPrefWidth(width * 0.06);
+        filesColumn.setStyle("-fx-alignment: CENTER-RIGHT;");
+
+        commitIdColumn.setCellFactory(EasyTableStyles.createRevisionCellFactory());
+        dateColumn.setCellFactory(EasyTableStyles.createDateCellFactory("MM-dd HH:mm"));
+        commentColumn.setCellFactory(EasyTableStyles.createEllipsisCellFactory(false));
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
 
-        tableView.getColumns().addAll(commitIdColumn, actionsColumn, authorColumn, dateColumn, commentColumn);
+        tableView.getColumns().addAll(commitIdColumn, authorColumn, dateColumn, commentColumn, filesColumn);
     }
 
     public void refresh() {
         ICommitLogReader commitLogReader = EasyRepoReaderFactory.getCommitLogReader();
-        this.allCommitLog = commitLogReader.read();
-        this.obsCommitLogList.setAll(allCommitLog);
-
-        if (this.searchPhrase != null && this.searchPhrase.length() > 0) {
-            search(this.searchPhrase);
-        }
+        List<CommitLogEntity> commits = commitLogReader.read();
+        javafx.application.Platform.runLater(() -> {
+            this.allCommitLog = commits;
+            this.obsCommitLogList.setAll(allCommitLog);
+            if (this.searchPhrase != null && !this.searchPhrase.isEmpty()) {
+                search(this.searchPhrase);
+            }
+        });
     }
 
     private void autoFitTableColumns() {
@@ -155,5 +154,10 @@ public class EasyCommitLogPan {
 
     public TableView<CommitLogEntity> getTableView() {
         return tableView;
+    }
+
+    /** 当前显示（含搜索过滤）的提交记录条数 */
+    public int getRowCount() {
+        return obsCommitLogList == null ? 0 : obsCommitLogList.size();
     }
 }

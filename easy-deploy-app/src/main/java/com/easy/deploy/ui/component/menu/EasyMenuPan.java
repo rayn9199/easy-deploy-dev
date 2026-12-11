@@ -91,22 +91,24 @@ public class EasyMenuPan {
     private Button minimizeButton;
 
     public HBox show() {
-        // 创建自定义标题栏
+        // 创建自定义标题栏（设计：白色底、底部细边框）
         HBox customTitleBar = new HBox();
-        customTitleBar.setPadding(new Insets(2, 10, 0, 5));
+        customTitleBar.setPadding(new Insets(0, 12, 0, 16));
         customTitleBar.setSpacing(0);
-        customTitleBar.setStyle("-fx-alignment: center-left;");
-        if (UIConstant.DEBUG) {
-            customTitleBar.setStyle("-fx-border-color: #0bef31");
-        }
+        customTitleBar.getStyleClass().add("title-bar");
+        customTitleBar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
-        // 添加窗口标题
+        // 应用 Logo：品牌色圆角方块 + E
+        Label logo = new Label("E");
+        logo.getStyleClass().add("app-logo");
+
+        // 窗口标题
         Label titleLabel = new Label("EasyDeploy");
-        titleLabel.setStyle(" -fx-font-size: 12px;-fx-padding: 0 0 0 5");
+        titleLabel.getStyleClass().add("app-title");
+        HBox.setMargin(titleLabel, new Insets(0, 8, 0, 8));
 
         // 添加菜单栏
         MenuBar menuBar = new MenuBar();
-        menuBar.setStyle("-fx-background-color: transparent;"); // 背景透明，与自定义标题栏融合
 
         // 刷新菜单
         Menu fileMenu = new Menu(Messages.get("menu.file"));
@@ -140,9 +142,9 @@ public class EasyMenuPan {
         EasyIdeaProjectConfigManager easyIdeaProjectConfigManager = com.easy.deploy.util.SpringContextUtil.getBean(EasyIdeaProjectConfigManager.class);
         this.repoSettingMenu = new EasyRepoSettingMenu(ownerStage, repoCredentialDAO, configRegistry, multiRepoManager, easyIdeaProjectConfigManager);
         this.repoSettingMenu.addEasyRepoChangedListener(event -> {
-            Object source = event.getSource();
-            if (source instanceof MultiRepositoryConfig) {
-                repoSwitcher.resetRepoList((MultiRepositoryConfig) source);
+            MultiRepositoryConfig repo = event.getRepo();
+            if (repo != null) {
+                repoSwitcher.resetRepoList(repo);
             }
         });
         this.easyIdeaSettingMenu = new EasyIdeaSettingMenu(ownerStage);
@@ -171,32 +173,45 @@ public class EasyMenuPan {
         // 将所有菜单添加到菜单栏
         menuBar.getMenus().addAll(fileMenu, settingsMenu, helpMenu);
 
-        // 添加最小化、关闭按钮
-        this.minimizeButton = new Button("-");
-        this.minimizeButton.setMinSize(25, 25);
+        // 窗口控制按钮：最小化 / 最大化 / 关闭，提供可达名称与提示
+        this.minimizeButton = new Button();
+        this.minimizeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.minimize());
+        this.minimizeButton.getGraphic().setScaleX(0.65);
+        this.minimizeButton.getGraphic().setScaleY(0.65);
+        this.minimizeButton.getStyleClass().add("window-button");
+        this.minimizeButton.setAccessibleText(Messages.get("menu.window.minimize"));
+        this.minimizeButton.setTooltip(new Tooltip(Messages.get("menu.window.minimize")));
 
-        Button closeButton = new Button("×");
-        closeButton.setMinSize(25, 25);
-        closeButton.setOnMouseEntered(event -> {
-            closeButton.setStyle("-fx-background-color: #d31717; -fx-font-size: 14px;");
-        });
-        closeButton.setOnMouseExited(event -> {
-            closeButton.setStyle("-fx-background-color: transparent; -fx-font-size: 14px;");
-        });
+        Button maximizeButton = new Button();
+        maximizeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.maximize());
+        maximizeButton.getGraphic().setScaleX(0.65);
+        maximizeButton.getGraphic().setScaleY(0.65);
+        maximizeButton.getStyleClass().add("window-button");
+        maximizeButton.setAccessibleText(Messages.get("menu.window.maximize"));
+        maximizeButton.setTooltip(new Tooltip(Messages.get("menu.window.maximize")));
+        maximizeButton.setOnAction(e -> ownerStage.setMaximized(!ownerStage.isMaximized()));
+
+        Button closeButton = new Button();
+        closeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
+        closeButton.getGraphic().setScaleX(0.65);
+        closeButton.getGraphic().setScaleY(0.65);
+        closeButton.getStyleClass().addAll("window-button", "close");
+        closeButton.setAccessibleText(Messages.get("menu.window.close"));
+        closeButton.setTooltip(new Tooltip(Messages.get("menu.window.close")));
         closeButton.setOnAction(e -> {
             Platform.exit();
             System.exit(0);
         });
 
-        this.minimizeButton.setOnMouseEntered(event -> {
-            this.minimizeButton.setStyle("-fx-background-color: lightgray; -fx-font-size: 14px;");
-        });
-        this.minimizeButton.setOnMouseExited(event -> {
-            this.minimizeButton.setStyle("-fx-background-color: transparent; -fx-font-size: 14px;");
-        });
-        // 设置按钮样式
-        this.minimizeButton.setStyle(" -fx-background-color: transparent; -fx-font-size: 14px;");
-        closeButton.setStyle("-fx-background-color: transparent; -fx-font-size: 14px;");
+        // 刷新按钮（图标 + 刷新 F5 文案）
+        Button refreshButton = new Button(Messages.get("menu.window.refresh"));
+        javafx.scene.shape.SVGPath refreshIcon = com.easy.deploy.ui.component.common.EasyIcons.refresh();
+        refreshIcon.setScaleX(0.65);
+        refreshIcon.setScaleY(0.65);
+        refreshButton.setGraphic(refreshIcon);
+        refreshButton.getStyleClass().addAll("icon-button", "secondary");
+        refreshButton.setAccessibleText(Messages.get("menu.window.refresh"));
+        refreshButton.setOnAction(e -> fireRefreshEvent());
 
         // 标题栏布局
         Region spacer = new Region();
@@ -205,7 +220,23 @@ public class EasyMenuPan {
         repoSwitcher = new RepoSwitcher(configRegistry, multiRepoManager, this::fireRepoChangedEvent, this::popupRepoSettingMenu);
         MultiRepositoryConfig currentRepo = multiRepoManager.getCurrentRepo();
         repoSwitcher.resetRepoList(currentRepo);
-        customTitleBar.getChildren().addAll(titleLabel, menuBar, repoSwitcher.getComboBox(), repoSwitcher.getRepoLabel(), spacer, this.minimizeButton, closeButton);
+        // 小于1360px时隐藏完整仓库路径，保证主要操作不被遮挡
+        Label repoLabel = repoSwitcher.getRepoLabel();
+        repoLabel.visibleProperty().bind(ownerStage.widthProperty().greaterThanOrEqualTo(1360));
+        repoLabel.managedProperty().bind(repoLabel.visibleProperty());
+        Region titleSeparator = new Region();
+        titleSeparator.getStyleClass().add("title-separator");
+        HBox.setMargin(titleSeparator, new Insets(0, 8, 0, 8));
+        javafx.scene.shape.SVGPath branchIcon = com.easy.deploy.ui.component.common.EasyIcons.branch();
+        branchIcon.setScaleX(0.65);
+        branchIcon.setScaleY(0.65);
+        HBox.setMargin(branchIcon, new Insets(0, 4, 0, 8));
+        repoSwitcher.getBranchLabel().getStyleClass().addAll("tag", "branch");
+        HBox.setMargin(repoLabel, new Insets(0, 0, 0, 12));
+        HBox.setMargin(refreshButton, new Insets(0, 8, 0, 0));
+        customTitleBar.getChildren().addAll(logo, titleLabel, menuBar, titleSeparator, branchIcon,
+                repoSwitcher.getComboBox(), repoSwitcher.getBranchLabel(), repoLabel, spacer,
+                refreshButton, this.minimizeButton, maximizeButton, closeButton);
         return customTitleBar;
     }
 
