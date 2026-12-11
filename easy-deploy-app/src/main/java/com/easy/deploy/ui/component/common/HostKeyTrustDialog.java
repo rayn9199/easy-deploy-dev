@@ -52,6 +52,14 @@ public final class HostKeyTrustDialog {
         alert.setTitle(Messages.get("host.keyTrust.title"));
         alert.setHeaderText(null);
         alert.setContentText(Messages.get("host.keyTrust.message", host, keyAlgorithm, sha256Fingerprint));
-        return alert.showAndWait().filter(ButtonType.OK::equals).isPresent();
+        // 明确按钮文案；取消为默认选择，Enter 不会误信任
+        ButtonType cancelButton = new ButtonType(Messages.get("common.cancel"),
+                javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType trustButton = new ButtonType(Messages.get("host.keyTrust.trust"),
+                javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+        alert.getButtonTypes().setAll(cancelButton, trustButton);
+        ((javafx.scene.control.Button) alert.getDialogPane().lookupButton(cancelButton)).setDefaultButton(true);
+        ((javafx.scene.control.Button) alert.getDialogPane().lookupButton(trustButton)).setDefaultButton(false);
+        return alert.showAndWait().filter(trustButton::equals).isPresent();
     }
 }
