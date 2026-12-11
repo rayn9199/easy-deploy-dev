@@ -2,6 +2,7 @@ package com.easy.deploy.core.reader.manager.db;
 
 import com.easy.deploy.core.i18n.Messages;
 
+import com.easy.deploy.core.reader.beans.config.EasyHostHookConfig;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import org.springframework.stereotype.Repository;
@@ -138,12 +139,7 @@ public class HostDAO extends BaseDAO {
      */
     public int insert(HostServerConfig config) {
         ensureEnv(config.getEnv());
-        String sql = "INSERT INTO easy_host(env, ip, port, display_name, username, " +
-                     "password, server_base_dir, backup_dir, auth_type, private_key_path, passphrase, " +
-                     "channel_type, jump_host, jump_port, jump_username, jump_auth_type, jump_password, " +
-                     "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token) " +
-                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        return (int) insertAndGetId(sql, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
+        return (int) insertAndGetId(HOST_INSERT_SQL, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
                 config.getUsername(), config.getPassword(), config.getBaseDir(), config.getBackupDir(),
                 config.getAuthType(), config.getPrivateKeyPath(), config.getPassphrase(),
                 config.getChannelType(), config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
@@ -151,6 +147,12 @@ public class HostDAO extends BaseDAO {
                 config.getJumpPassphrase(), config.getAgentRelayUrl(), config.getAgentId(),
                 config.getAgentToken());
     }
+
+    private static final String HOST_INSERT_SQL = "INSERT INTO easy_host(env, ip, port, display_name, username, " +
+            "password, server_base_dir, backup_dir, auth_type, private_key_path, passphrase, " +
+            "channel_type, jump_host, jump_port, jump_username, jump_auth_type, jump_password, " +
+            "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     public void ensureEnv(String env) {
         executeUpdate("INSERT OR IGNORE INTO easy_host_env(env) VALUES(?)", env);
@@ -189,19 +191,108 @@ public class HostDAO extends BaseDAO {
      */
     public void update(HostServerConfig config) {
         ensureEnv(config.getEnv());
-        String sql = "UPDATE easy_host SET env=?, ip=?, port=?, display_name=?, " +
-                     "username=?, password=?, server_base_dir=?, backup_dir=?, " +
-                     "auth_type=?, private_key_path=?, passphrase=?, channel_type=?, " +
-                     "jump_host=?, jump_port=?, jump_username=?, jump_auth_type=?, jump_password=?, " +
-                     "jump_private_key_path=?, jump_passphrase=?, agent_relay_url=?, agent_id=?, agent_token=? " +
-                     "WHERE id=?";
-        executeUpdate(sql, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
+        executeUpdate(HOST_UPDATE_SQL, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
                 config.getUsername(), config.getPassword(), config.getBaseDir(), config.getBackupDir(),
                 config.getAuthType(), config.getPrivateKeyPath(), config.getPassphrase(),
                 config.getChannelType(), config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
                 config.getJumpAuthType(), config.getJumpPassword(), config.getJumpPrivateKeyPath(),
                 config.getJumpPassphrase(), config.getAgentRelayUrl(), config.getAgentId(),
                 config.getAgentToken(), config.getId());
+    }
+
+    private static final String HOST_UPDATE_SQL = "UPDATE easy_host SET env=?, ip=?, port=?, display_name=?, " +
+            "username=?, password=?, server_base_dir=?, backup_dir=?, " +
+            "auth_type=?, private_key_path=?, passphrase=?, channel_type=?, " +
+            "jump_host=?, jump_port=?, jump_username=?, jump_auth_type=?, jump_password=?, " +
+            "jump_private_key_path=?, jump_passphrase=?, agent_relay_url=?, agent_id=?, agent_token=? " +
+            "WHERE id=?";
+
+    /**
+     * 主机与钩子配置在同一事务中提交：任一步失败整体回滚，异常向上传播。
+     *
+     * @return 主机ID（新增时为自增ID，更新时为原ID）
+     */
+    public int saveWithHook(HostServerConfig config, EasyHostHookConfig hookConfig) {
+        ensureEnv(config.getEnv());
+        boolean isUpdate = config.getId() > 0;
+        try (java.sql.Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                int hostId;
+                if (isUpdate) {
+                    executeUpdate(conn, HOST_UPDATE_SQL, config.getEnv(), config.getIp(), config.getPort(),
+                            config.getDisplayName(), config.getUsername(), config.getPassword(), config.getBaseDir(),
+                            config.getBackupDir(), config.getAuthType(), config.getPrivateKeyPath(),
+                            config.getPassphrase(), config.getChannelType(), config.getJumpHost(),
+                            config.getJumpPort(), config.getJumpUsername(), config.getJumpAuthType(),
+                            config.getJumpPassword(), config.getJumpPrivateKeyPath(), config.getJumpPassphrase(),
+                            config.getAgentRelayUrl(), config.getAgentId(), config.getAgentToken(), config.getId());
+                    hostId = config.getId();
+                } else {
+                    hostId = (int) insertAndGetId(conn, HOST_INSERT_SQL, config.getEnv(), config.getIp(),
+                            config.getPort(), config.getDisplayName(), config.getUsername(), config.getPassword(),
+                            config.getBaseDir(), config.getBackupDir(), config.getAuthType(),
+                            config.getPrivateKeyPath(), config.getPassphrase(), config.getChannelType(),
+                            config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
+                            config.getJumpAuthType(), config.getJumpPassword(), config.getJumpPrivateKeyPath(),
+                            config.getJumpPassphrase(), config.getAgentRelayUrl(), config.getAgentId(),
+                            config.getAgentToken());
+                }
+                saveOrUpdateHook(conn, hostId, hookConfig);
+                conn.commit();
+                return hostId;
+            } catch (Exception e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (Exception e) {
+            throw new RuntimeException(Messages.get("data.dao.updateFailed", "save host with hook"), e);
+        }
+    }
+
+    private long insertAndGetId(java.sql.Connection conn, String sql, Object... params) throws java.sql.SQLException {
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql, java.sql.Statement.RETURN_GENERATED_KEYS)) {
+            for (int i = 0; i < params.length; i++) {
+                ps.setObject(i + 1, params[i]);
+            }
+            ps.executeUpdate();
+            try (java.sql.ResultSet rs = ps.getGeneratedKeys()) {
+                return rs.next() ? rs.getLong(1) : -1;
+            }
+        }
+    }
+
+    private void saveOrUpdateHook(java.sql.Connection conn, int hostId, EasyHostHookConfig hookConfig) throws java.sql.SQLException {
+        if (hookConfig == null) {
+            return;
+        }
+        boolean exists = queryInt(conn,
+                "SELECT COUNT(1) FROM easy_host_hook WHERE host_id=?", hostId) > 0;
+        int timeout = hookConfig.getHookTimeoutSeconds() > 0
+                ? hookConfig.getHookTimeoutSeconds() : EasyHostHookConfig.DEFAULT_TIMEOUT_SECONDS;
+        int incrementalEnabled = hookConfig.isIncrementalSyncEnabled() ? 1 : 0;
+        if (exists) {
+            executeUpdate(conn, "UPDATE easy_host_hook SET pre_hook=?, post_hook=?, hook_timeout_seconds=?, " +
+                            "incremental_sync_enabled=? WHERE host_id=?",
+                    hookConfig.getPreHook(), hookConfig.getPostHook(), timeout, incrementalEnabled, hostId);
+        } else {
+            executeUpdate(conn, "INSERT INTO easy_host_hook(host_id, pre_hook, post_hook, hook_timeout_seconds, " +
+                            "incremental_sync_enabled) VALUES(?, ?, ?, ?, ?)",
+                    hostId, hookConfig.getPreHook(), hookConfig.getPostHook(), timeout, incrementalEnabled);
+        }
+    }
+
+    private int queryInt(java.sql.Connection conn, String sql, Object... params) throws java.sql.SQLException {
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                ps.setObject(i + 1, params[i]);
+            }
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
     }
 
     /**

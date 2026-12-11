@@ -2,11 +2,13 @@ package com.easy.deploy.core.deploy.executor;
 
 import com.easy.deploy.config.DeployProperties;
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
+import com.easy.deploy.core.deploy.bean.EasyHostDeployProgress;
 import com.easy.deploy.core.deploy.channel.RemoteOperations;
 import com.easy.deploy.core.deploy.channel.RemoteSession;
 import com.easy.deploy.core.deploy.channel.RemoteSessionFactory;
 import com.easy.deploy.core.deploy.event.EasyDeployEvent;
 import com.easy.deploy.core.deploy.event.EasyDeployListener;
+import com.easy.deploy.core.deploy.event.EasyHostDeployProgressListener;
 import com.easy.deploy.core.deploy.hook.EasyHookExecutor;
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.hook.EasyHookResult;
@@ -62,6 +64,7 @@ public class EasyFileDeployer {
     private static final List<EasyDeployListener> messageListeners = new CopyOnWriteArrayList<>();
     private static final List<EasyDeployListener> hostDeploySuccessListeners = new CopyOnWriteArrayList<>();
     private static final List<EasyDeployListener> hostDeployFailedListeners = new CopyOnWriteArrayList<>();
+    private static final List<EasyHostDeployProgressListener> hostDeployProgressListeners = new CopyOnWriteArrayList<>();
 
     private static EasyBackupManager easyBackupManager;
 
@@ -116,6 +119,7 @@ public class EasyFileDeployer {
                                      String remoteBackupDir, boolean hostDeploy) {
         boolean allSuccess = true;
         boolean failed = false;
+        boolean postHookWarning = false;
         RemoteSession session = null;
         log.info(Messages.log("deploy.log.hostStart"), serverHost.getDisplayName(), serverHost.getIp(), serverHost.getPort());
         try {
@@ -124,6 +128,7 @@ public class EasyFileDeployer {
 
             // 前置钩子：本地执行，备份前执行，失败则中止部署
             if (hookConfig.hasPreHook()) {
+                fireHostProgress(serverHost, EasyHostDeployProgress.Step.PRE_HOOK, null);
                 EasyHookResult preHookResult = runPreHook(serverHost, hookConfig);
                 if (!preHookResult.isSuccess()) {
                     fireDeployEvent(Messages.get("deploy.preHookFailed", serverHost.getDisplayName(), preHookResult.getErrorMessage()));
@@ -134,6 +139,7 @@ public class EasyFileDeployer {
                     log.error(Messages.log("deploy.log.preHookFailed"), serverHost.getDisplayName(), preHookResult.getErrorMessage());
                     failed = true;
                     fireHostDeployFailedEvent(new RuntimeException(Messages.get("deploy.preHookFailedShort", preHookResult.getErrorMessage())));
+                    fireHostProgress(serverHost, EasyHostDeployProgress.Step.FAILED, preHookResult.getErrorMessage());
                     return;
                 }
                 fireDeployEvent(Messages.get("deploy.preHookSucceeded", serverHost.getDisplayName()));
@@ -161,12 +167,14 @@ public class EasyFileDeployer {
             }
 
             // 备份修改的文件并并发上传（增量同步开启时，只处理变更集，被跳过的文件不进备份清单）
+            fireHostProgress(serverHost, EasyHostDeployProgress.Step.UPLOADING, null);
             UploadOutcome outcome = uploadFiles(serverHost, filesToDeploy, taskId, remoteBackupDir, session, hostDeploy);
             allSuccess = outcome.allSuccess;
 
             // 后置钩子：远程执行，全部文件上传完成后执行，失败只告警不回滚
             if (hookConfig.hasPostHook()) {
                 if (allSuccess) {
+                    fireHostProgress(serverHost, EasyHostDeployProgress.Step.POST_HOOK, null);
                     EasyHookResult postHookResult = runPostHook(serverHost, hookConfig, session);
                     if (postHookResult.isSuccess()) {
                         fireDeployEvent(Messages.get("deploy.postHookSucceeded", serverHost.getDisplayName()));
@@ -178,6 +186,7 @@ public class EasyFileDeployer {
                             fireDeployEvent(Messages.get("deploy.postHookOutputTail", outputTail));
                         }
                         log.warn(Messages.log("deploy.log.postHookFailed"), serverHost.getDisplayName(), postHookResult.getErrorMessage());
+                        postHookWarning = true;
                     }
                 } else {
                     fireDeployEvent(Messages.get("deploy.postHookSkipped", serverHost.getDisplayName()));
@@ -208,6 +217,7 @@ public class EasyFileDeployer {
             log.error(Messages.log("deploy.log.deployError"), serverHost.getDisplayName(), e);
             failed = true;
             fireHostDeployFailedEvent(e);
+            fireHostProgress(serverHost, EasyHostDeployProgress.Step.FAILED, e.getMessage());
         } finally {
             if (session != null) {
                 session.close();
@@ -215,6 +225,12 @@ public class EasyFileDeployer {
             // 每台主机只触发一次完成事件：成功路径到此处才报成功，失败路径已报失败
             if (!failed) {
                 fireHostDeploySuccessEvent();
+                if (!allSuccess) {
+                    fireHostProgress(serverHost, EasyHostDeployProgress.Step.FAILED, null);
+                } else {
+                    fireHostProgress(serverHost, postHookWarning
+                            ? EasyHostDeployProgress.Step.WARNING : EasyHostDeployProgress.Step.SUCCESS, null);
+                }
             }
         }
     }
@@ -497,7 +513,25 @@ public class EasyFileDeployer {
 
     public static void fireHostDeployFailedEvent(Exception e) {
         for (EasyDeployListener listener : hostDeployFailedListeners) {
-            listener.onMessage(new EasyDeployEvent(new EasyLogMessage(e.getMessage(), false)));
+            listener.onMessage(new EasyDeployEvent(new EasyLogMessage(e.getMessage(), false, EasyLogMessage.LEVEL_ERROR)));
+        }
+    }
+
+    public static void addHostDeployProgressListener(EasyHostDeployProgressListener listener) {
+        hostDeployProgressListeners.add(listener);
+    }
+
+    public static void removeHostDeployProgressListener(EasyHostDeployProgressListener listener) {
+        hostDeployProgressListeners.remove(listener);
+    }
+
+    private static void fireHostProgress(HostServerConfig host, EasyHostDeployProgress.Step step, String message) {
+        if (hostDeployProgressListeners.isEmpty()) {
+            return;
+        }
+        EasyHostDeployProgress progress = new EasyHostDeployProgress(host, step, message);
+        for (EasyHostDeployProgressListener listener : hostDeployProgressListeners) {
+            listener.onHostDeployProgress(progress);
         }
     }
 }
