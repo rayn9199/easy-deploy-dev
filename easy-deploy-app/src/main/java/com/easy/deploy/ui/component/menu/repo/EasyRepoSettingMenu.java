@@ -114,8 +114,6 @@ public class EasyRepoSettingMenu {
         headerCountLabel.getStyleClass().add("section-count");
         Button headerCloseButton = new Button();
         headerCloseButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
-        headerCloseButton.getGraphic().setScaleX(0.65);
-        headerCloseButton.getGraphic().setScaleY(0.65);
         headerCloseButton.getStyleClass().add("window-button");
         headerCloseButton.setAccessibleText(Messages.get("common.close"));
         headerCloseButton.setTooltip(new Tooltip(Messages.get("common.close")));
@@ -128,6 +126,7 @@ public class EasyRepoSettingMenu {
 
         javafx.scene.layout.BorderPane root = new javafx.scene.layout.BorderPane();
         root.getStyleClass().add("dialog-root");
+        com.easy.deploy.ui.component.common.WindowChrome.enableDrag(settingsStage, header);
         root.setTop(header);
         root.setLeft(createCategoryPane());
         root.setCenter(createRepoListPane());
@@ -139,7 +138,10 @@ public class EasyRepoSettingMenu {
 
         refreshRepoData();
 
-        settingsStage.setScene(EasyTheme.apply(new Scene(root, 1120, 680)));
+        Scene scene = EasyTheme.apply(new Scene(
+                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root), 1144, 704));
+        scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
+        settingsStage.setScene(scene);
         settingsStage.show();
     }
 
@@ -430,8 +432,7 @@ public class EasyRepoSettingMenu {
         Button deleteButton = new Button(Messages.get("repo.button.delete"));
         deleteButton.getStyleClass().add("danger-link");
         deleteButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.trash());
-        deleteButton.getGraphic().setScaleX(0.55);
-        deleteButton.getGraphic().setScaleY(0.55);
+
         deleteButton.setOnAction(event -> deleteRepo(repo));
         Label safeNote = new Label(Messages.get("repo.delete.safeNote"));
         safeNote.getStyleClass().add("field-hint");

@@ -176,16 +176,13 @@ public class EasyMenuPan {
         // 窗口控制按钮：最小化 / 最大化 / 关闭，提供可达名称与提示
         this.minimizeButton = new Button();
         this.minimizeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.minimize());
-        this.minimizeButton.getGraphic().setScaleX(0.65);
-        this.minimizeButton.getGraphic().setScaleY(0.65);
         this.minimizeButton.getStyleClass().add("window-button");
         this.minimizeButton.setAccessibleText(Messages.get("menu.window.minimize"));
         this.minimizeButton.setTooltip(new Tooltip(Messages.get("menu.window.minimize")));
 
         Button maximizeButton = new Button();
         maximizeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.maximize());
-        maximizeButton.getGraphic().setScaleX(0.65);
-        maximizeButton.getGraphic().setScaleY(0.65);
+
         maximizeButton.getStyleClass().add("window-button");
         maximizeButton.setAccessibleText(Messages.get("menu.window.maximize"));
         maximizeButton.setTooltip(new Tooltip(Messages.get("menu.window.maximize")));
@@ -193,8 +190,7 @@ public class EasyMenuPan {
 
         Button closeButton = new Button();
         closeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
-        closeButton.getGraphic().setScaleX(0.65);
-        closeButton.getGraphic().setScaleY(0.65);
+
         closeButton.getStyleClass().addAll("window-button", "close");
         closeButton.setAccessibleText(Messages.get("menu.window.close"));
         closeButton.setTooltip(new Tooltip(Messages.get("menu.window.close")));
@@ -206,8 +202,7 @@ public class EasyMenuPan {
         // 刷新按钮（图标 + 刷新 F5 文案）
         Button refreshButton = new Button(Messages.get("menu.window.refresh"));
         javafx.scene.shape.SVGPath refreshIcon = com.easy.deploy.ui.component.common.EasyIcons.refresh();
-        refreshIcon.setScaleX(0.65);
-        refreshIcon.setScaleY(0.65);
+
         refreshButton.setGraphic(refreshIcon);
         refreshButton.getStyleClass().addAll("icon-button", "secondary");
         refreshButton.setAccessibleText(Messages.get("menu.window.refresh"));
@@ -228,8 +223,7 @@ public class EasyMenuPan {
         titleSeparator.getStyleClass().add("title-separator");
         HBox.setMargin(titleSeparator, new Insets(0, 8, 0, 8));
         javafx.scene.shape.SVGPath branchIcon = com.easy.deploy.ui.component.common.EasyIcons.branch();
-        branchIcon.setScaleX(0.65);
-        branchIcon.setScaleY(0.65);
+
         HBox.setMargin(branchIcon, new Insets(0, 4, 0, 8));
         repoSwitcher.getBranchLabel().getStyleClass().addAll("tag", "branch");
         HBox.setMargin(repoLabel, new Insets(0, 0, 0, 12));

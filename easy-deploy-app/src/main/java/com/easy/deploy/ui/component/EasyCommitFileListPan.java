@@ -185,18 +185,8 @@ public class EasyCommitFileListPan {
     }
 
     private javafx.scene.Node buildEmptyPlaceholder() {
-        javafx.scene.shape.SVGPath icon = new javafx.scene.shape.SVGPath();
-        icon.setContent("M4 4h16v16H4V4z M8 12l3 3 5-6");
-        icon.setFill(null);
-        icon.setStroke(javafx.scene.paint.Color.web("#B7C4CF"));
-        icon.setStrokeWidth(1.4);
-        Label title = new Label(Messages.get("commitFiles.emptyTitle"));
-        title.getStyleClass().add("empty-state-title");
-        Label hint = new Label(Messages.get("commitFiles.emptyHint"));
-        hint.getStyleClass().add("empty-state-hint");
-        javafx.scene.layout.VBox box = new javafx.scene.layout.VBox(8, icon, title, hint);
-        box.setAlignment(javafx.geometry.Pos.CENTER);
-        return box;
+        return com.easy.deploy.ui.component.common.EasyEmptyState.create(
+                Messages.get("commitFiles.emptyTitle"), Messages.get("commitFiles.emptyHint"));
     }
 
     /**

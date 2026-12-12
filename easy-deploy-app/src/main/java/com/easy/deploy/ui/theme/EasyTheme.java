@@ -23,7 +23,26 @@ public final class EasyTheme {
     /** 状态伪类：success / warning / error / info 表示语义状态 */
     public static final PseudoClass ERROR = PseudoClass.getPseudoClass("error");
 
+    private static final String[] FONT_RESOURCES = {
+            "Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf",
+            "NotoSansSC-Regular.ttf", "NotoSansSC-Medium.ttf", "NotoSansSC-SemiBold.ttf", "NotoSansSC-Bold.ttf",
+            "JetBrainsMono-Regular.ttf", "JetBrainsMono-Bold.ttf"
+    };
+
     private static String stylesheetUrl;
+
+    static {
+        for (String fontResource : FONT_RESOURCES) {
+            String path = "ui/fonts/" + fontResource;
+            try (java.io.InputStream input = EasyTheme.class.getClassLoader().getResourceAsStream(path)) {
+                if (input == null || javafx.scene.text.Font.loadFont(input, 12) == null) {
+                    throw new IllegalStateException("Unable to load font: " + path);
+                }
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Unable to load font: " + path, e);
+            }
+        }
+    }
 
     private EasyTheme() {
     }

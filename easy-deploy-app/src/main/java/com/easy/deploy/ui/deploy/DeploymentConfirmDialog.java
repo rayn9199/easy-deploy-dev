@@ -91,8 +91,6 @@ public final class DeploymentConfirmDialog {
             HostServerConfig host = target.host();
             SVGPath check = EasyIcons.check();
             check.setStroke(Color.web("#0F766E"));
-            check.setScaleX(0.6);
-            check.setScaleY(0.6);
             String name = host.getDisplayName() != null && !host.getDisplayName().isBlank()
                     ? host.getDisplayName() : host.getIp();
             Label nameLabel = new Label(name);

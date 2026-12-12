@@ -62,6 +62,8 @@ class RepoSwitcher {
         // 标题栏切换仓库：扁平样式，品牌色文字
         repoNameComboBox = new ComboBox<>();
         repoNameComboBox.setMinWidth(100);
+        repoNameComboBox.setPrefWidth(136);
+        repoNameComboBox.setMaxWidth(200);
         repoNameComboBox.setEditable(false); // 设置为可编辑，用户也可以输入自定义仓库名称
         repoNameComboBox.getStyleClass().add("repo-switcher");
         repoNameComboBox.setCellFactory(new Callback<ListView<LocalRepoInfo>, ListCell<LocalRepoInfo>>() {
@@ -181,7 +183,7 @@ class RepoSwitcher {
                         setText(localRepoName);
                         setId(localRepoName);
                     } else {
-                        setText(localRepo.getRepoInfo());
+                        setText(localRepo.getRepoName());
                         setId(localRepo.getRepoName());
                     }
 

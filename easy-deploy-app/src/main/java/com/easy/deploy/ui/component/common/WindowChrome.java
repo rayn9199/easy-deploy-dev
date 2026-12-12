@@ -6,7 +6,7 @@ import javafx.scene.input.MouseButton;
 import javafx.stage.Stage;
 
 /**
- * 无边框窗口的窗口化行为：边缘缩放与双击标题栏最大化/还原。
+ * 无边框窗口的窗口化行为：标题栏拖动、边缘缩放与双击最大化/还原。
  */
 public final class WindowChrome {
 
@@ -14,6 +14,29 @@ public final class WindowChrome {
     private static final double RESIZE_MARGIN = 6;
 
     private WindowChrome() {
+    }
+
+    public static javafx.scene.layout.StackPane createShadowShell(Parent content) {
+        content.getStyleClass().add("window-frame");
+        javafx.scene.layout.StackPane shell = new javafx.scene.layout.StackPane(content);
+        shell.getStyleClass().add("window-shell");
+        return shell;
+    }
+
+    public static void enableDrag(Stage stage, javafx.scene.Node titleBar) {
+        final double[] offset = new double[2];
+        titleBar.setOnMousePressed(event -> {
+            if (event.getButton() == MouseButton.PRIMARY) {
+                offset[0] = stage.getX() - event.getScreenX();
+                offset[1] = stage.getY() - event.getScreenY();
+            }
+        });
+        titleBar.setOnMouseDragged(event -> {
+            if (!stage.isMaximized() && event.isPrimaryButtonDown()) {
+                stage.setX(event.getScreenX() + offset[0]);
+                stage.setY(event.getScreenY() + offset[1]);
+            }
+        });
     }
 
     /**

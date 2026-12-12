@@ -88,6 +88,8 @@ public class EasyDeployLogPan {
         logListView = new ListView<>(filteredEntries);
         logListView.getStyleClass().add("log-list");
         logListView.setCellFactory(list -> new LogCell());
+        logListView.setPlaceholder(com.easy.deploy.ui.component.common.EasyEmptyState.create(
+                Messages.get("log.emptyTitle"), Messages.get("log.emptyHint")));
         logListView.setFocusTraversable(true);
 
         levelFilter = new ComboBox<>();
@@ -122,10 +124,6 @@ public class EasyDeployLogPan {
         Label title = new Label(Messages.get("log.title"));
         title.getStyleClass().add("section-header");
         javafx.scene.shape.SVGPath filterIcon = com.easy.deploy.ui.component.common.EasyIcons.filter();
-        filterIcon.setScaleX(0.6);
-        filterIcon.setScaleY(0.6);
-        copyButton.getGraphic().setScaleX(0.65);
-        copyButton.getGraphic().setScaleY(0.65);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox header = new HBox(8, title, spacer, filterIcon, levelFilter, copyButton);

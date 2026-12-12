@@ -215,8 +215,6 @@ class HostEditDialog {
             unsavedLabel.getStyleClass().add("field-hint");
             Button closeButton = new Button();
             closeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
-            closeButton.getGraphic().setScaleX(0.65);
-            closeButton.getGraphic().setScaleY(0.65);
             closeButton.getStyleClass().add("window-button");
             closeButton.setOnAction(event -> requestClose(null));
             javafx.scene.layout.Region headerSpacer = new javafx.scene.layout.Region();

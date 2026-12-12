@@ -141,8 +141,6 @@ public class MainFrame {
         easySearchPane.getSearchField().getStyleClass().add("search-field");
         easySearchPane.getSearchField().setMaxWidth(Double.MAX_VALUE);
         javafx.scene.shape.SVGPath searchIcon = com.easy.deploy.ui.component.common.EasyIcons.search();
-        searchIcon.setScaleX(0.65);
-        searchIcon.setScaleY(0.65);
         searchIcon.setMouseTransparent(true);
         StackPane searchBox = new StackPane(easySearchPane.getSearchField(), searchIcon);
         searchBox.setPrefWidth(570);
@@ -165,8 +163,11 @@ public class MainFrame {
         commitCountLabel.getStyleClass().add("section-count");
         Label multiSelectHint = new Label(Messages.get("main.multiSelectHint"));
         multiSelectHint.getStyleClass().add("field-hint");
-        HBox commitHeader = new HBox(10, commitTitle, commitCountLabel, searchBox, multiSelectHint, spacer());
-        HBox.setMargin(searchBox, new Insets(0, 0, 0, 72));
+        HBox commitMeta = new HBox(10, commitTitle, commitCountLabel);
+        commitMeta.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        commitMeta.setMinWidth(152);
+        commitMeta.setPrefWidth(152);
+        HBox commitHeader = new HBox(10, commitMeta, searchBox, multiSelectHint, spacer());
         HBox.setMargin(multiSelectHint, new Insets(0, 0, 0, 6));
         commitHeader.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         commitHeader.getStyleClass().add("card-header-with-field");
@@ -286,6 +287,7 @@ public class MainFrame {
         deploySummaryCard.setMinHeight(180);
 
         EasyDeployLogPan logPan = EasyDeployLogPan.getInstance();
+        logPan.log(Messages.get("main.appStarted"));
         VBox logView = logPan.getLogView();
         logView.getStyleClass().add("card");
         logView.setMinHeight(110);
@@ -299,8 +301,7 @@ public class MainFrame {
         deployButton.setMaxWidth(Double.MAX_VALUE);
         javafx.scene.shape.SVGPath uploadIcon = com.easy.deploy.ui.component.common.EasyIcons.upload();
         uploadIcon.setStroke(javafx.scene.paint.Color.WHITE);
-        uploadIcon.setScaleX(0.65);
-        uploadIcon.setScaleY(0.65);
+
         deployButton.setGraphic(uploadIcon);
         Button packageOnlyButton = new Button(Messages.get("main.packageOnly"));
         packageOnlyButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
@@ -444,6 +445,7 @@ public class MainFrame {
         if (currentRepo == null) {
             menuPan.popupRepoSettingMenu();
         } else {
+            logPan.log(Messages.get("main.repoLoaded", currentRepo.getRepo()));
             this.refresh();
         }
 
@@ -813,6 +815,8 @@ public class MainFrame {
         int i = counter.decrementAndGet();
         if (i == 0) {
             hideLoadingOverlay(loadingOverlay);
+            EasyDeployLogPan.getInstance().log(Messages.get("main.workspaceRefreshed",
+                    revisionTable.getRowCount(), localFileTable.getTableView().getItems().size()));
         }
     }
 

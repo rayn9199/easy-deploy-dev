@@ -242,8 +242,7 @@ class RepoEditDialog {
         javafx.scene.layout.HBox.setHgrow(headerSpacer, javafx.scene.layout.Priority.ALWAYS);
         Button closeButton = new Button();
         closeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
-        closeButton.getGraphic().setScaleX(0.65);
-        closeButton.getGraphic().setScaleY(0.65);
+
         closeButton.getStyleClass().add("window-button");
         closeButton.setOnAction(event -> dialogStage.close());
         HBox header = new HBox(10, titleLabel, headerSpacer, closeButton);

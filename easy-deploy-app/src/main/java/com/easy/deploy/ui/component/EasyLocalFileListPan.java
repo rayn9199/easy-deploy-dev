@@ -46,7 +46,8 @@ public class EasyLocalFileListPan {
         this.tableView = new TableView<>();
         this.tableView.setEditable(true);
         this.tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        this.tableView.setPlaceholder(new Label(Messages.get("ui.noData")));
+        this.tableView.setPlaceholder(com.easy.deploy.ui.component.common.EasyEmptyState.create(
+                Messages.get("localFiles.emptyTitle"), Messages.get("localFiles.emptyHint")));
 
         // 右键菜单
         ContextMenu contextMenu = new ContextMenu();

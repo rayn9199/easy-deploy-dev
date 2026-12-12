@@ -69,8 +69,6 @@ public class EasyBackupMenu {
         scopeLabel.getStyleClass().add("section-count");
         Button headerCloseButton = new Button();
         headerCloseButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
-        headerCloseButton.getGraphic().setScaleX(0.65);
-        headerCloseButton.getGraphic().setScaleY(0.65);
         headerCloseButton.getStyleClass().add("window-button");
         headerCloseButton.setAccessibleText(Messages.get("common.close"));
         headerCloseButton.setTooltip(new Tooltip(Messages.get("common.close")));

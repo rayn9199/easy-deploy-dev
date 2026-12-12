@@ -38,7 +38,8 @@ public class EasyCommitLogPan {
     public void show() {
         this.obsCommitLogList = FXCollections.observableArrayList(new ArrayList<>());
         this.tableView = new TableView<>(this.obsCommitLogList);
-        this.tableView.setPlaceholder(new Label(Messages.get("ui.noData")));
+        this.tableView.setPlaceholder(com.easy.deploy.ui.component.common.EasyEmptyState.create(
+                Messages.get("commits.emptyTitle"), Messages.get("commits.emptyHint")));
 
         // 多选模式
         TableView.TableViewSelectionModel<CommitLogEntity> selectionModel = this.tableView.getSelectionModel();
@@ -65,7 +66,8 @@ public class EasyCommitLogPan {
         TableColumn<CommitLogEntity, String> filesColumn = new TableColumn<>(Messages.get("commit.column.files"));
         filesColumn.setCellValueFactory(entity -> new javafx.beans.property.SimpleStringProperty(
                 entity.getValue().getLogFileList() == null ? "0" : String.valueOf(entity.getValue().getLogFileList().size())));
-        filesColumn.setPrefWidth(width * 0.06);
+        filesColumn.setMinWidth(64);
+        filesColumn.setPrefWidth(72);
         filesColumn.setStyle("-fx-alignment: CENTER-RIGHT;");
 
         commitIdColumn.setCellFactory(EasyTableStyles.createRevisionCellFactory());

@@ -149,14 +149,36 @@ public final class EasyTableStyles {
             @Override
             protected void updateItem(String value, boolean empty) {
                 super.updateItem(value, empty);
-                if (empty || value == null) {
-                    setText(null);
+                setText(empty ? null : value);
+                setTooltip(null);
+                updateTooltip();
+            }
+
+            @Override
+            protected void layoutChildren() {
+                super.layoutChildren();
+                updateTooltip();
+            }
+
+            private void updateTooltip() {
+                String value = getItem();
+                if (isEmpty() || value == null) {
                     setTooltip(null);
-                } else {
-                    setText(value);
+                    return;
+                }
+                double availableWidth = getWidth() - getInsets().getLeft() - getInsets().getRight();
+                if (availableWidth <= 0) {
+                    return;
+                }
+                javafx.scene.text.Text measurement = new javafx.scene.text.Text(value);
+                measurement.setFont(getFont());
+                boolean truncated = measurement.getLayoutBounds().getWidth() > availableWidth + 1;
+                if (truncated && getTooltip() == null) {
                     Tooltip tooltip = new Tooltip(value);
                     tooltip.setShowDelay(javafx.util.Duration.millis(300));
                     setTooltip(tooltip);
+                } else if (!truncated) {
+                    setTooltip(null);
                 }
             }
         };
@@ -176,8 +198,9 @@ public final class EasyTableStyles {
                     setTooltip(null);
                     return;
                 }
-                setText(revision.length() > 7 ? revision.substring(0, 7) : revision);
-                setTooltip(new Tooltip(revision));
+                boolean shortened = revision.length() > 7;
+                setText(shortened ? revision.substring(0, 7) : revision);
+                setTooltip(shortened ? new Tooltip(revision) : null);
             }
         };
     }

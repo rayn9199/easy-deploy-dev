@@ -17,7 +17,7 @@
     -ed-warning: #A15C07;
     -ed-error: #B42318;
     -ed-info: #2563A8;
-    -fx-font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    -fx-font-family: "Inter", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
     -fx-font-size: 12px;
     -fx-text-fill: -ed-text;
     -fx-background-color: -ed-bg-app;
@@ -145,7 +145,8 @@
 .password-field:focused,
 .text-area:focused {
     -fx-border-color: -ed-accent;
-    -fx-effect: dropshadow(gaussian, rgba(15, 118, 110, 0.14), 4, 0, 0, 0);
+    -fx-border-width: 2px;
+    -fx-effect: none;
 }
 
 .text-field:error,
@@ -189,6 +190,8 @@
 
 .combo-box:focused {
     -fx-border-color: -ed-accent;
+    -fx-border-width: 2px;
+    -fx-effect: none;
 }
 
 .combo-box .arrow-button {
@@ -255,6 +258,12 @@
     -fx-border-radius: 3px;
     -fx-border-width: 1px;
     -fx-padding: 2px;
+    -fx-min-width: 16px;
+    -fx-min-height: 16px;
+    -fx-pref-width: 16px;
+    -fx-pref-height: 16px;
+    -fx-max-width: 16px;
+    -fx-max-height: 16px;
 }
 
 .check-box:selected .box,
@@ -374,6 +383,11 @@
     -fx-text-fill: -ed-text-secondary;
 }
 
+.empty-state {
+    -fx-padding: 16px;
+    -fx-max-width: 420px;
+}
+
 .empty-state-title {
     -fx-font-size: 12px;
     -fx-font-weight: bold;
@@ -427,7 +441,7 @@
 
 .table-view .column-header .label {
     -fx-alignment: center-left;
-    -fx-padding: 0 12px 0 12px;
+    -fx-padding: 0 16px 0 16px;
     -fx-font-size: 11px;
     -fx-font-weight: normal;
     -fx-text-fill: -ed-text-secondary;
@@ -462,7 +476,7 @@
 .table-cell {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-padding: 0 12px 0 12px;
+    -fx-padding: 0 16px 0 16px;
     -fx-alignment: center-left;
     -fx-font-size: 12px;
     -fx-text-fill: -ed-text;
@@ -824,7 +838,8 @@
     -fx-min-height: 28px;
     -fx-pref-height: 28px;
     -fx-min-width: 100px;
-    -fx-pref-width: 116px;
+    -fx-pref-width: 136px;
+    -fx-max-width: 200px;
     -fx-background-color: transparent;
     -fx-border-color: transparent;
 }
@@ -989,6 +1004,17 @@
     -fx-background-color: -ed-surface;
 }
 
+.window-shell {
+    -fx-background-color: transparent;
+    -fx-padding: 12px;
+}
+
+.window-frame {
+    -fx-border-color: #000000;
+    -fx-border-width: 1px;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.24), 16px, 0, 0, 4px);
+}
+
 .dialog-header {
     -fx-min-height: 48px;
     -fx-pref-height: 48px;
@@ -1130,4 +1156,41 @@
     -fx-text-fill: white;
     -fx-font-size: 11px;
     -fx-padding: 6px 8px 6px 8px;
+}
+
+.tooltip .label {
+    -fx-text-fill: white;
+}
+
+.tooltip .text {
+    -fx-fill: white;
+}
+
+.section-header,
+.app-title,
+.form-section,
+.button.primary,
+.confirmation-summary-title {
+    -fx-font-family: "Inter SemiBold", "Noto Sans SC SemiBold", "Microsoft YaHei UI", sans-serif;
+    -fx-font-weight: normal;
+}
+
+.empty-state-title,
+.server-name,
+.repo-name,
+.repo-switcher,
+.repo-switcher .list-cell,
+.repo-workspace-name {
+    -fx-font-family: "Inter SemiBold", "Noto Sans SC SemiBold", "Microsoft YaHei UI", sans-serif;
+    -fx-font-weight: normal;
+}
+
+.app-logo {
+    -fx-font-family: "Inter Bold", sans-serif;
+    -fx-font-weight: normal;
+}
+
+.log-level {
+    -fx-font-family: "JetBrains Mono Bold", "Consolas", monospace;
+    -fx-font-weight: normal;
 }

@@ -128,8 +128,7 @@ public class EasyHostSettingMenu {
         headerCountLabel.getStyleClass().add("section-count");
         Button headerCloseButton = new Button();
         headerCloseButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
-        headerCloseButton.getGraphic().setScaleX(0.65);
-        headerCloseButton.getGraphic().setScaleY(0.65);
+
         headerCloseButton.getStyleClass().add("window-button");
         headerCloseButton.setAccessibleText(Messages.get("common.close"));
         headerCloseButton.setTooltip(new javafx.scene.control.Tooltip(Messages.get("common.close")));
@@ -142,6 +141,7 @@ public class EasyHostSettingMenu {
 
         BorderPane root = new BorderPane();
         root.getStyleClass().add("dialog-root");
+        com.easy.deploy.ui.component.common.WindowChrome.enableDrag(settingsStage, header);
         root.setTop(header);
         root.setLeft(createGroupPane());
         root.setCenter(createHostListPane());
@@ -168,7 +168,10 @@ public class EasyHostSettingMenu {
                 settingsStage.widthProperty().lessThan(1040));
         detailsToggleButton.managedProperty().bind(detailsToggleButton.visibleProperty());
 
-        settingsStage.setScene(EasyTheme.apply(new Scene(root, 1120, 680)));
+        Scene scene = EasyTheme.apply(new Scene(
+                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root), 1144, 704));
+        scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
+        settingsStage.setScene(scene);
         settingsStage.show();
     }
 
@@ -251,8 +254,7 @@ public class EasyHostSettingMenu {
         deleteEnvironmentButton = new Button(Messages.get("host.group.delete"));
         deleteEnvironmentButton.getStyleClass().add("danger-link");
         deleteEnvironmentButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.trash());
-        deleteEnvironmentButton.getGraphic().setScaleX(0.55);
-        deleteEnvironmentButton.getGraphic().setScaleY(0.55);
+
         deleteEnvironmentButton.setOnAction(event -> deleteSelectedGroup());
         VBox.setMargin(deleteEnvironmentButton, new Insets(0, 16, 4, 16));
         Label note = new Label(Messages.get("host.group.browseNote"));
@@ -569,8 +571,7 @@ public class EasyHostSettingMenu {
         // 删除服务器（危险文字按钮） + 不影响远程文件说明
         deleteHostButton.getStyleClass().add("danger-link");
         deleteHostButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.trash());
-        deleteHostButton.getGraphic().setScaleX(0.55);
-        deleteHostButton.getGraphic().setScaleY(0.55);
+
         deleteHostButton.setOnAction(event -> deleteHost());
         Label safeNote = new Label(Messages.get("host.delete.safeNote"));
         safeNote.getStyleClass().add("field-hint");
