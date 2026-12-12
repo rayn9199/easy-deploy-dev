@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.common;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+
 import com.easy.deploy.core.i18n.Messages;
 
 import com.easy.deploy.core.reader.beans.CommitLogFile;
@@ -168,6 +170,8 @@ public class EasyDiffDialog {
         root.getChildren().addAll(headerBox, splitPane);
 
         Scene scene = new Scene(root, UIConstant.FRAME_WIDTH * 0.85, UIConstant.FRAME_HEIGHT * 0.9);
+
+        EasyTheme.apply(scene);
         dialogStage.setScene(scene);
         dialogStage.show();
 

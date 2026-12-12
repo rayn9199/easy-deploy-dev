@@ -81,33 +81,66 @@ public class EasyServerHostPan {
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
         tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
-        TableColumn<HostServerConfig, Boolean> selectColumn = new TableColumn<>(Messages.get("main.select"));
+        TableColumn<HostServerConfig, Boolean> selectColumn = new TableColumn<>("");
         selectColumn.setCellValueFactory(cellData -> selectionProperties.get(stableHostId(cellData.getValue())));
-        selectColumn.setCellFactory(CheckBoxTableCell.forTableColumn(selectColumn));
+        selectColumn.setCellFactory(column -> {
+            CheckBoxTableCell<HostServerConfig, Boolean> cell = new CheckBoxTableCell<>();
+            cell.getStyleClass().add("server-select-cell");
+            return cell;
+        });
         selectColumn.setEditable(true);
-        selectColumn.setGraphic(selectAllCheckBox);
         selectColumn.setSortable(false);
-        selectColumn.setPrefWidth(72);
+        selectColumn.setPrefWidth(56);
+        selectColumn.setMinWidth(56);
+        selectColumn.setMaxWidth(56);
 
-        TableColumn<HostServerConfig, String> displayNameColumn = new TableColumn<>(Messages.get("host.column.name"));
+        TableColumn<HostServerConfig, String> displayNameColumn = new TableColumn<>(Messages.get("main.serverNameAddress"));
         displayNameColumn.setCellValueFactory(new PropertyValueFactory<>("displayName"));
+        displayNameColumn.setPrefWidth(340);
         displayNameColumn.setCellFactory(column -> new javafx.scene.control.TableCell<>() {
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
-                HostServerConfig host = empty ? null : getTableView().getItems().get(getIndex());
-                setText(host == null ? null : displayName(host));
+                if (empty || getIndex() < 0 || getIndex() >= getTableView().getItems().size()) {
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
+                HostServerConfig host = getTableView().getItems().get(getIndex());
+                Label name = new Label(displayName(host));
+                name.getStyleClass().add("server-name");
+                Label address = new Label(hostAddress(host));
+                address.getStyleClass().add("server-address");
+                VBox content = new VBox(2, name, address);
+                content.setAlignment(Pos.CENTER_LEFT);
+                setText(null);
+                setGraphic(content);
             }
         });
-
-        TableColumn<HostServerConfig, String> addressColumn = new TableColumn<>(Messages.get("main.serverAddress"));
-        addressColumn.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(hostAddress(cellData.getValue())));
 
         TableColumn<HostServerConfig, String> channelColumn = new TableColumn<>(Messages.get("host.column.channel"));
         channelColumn.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(
                 cellData.getValue().isAgentChannel() ? "Agent" : "SFTP"));
+        channelColumn.setPrefWidth(88);
+        channelColumn.setMinWidth(88);
+        channelColumn.setMaxWidth(88);
+        channelColumn.setCellFactory(column -> new javafx.scene.control.TableCell<>() {
+            @Override
+            protected void updateItem(String channel, boolean empty) {
+                super.updateItem(channel, empty);
+                if (empty || channel == null) {
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
+                Label tag = new Label(channel);
+                tag.getStyleClass().addAll("tag", "Agent".equals(channel) ? "info" : "neutral");
+                setText(null);
+                setGraphic(tag);
+            }
+        });
 
-        tableView.getColumns().setAll(selectColumn, displayNameColumn, addressColumn, channelColumn);
+        tableView.getColumns().setAll(selectColumn, displayNameColumn, channelColumn);
         selectionSummaryLabel.getStyleClass().add("server-selection-summary");
         refresh();
     }
@@ -274,6 +307,10 @@ public class EasyServerHostPan {
 
     public Button getManageHostsButton() {
         return manageHostsButton;
+    }
+
+    public CheckBox getSelectAllCheckBox() {
+        return selectAllCheckBox;
     }
 
     public void setManageHostsAction(Runnable manageHostsAction) {

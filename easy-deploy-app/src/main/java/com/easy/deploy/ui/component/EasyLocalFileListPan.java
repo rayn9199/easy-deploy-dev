@@ -34,13 +34,20 @@ public class EasyLocalFileListPan {
     private TableView<CommitLogFile> tableView;
     private List<CommitLogFile> selectedFileList;
     private ObservableList<CommitLogFile> obsFileList;
+    private final java.util.Map<CommitLogFile, javafx.beans.property.BooleanProperty> checkedStates =
+            new java.util.IdentityHashMap<>();
+    private final Label countLabel = new Label();
+    private final Label selectedCountLabel = new Label(Messages.get("localFiles.selected", 0, 0));
 
     private static final double width = UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH;
 
     public void show() {
         selectedFileList = new ArrayList<>();
         this.tableView = new TableView<>();
-        this.tableView.setPlaceholder(new Label(Messages.get("ui.noData")));
+        this.tableView.setEditable(true);
+        this.tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        this.tableView.setPlaceholder(com.easy.deploy.ui.component.common.EasyEmptyState.create(
+                Messages.get("localFiles.emptyTitle"), Messages.get("localFiles.emptyHint")));
 
         // 右键菜单
         ContextMenu contextMenu = new ContextMenu();
@@ -79,44 +86,75 @@ public class EasyLocalFileListPan {
         contextMenu.getItems().addAll(compileItem, diffItem);
         this.tableView.setContextMenu(contextMenu);
 
-        tableView.setStyle("-fx-alignment: LEFT;-fx-focus-color: transparent;");
+        tableView.setStyle("-fx-alignment: LEFT;");
 
         // 多选模式
         TableView.TableViewSelectionModel<CommitLogFile> selectionModel = this.tableView.getSelectionModel();
         selectionModel.setSelectionMode(SelectionMode.MULTIPLE);
 
-        // 创建列
-        TableColumn<CommitLogFile, String> pathColumn = new TableColumn<>("path");
-        pathColumn.setCellValueFactory(new PropertyValueFactory<>("localAbsPath"));
-        pathColumn.setMinWidth(0.76 * width);
-        pathColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
+        TableColumn<CommitLogFile, Boolean> selectColumn = new TableColumn<>("");
+        selectColumn.setCellValueFactory(cell -> checkedState(cell.getValue()));
+        selectColumn.setCellFactory(column -> {
+            javafx.scene.control.cell.CheckBoxTableCell<CommitLogFile, Boolean> cell =
+                    new javafx.scene.control.cell.CheckBoxTableCell<>();
+            cell.getStyleClass().add("file-select-cell");
+            return cell;
+        });
+        selectColumn.setPrefWidth(44);
+        selectColumn.setMinWidth(44);
+        selectColumn.setMaxWidth(44);
+        selectColumn.setSortable(false);
 
-        TableColumn<CommitLogFile, String> extensionColumn = new TableColumn<>("extension");
+        TableColumn<CommitLogFile, String> pathColumn = new TableColumn<>(Messages.get("file.column.path"));
+        pathColumn.setCellValueFactory(cell -> new javafx.beans.property.SimpleStringProperty(
+                displayPath(cell.getValue())));
+        pathColumn.setPrefWidth(0.62 * width);
+
+        TableColumn<CommitLogFile, String> extensionColumn = new TableColumn<>(Messages.get("file.column.extension"));
         extensionColumn.setCellValueFactory(new PropertyValueFactory<>("extension"));
         extensionColumn.setMinWidth(100);
-        extensionColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
 
-        TableColumn<CommitLogFile, EasyCommitActionEnum> actionColumn = new TableColumn<>("action");
+        TableColumn<CommitLogFile, EasyCommitActionEnum> actionColumn = new TableColumn<>(Messages.get("file.column.action"));
         actionColumn.setCellValueFactory(new PropertyValueFactory<>("action"));
-        actionColumn.setMinWidth(0.12 * width);
+        actionColumn.setPrefWidth(0.14 * width);
 
-        TableColumn<CommitLogFile, Boolean> compiledColumn = new TableColumn<>("compiled");
+        TableColumn<CommitLogFile, Boolean> compiledColumn = new TableColumn<>(Messages.get("file.column.compiled"));
         compiledColumn.setCellValueFactory(column -> column.getValue().compiledProperty());
-        compiledColumn.setMinWidth(0.12 * width);
+        compiledColumn.setPrefWidth(0.14 * width);
+
+        TableColumn<CommitLogFile, String> diffColumn = new TableColumn<>(Messages.get("file.column.operation"));
+        diffColumn.setPrefWidth(0.10 * width);
+        diffColumn.setCellFactory(column -> new TableCell<>() {
+            private final Button diffButton = new Button(Messages.get("file.diffShort"));
+
+            {
+                diffButton.getStyleClass().add("link-button");
+                diffButton.setOnAction(event -> {
+                    CommitLogFile file = getTableRow() == null ? null : getTableRow().getItem();
+                    if (file != null) {
+                        Stage ownerStage = (Stage) tableView.getScene().getWindow();
+                        new EasyDiffDialog(ownerStage, file).show();
+                    }
+                });
+            }
+
+            @Override
+            protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                setText(null);
+                setGraphic(empty ? null : diffButton);
+            }
+        });
 
         // 使用统一样式工厂（优化后：3行代码替代原来的90行）
+        pathColumn.setCellFactory(EasyTableStyles.createEllipsisCellFactory(true));
         actionColumn.setCellFactory(EasyTableStyles.createActionCellFactory());
         compiledColumn.setCellFactory(EasyTableStyles.createBooleanCellFactory());
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
 
         // 选中事件
-        this.tableView.getSelectionModel().getSelectedItems().addListener((ListChangeListener<CommitLogFile>) selectedItems -> {
-            this.selectedFileList = new ArrayList<>();
-            while (selectedItems.next()) {
-                ObservableList<? extends CommitLogFile> list = selectedItems.getList();
-                this.selectedFileList.addAll(list);
-            }
-        });
+        this.tableView.getSelectionModel().getSelectedItems().addListener(
+                (ListChangeListener<CommitLogFile>) selectedItems -> updateSelectedFiles());
 
         // 双击打开代码对比
         this.tableView.setOnMouseClicked(event -> {
@@ -130,7 +168,9 @@ public class EasyLocalFileListPan {
             }
         });
 
-        this.tableView.getColumns().addAll(pathColumn, actionColumn, compiledColumn);
+        this.tableView.getColumns().addAll(selectColumn, pathColumn, actionColumn, compiledColumn, diffColumn);
+        countLabel.getStyleClass().add("section-count");
+        selectedCountLabel.getStyleClass().add("section-count");
 
         // 双击打开差异（允许通过双击直接查看diff）
         this.tableView.setOnMouseClicked(event -> {
@@ -145,6 +185,58 @@ public class EasyLocalFileListPan {
         });
     }
 
+    private static String displayPath(CommitLogFile file) {
+        String localPath = file.getLocalAbsPath() == null ? "" : file.getLocalAbsPath().replace('\\', '/');
+        String repoPath = file.getRepoAbsPath() == null ? "" : file.getRepoAbsPath().replace('\\', '/');
+        String path = localPath.isBlank() ? repoPath : localPath;
+        try {
+            com.easy.deploy.core.reader.manager.MultiRepoManager manager =
+                    com.easy.deploy.util.SpringContextUtil.getBean(
+                            com.easy.deploy.core.reader.manager.MultiRepoManager.class);
+            com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig repo = manager.getCurrentRepo();
+            if (repo != null && repo.getRepositoryConfig() != null) {
+                String root = repo.getRepositoryConfig().getLocalRepoRoot();
+                if (root != null) {
+                    root = root.replace('\\', '/');
+                    while (root.endsWith("/")) {
+                        root = root.substring(0, root.length() - 1);
+                    }
+                    if (path.regionMatches(true, 0, root + "/", 0, root.length() + 1)) {
+                        return path.substring(root.length() + 1);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return path;
+    }
+
+    private javafx.beans.property.BooleanProperty checkedState(CommitLogFile file) {
+        return checkedStates.computeIfAbsent(file, key -> {
+            javafx.beans.property.BooleanProperty property = new javafx.beans.property.SimpleBooleanProperty(false);
+            property.addListener((observable, oldValue, newValue) -> updateSelectedFiles());
+            return property;
+        });
+    }
+
+    private void updateSelectedFiles() {
+        List<CommitLogFile> selected = new ArrayList<>();
+        if (obsFileList != null) {
+            for (CommitLogFile file : obsFileList) {
+                if (checkedStates.containsKey(file) && checkedStates.get(file).get()) {
+                    selected.add(file);
+                }
+            }
+        }
+        for (CommitLogFile file : tableView.getSelectionModel().getSelectedItems()) {
+            if (!selected.contains(file)) {
+                selected.add(file);
+            }
+        }
+        selectedFileList = selected;
+        updateSelectedLabel();
+    }
+
     public void refresh() {
         ILocalRepoFileReader localRepoFileReader = EasyRepoReaderFactory.getLocalRepoFileReader();
         List<CommitLogFile> localFileList = localRepoFileReader.read();
@@ -152,12 +244,31 @@ public class EasyLocalFileListPan {
         localFileList.sort((f1, f2) -> Long.compare(f2.getLastModifyTime(), f1.getLastModifyTime()));
         DeployFileTransformer.fillDeployInfo(localFileList);
 
-        if (this.obsFileList == null) {
-            this.obsFileList = FXCollections.observableArrayList(localFileList);
-            tableView.setItems(obsFileList);
-        } else {
-            this.obsFileList.setAll(localFileList);
-        }
+        javafx.application.Platform.runLater(() -> {
+            checkedStates.clear();
+            if (this.obsFileList == null) {
+                this.obsFileList = FXCollections.observableArrayList(localFileList);
+                tableView.setItems(obsFileList);
+            } else {
+                this.obsFileList.setAll(localFileList);
+            }
+            updateSelectedFiles();
+        });
+    }
+
+    private void updateSelectedLabel() {
+        int total = obsFileList == null ? 0 : obsFileList.size();
+        int selected = selectedFileList == null ? 0 : selectedFileList.size();
+        countLabel.setText(String.valueOf(total));
+        selectedCountLabel.setText(Messages.get("localFiles.selected", selected, total));
+    }
+
+    public Label getCountLabel() {
+        return countLabel;
+    }
+
+    public Label getSelectedCountLabel() {
+        return selectedCountLabel;
     }
 
     public TableView<CommitLogFile> getTableView() {

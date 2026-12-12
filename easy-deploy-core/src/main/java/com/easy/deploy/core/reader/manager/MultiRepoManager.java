@@ -57,6 +57,30 @@ public class MultiRepoManager {
     }
 
     /**
+     * 保存（新增或更新）仓库配置，但不切换当前工作区。
+     * 只有显式的切换动作（switchTo）才会改变当前仓库。
+     */
+    public void saveOrUpdate(MultiRepositoryConfig repoConfig) throws SQLException {
+        String repoName = repoConfig.getRepo();
+        RepositoryConfig repositoryConfig = repoConfig.getRepositoryConfig();
+        if (EasyRepoConstant.REPO_TYPE_GIT.equals(repoConfig.getType())) {
+            repositoryConfig.setUsername("");
+            repositoryConfig.setPassword("");
+        }
+        boolean exists = this.repoConfigMap != null && this.repoConfigMap.containsKey(repoName);
+        if (exists) {
+            repoDAO.update(repoName, repositoryConfig.getLocalRepoRoot(),
+                    repositoryConfig.getUsername(), repositoryConfig.getPassword());
+        } else {
+            repoDAO.insert(repoName, repoConfig.getType(), repositoryConfig.getLocalRepoRoot(),
+                    repositoryConfig.getUsername(), repositoryConfig.getPassword());
+        }
+        if (this.repoConfigMap != null) {
+            this.repoConfigMap.put(repoName, repoConfig);
+        }
+    }
+
+    /**
      * 切换分支 分支不存在则新增分支
      */
     public void switchTo(MultiRepositoryConfig repoConfig) throws SQLException {
@@ -86,6 +110,24 @@ public class MultiRepoManager {
         }
         // 注意：移除了 easyIdeaProjectConfigManager.refresh() 调用以打破循环依赖
         // 如果需要刷新 IDEA 配置，请在调用 switchTo() 后手动调用
+    }
+
+    /**
+     * 删除仓库后调用：若删除的是当前仓库，则清空当前仓库并持久化清理结果。
+     *
+     * @return true 表示被删除的正是当前仓库，主窗口需要相应刷新
+     */
+    public boolean clearCurrentIfCurrent(String repoName) {
+        if (this.currentRepo != null && this.currentRepo.getRepo().equals(repoName)) {
+            setCurrentRepo(null);
+            try {
+                repoDAO.updateCurrentEnv("", "repo");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            return true;
+        }
+        return false;
     }
 
     public void setCurrentRepo(MultiRepositoryConfig currentRepo) {

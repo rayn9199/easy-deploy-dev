@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.common;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+
 import com.easy.deploy.core.i18n.Messages;
 
 import javafx.geometry.Insets;
@@ -66,6 +68,8 @@ public abstract class BaseSettingDialog {
         addSaveButton();
 
         Scene scene = new Scene(gridPane, width, height);
+
+        EasyTheme.apply(scene);
         dialogStage.setScene(scene);
         dialogStage.show();
     }
@@ -114,7 +118,7 @@ public abstract class BaseSettingDialog {
         Label label = new Label(labelText);
         PasswordField passwordField = new PasswordField();
         passwordField.setMinWidth(300);
-        hintLabel.setStyle("-fx-text-fill: #bd0c0c;");
+        hintLabel.getStyleClass().add("text-error");
 
         gridPane.add(label, 0, currentRow);
         gridPane.add(passwordField, 1, currentRow);

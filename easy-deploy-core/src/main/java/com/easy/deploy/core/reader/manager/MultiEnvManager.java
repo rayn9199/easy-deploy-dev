@@ -185,6 +185,16 @@ public class MultiEnvManager {
     }
 
     /**
+     * 主机与钩子配置在同一事务中保存：任一步失败整体回滚，异常向上传播。
+     *
+     * @return 主机ID（新增时为自增ID，更新时为原ID）
+     */
+    public int saveHostWithHook(com.easy.deploy.core.reader.beans.config.HostServerConfig serverConfig,
+                                com.easy.deploy.core.reader.beans.config.EasyHostHookConfig hookConfig) {
+        return hostDAO.saveWithHook(serverConfig, hookConfig);
+    }
+
+    /**
      * 删除主机 - 接受 ID 参数
      */
     public void deleteHost(String id) {

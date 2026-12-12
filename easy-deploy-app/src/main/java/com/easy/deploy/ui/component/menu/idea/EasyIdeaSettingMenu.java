@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.menu.idea;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+
 import com.easy.deploy.core.i18n.Messages;
 
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
@@ -121,6 +123,7 @@ public class EasyIdeaSettingMenu {
 
         // 创建场景和设置
         Scene scene = new Scene(gridPane, 600, 250);
+        EasyTheme.apply(scene);
 
         Button closeButton = new Button("Close");
         closeButton.setOnAction(event -> settingsStage.close()); // 关闭设置窗口

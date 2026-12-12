@@ -3,6 +3,7 @@ package com.easy.deploy.ui.component.common;
 import com.easy.deploy.core.i18n.Messages;
 
 import com.easy.deploy.core.reader.constant.EasyCommitActionEnum;
+import com.easy.deploy.ui.theme.EasyTheme;
 import javafx.scene.control.*;
 import javafx.util.Callback;
 
@@ -14,85 +15,50 @@ import java.util.stream.Collectors;
 /**
  * 表格样式工厂类
  *
- * 统一管理所有TableView的样式，包括：
- * - 行悬停效果
- * - 行选中效果
- * - 单元格渲染
- *
- * 优化收益：减少重复代码150行，样式统一维护
+ * 统一管理所有TableView的样式，悬停与选中效果由全局样式表（easy-deploy.css）
+ * 的 :hover / :selected 伪类提供，不再通过鼠标事件拼接内联样式。
  */
 public final class EasyTableStyles {
 
-    // 样式常量
-    private static final String STYLE_HOVER = "-fx-background-color: rgba(208,232,252,0.4);-fx-border-width: 0 0 0 0;";
-    private static final String STYLE_SELECTED = "-fx-background-color: rgb(204,231,254);-fx-border-width: 0 0 0 0;";
-    private static final String STYLE_SELECTED_HOVER = "-fx-background-color: rgb(204,231,254);-fx-border-color:rgb(133,193,245);-fx-border-width: 1 1 1 1";
-    private static final String STYLE_NORMAL = "-fx-background-color:transparent;-fx-border-width: 0 0 0 0;";
-
-    // 颜色常量
-    private static final String COLOR_MODIFY = "-fx-text-fill: #3a3abd;";
-    private static final String COLOR_ADD = "-fx-text-fill: #b133ce;";
-    private static final String COLOR_DELETE = "-fx-text-fill: #c73333;";
-    private static final String COLOR_DEFAULT = "-fx-text-fill: #242426;";
-    private static final String COLOR_ERROR = "-fx-text-fill: #d52d2d;";
-    private static final String BORDER_NONE = "-fx-border-width: 0 0 0 0;";
+    // 样式类常量（语义色在 easy-deploy.css 中定义）
+    private static final String CLASS_ACTION_MODIFY = "cell-action-modify";
+    private static final String CLASS_ACTION_ADD = "cell-action-add";
+    private static final String CLASS_ACTION_DELETE = "cell-action-delete";
+    private static final String CLASS_TEXT_ERROR = "cell-text-error";
 
     private EasyTableStyles() {}
 
     /**
-     * 创建带悬停效果的TableRow工厂
-     * 适用于所有TableView
+     * 创建TableRow工厂。悬停与选中效果统一由 CSS :hover / :selected 呈现。
      */
     public static <T> Callback<TableView<T>, TableRow<T>> createHoverRowFactory() {
-        return tv -> new TableRow<T>() {
-            {
-                // 鼠标进入
-                setOnMouseEntered(e -> {
-                    if (getItem() != null && !isEmpty()) {
-                        setStyle(isSelected() ? STYLE_SELECTED_HOVER : STYLE_HOVER);
-                    }
-                });
-                // 鼠标离开
-                setOnMouseExited(e -> {
-                    if (getItem() != null && !isEmpty()) {
-                        setStyle(isSelected() ? STYLE_SELECTED : STYLE_NORMAL);
-                    }
-                });
-                // 选中状态变化
-                selectedProperty().addListener((obs, was, is) -> {
-                    if (getItem() != null && !isEmpty()) {
-                        setStyle(is ? STYLE_SELECTED : STYLE_NORMAL);
-                    }
-                });
-            }
-
-            @Override
-            protected void updateItem(T item, boolean empty) {
-                super.updateItem(item, empty);
-                if (item == null || empty) {
-                    setStyle("");
-                }
-            }
-        };
+        return tv -> new TableRow<>();
     }
 
     /**
      * 创建操作类型单元格工厂（单个操作）
-     * 根据操作类型显示不同颜色
+     * 根据操作类型显示不同语义色
      */
     public static <T> Callback<TableColumn<T, EasyCommitActionEnum>, TableCell<T, EasyCommitActionEnum>> createActionCellFactory() {
         return col -> new TableCell<T, EasyCommitActionEnum>() {
             @Override
             protected void updateItem(EasyCommitActionEnum action, boolean empty) {
                 super.updateItem(action, empty);
+                getStyleClass().removeAll(CLASS_ACTION_MODIFY, CLASS_ACTION_ADD, CLASS_ACTION_DELETE);
                 if (empty || action == null) {
                     setText(null);
-                    setStyle("");
+                    setGraphic(null);
                     return;
                 }
-                setText(action.getValue());
-                String color = getActionColor(action);
-                setStyle(color + BORDER_NONE);
+                Label tag = new Label(actionLabel(action));
+                tag.getStyleClass().addAll("tag", switch (action) {
+                    case ADD -> "success";
+                    case DELETE, REPLACE -> "error";
+                    default -> "info";
+                });
+                setText(null);
+                setGraphic(tag);
+                getStyleClass().add(actionStyleClass(action));
             }
         };
     }
@@ -110,7 +76,7 @@ public final class EasyTableStyles {
                     setText(null);
                 } else {
                     setText(actions.stream()
-                            .map(EasyCommitActionEnum::getValue)
+                            .map(EasyTableStyles::actionLabel)
                             .collect(Collectors.joining(",")));
                 }
             }
@@ -149,41 +115,117 @@ public final class EasyTableStyles {
 
     /**
      * 创建布尔值单元格工厂（如编译状态）
-     * true显示默认色，false显示红色
+     * true/false 显示本地化的是/否，false 附加错误语义色
      */
     public static <T> Callback<TableColumn<T, Boolean>, TableCell<T, Boolean>> createBooleanCellFactory() {
         return col -> new TableCell<T, Boolean>() {
             @Override
             protected void updateItem(Boolean value, boolean empty) {
                 super.updateItem(value, empty);
+                getStyleClass().remove(CLASS_TEXT_ERROR);
                 if (empty || value == null) {
                     setText(null);
-                    setStyle("");
                 } else {
-                    setText(String.valueOf(value));
-                    setStyle((value ? COLOR_DEFAULT : COLOR_ERROR) + BORDER_NONE);
+                    setText(Messages.get(value ? "file.compiled.yes" : "file.compiled.no"));
+                    getStyleClass().add("text-secondary");
                 }
             }
         };
     }
 
     /**
-     * 获取操作类型对应的颜色
+     * 创建长文本单元格工厂：中间省略，完整内容放入 Tooltip，技术数据使用等宽字体。
+     * 适用于地址、提交号、路径等列。
      */
-    private static String getActionColor(EasyCommitActionEnum action) {
+    public static <T> Callback<TableColumn<T, String>, TableCell<T, String>> createEllipsisCellFactory(boolean mono) {
+        return col -> new TableCell<T, String>() {
+            {
+                setTextOverrun(javafx.scene.control.OverrunStyle.CENTER_ELLIPSIS);
+                if (mono) {
+                    getStyleClass().add(EasyTheme.MONO);
+                }
+            }
+
+            @Override
+            protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                setText(empty ? null : value);
+                setTooltip(null);
+                updateTooltip();
+            }
+
+            @Override
+            protected void layoutChildren() {
+                super.layoutChildren();
+                updateTooltip();
+            }
+
+            private void updateTooltip() {
+                String value = getItem();
+                if (isEmpty() || value == null) {
+                    setTooltip(null);
+                    return;
+                }
+                double availableWidth = getWidth() - getInsets().getLeft() - getInsets().getRight();
+                if (availableWidth <= 0) {
+                    return;
+                }
+                javafx.scene.text.Text measurement = new javafx.scene.text.Text(value);
+                measurement.setFont(getFont());
+                boolean truncated = measurement.getLayoutBounds().getWidth() > availableWidth + 1;
+                if (truncated && getTooltip() == null) {
+                    Tooltip tooltip = new Tooltip(value);
+                    tooltip.setShowDelay(javafx.util.Duration.millis(300));
+                    setTooltip(tooltip);
+                } else if (!truncated) {
+                    setTooltip(null);
+                }
+            }
+        };
+    }
+
+    public static <T> Callback<TableColumn<T, String>, TableCell<T, String>> createRevisionCellFactory() {
+        return column -> new TableCell<>() {
+            {
+                getStyleClass().add(EasyTheme.MONO);
+            }
+
+            @Override
+            protected void updateItem(String revision, boolean empty) {
+                super.updateItem(revision, empty);
+                if (empty || revision == null) {
+                    setText(null);
+                    setTooltip(null);
+                    return;
+                }
+                boolean shortened = revision.length() > 7;
+                setText(shortened ? revision.substring(0, 7) : revision);
+                setTooltip(shortened ? new Tooltip(revision) : null);
+            }
+        };
+    }
+
+    private static String actionLabel(EasyCommitActionEnum action) {
+        return switch (action) {
+            case ADD -> Messages.get("file.action.add");
+            case DELETE -> Messages.get("file.action.delete");
+            case MODIFY -> Messages.get("file.action.modify");
+            case REPLACE -> Messages.get("file.action.replace");
+            case CONFLICT -> Messages.get("file.action.conflict");
+        };
+    }
+
+    /**
+     * 获取操作类型对应的语义样式类
+     */
+    private static String actionStyleClass(EasyCommitActionEnum action) {
         if (action == null) {
-            return COLOR_MODIFY;
+            return CLASS_ACTION_MODIFY;
         }
-        switch (action) {
-            case MODIFY:
-                return COLOR_MODIFY;
-            case ADD:
-                return COLOR_ADD;
-            case DELETE:
-            case REPLACE:
-                return COLOR_DELETE;
-            default:
-                return COLOR_MODIFY;
-        }
+        return switch (action) {
+            case ADD -> CLASS_ACTION_ADD;
+            case DELETE, REPLACE -> CLASS_ACTION_DELETE;
+            default -> CLASS_ACTION_MODIFY;
+        };
     }
 }

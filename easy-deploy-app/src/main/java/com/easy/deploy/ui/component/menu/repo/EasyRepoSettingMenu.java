@@ -2,26 +2,35 @@ package com.easy.deploy.ui.component.menu.repo;
 
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.MultiRepositoryConfig;
+import com.easy.deploy.core.reader.beans.config.RepositoryConfig;
+import com.easy.deploy.core.reader.constant.EasyRepoConstant;
+import com.easy.deploy.core.reader.factory.EasyRepoReaderFactory;
 import com.easy.deploy.core.reader.manager.MultiRepoManager;
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import com.easy.deploy.core.reader.manager.db.RepoCredentialDAO;
 import com.easy.deploy.core.reader.manager.idea.EasyIdeaProjectConfigManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
+import com.easy.deploy.core.repo.bean.LocalRepoInfo;
+import com.easy.deploy.ui.event.EasyRepoChangedEvent;
+import com.easy.deploy.ui.event.EasyRepoChangedListener;
+import com.easy.deploy.ui.theme.EasyTheme;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.easy.deploy.ui.event.EasyRepoChangedEvent;
-import com.easy.deploy.ui.event.EasyRepoChangedListener;
 
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,15 +41,26 @@ public class EasyRepoSettingMenu {
     private final Stage ownerStage;
 
     private final List<EasyRepoChangedListener> listeners = new ArrayList<>();
-    private TableView<MultiRepositoryConfig> tableView;
-    private ObservableList<MultiRepositoryConfig> repoList;
     private final RepoCredentialDAO repoCredentialDAO;
     private final ConfigRegistry configRegistry;
     private final MultiRepoManager multiRepoManager;
     private final EasyIdeaProjectConfigManager easyIdeaProjectConfigManager;
 
+    private Stage settingsStage;
+    private TableView<MultiRepositoryConfig> tableView;
+    private ObservableList<MultiRepositoryConfig> repoList;
+    private ListView<String> categoryListView;
+    private TextField searchField;
+    private VBox detailsPane;
+    private Label headerCountLabel;
+    private Label statusLabel;
+    private VBox workspaceBox;
     private RepoEditDialog repoEditDialog;
     private RepoImportExport repoImportExport;
+
+    /** 分类过滤：全部 / Git / SVN */
+    private static final String CATEGORY_ALL = "all";
+    private String selectedCategory = CATEGORY_ALL;
 
     public EasyRepoSettingMenu(Stage ownerStage, RepoCredentialDAO repoCredentialDAO, ConfigRegistry configRegistry, MultiRepoManager multiRepoManager, EasyIdeaProjectConfigManager easyIdeaProjectConfigManager) {
         this.ownerStage = ownerStage;
@@ -74,187 +94,501 @@ public class EasyRepoSettingMenu {
     }
 
     public void popupSettingMenu() {
-        // 创建一个新的窗口（Stage）
-        Stage settingsStage = new Stage();
+        settingsStage = new Stage();
+        settingsStage.setTitle(Messages.get("repo.manager.title"));
+        settingsStage.initModality(Modality.WINDOW_MODAL);
+        settingsStage.initOwner(ownerStage);
+        settingsStage.initStyle(StageStyle.UNDECORATED);
+        settingsStage.setMinWidth(900);
+        settingsStage.setMinHeight(560);
 
         this.repoEditDialog = new RepoEditDialog(repoCredentialDAO, configRegistry, multiRepoManager,
-                easyIdeaProjectConfigManager, this::loadRepoData, this::fireEasyRepoChangedEvent);
+                easyIdeaProjectConfigManager, this::onRepoSaved, this::useForWorkspace);
         this.repoImportExport = new RepoImportExport(ownerStage, configRegistry, multiRepoManager,
-                easyIdeaProjectConfigManager, this::loadRepoData);
+                easyIdeaProjectConfigManager, this::onRepoSaved);
 
-        // 设置窗口的标题
-        settingsStage.setTitle(Messages.get("repo.manager.title"));
+        // 头部：标题 + 计数 + 关闭按钮
+        Label titleLabel = new Label(Messages.get("repo.manager.title"));
+        titleLabel.getStyleClass().add("section-header");
+        headerCountLabel = new Label();
+        headerCountLabel.getStyleClass().add("section-count");
+        Button headerCloseButton = new Button();
+        headerCloseButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
+        headerCloseButton.getStyleClass().add("window-button");
+        headerCloseButton.setAccessibleText(Messages.get("common.close"));
+        headerCloseButton.setTooltip(new Tooltip(Messages.get("common.close")));
+        headerCloseButton.setOnAction(event -> settingsStage.close());
+        Region headerSpacer = new Region();
+        HBox.setHgrow(headerSpacer, Priority.ALWAYS);
+        HBox header = new HBox(10, titleLabel, headerCountLabel, headerSpacer, headerCloseButton);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("dialog-header");
 
-        // 设置窗口为模态窗口（阻塞主窗口的交互）
-        settingsStage.initModality(Modality.WINDOW_MODAL);
-        settingsStage.initOwner(ownerStage); // 设置父窗口为主窗口
+        javafx.scene.layout.BorderPane root = new javafx.scene.layout.BorderPane();
+        root.getStyleClass().add("dialog-root");
+        com.easy.deploy.ui.component.common.WindowChrome.enableDrag(settingsStage, header);
+        root.setTop(header);
+        root.setLeft(createCategoryPane());
+        root.setCenter(createRepoListPane());
+        root.setRight(createDetailsPane());
+        root.setBottom(createBottomPane());
+        javafx.scene.layout.BorderPane.setMargin(root.getLeft(), new Insets(12, 6, 12, 16));
+        javafx.scene.layout.BorderPane.setMargin(root.getCenter(), new Insets(12, 6, 12, 6));
+        javafx.scene.layout.BorderPane.setMargin(root.getRight(), new Insets(12, 16, 12, 6));
 
-        // 设置界面的内容
-        VBox layout = new VBox(10);
-        layout.setPadding(new Insets(20));
+        refreshRepoData();
 
-        // 创建表格视图显示仓库列表
-        tableView = new TableView<>();
-        tableView.setPrefHeight(300);
-
-        // 创建表格列
-        TableColumn<MultiRepositoryConfig, String> repoNameCol = new TableColumn<>(Messages.get("repo.column.name"));
-        repoNameCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getRepo()));
-
-        TableColumn<MultiRepositoryConfig, String> repoTypeCol = new TableColumn<>(Messages.get("repo.column.type"));
-        repoTypeCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getType()));
-
-        TableColumn<MultiRepositoryConfig, String> localDirCol = new TableColumn<>(Messages.get("repo.column.localDir"));
-        localDirCol.setCellValueFactory(cellData -> {
-            com.easy.deploy.core.reader.beans.config.RepositoryConfig repoConfig = cellData.getValue().getRepositoryConfig();
-            return new javafx.beans.property.SimpleStringProperty(repoConfig != null ? repoConfig.getLocalRepoRoot() : "");
-        });
-
-        tableView.getColumns().addAll(repoNameCol, repoTypeCol, localDirCol);
-
-        // 加载仓库数据
-        loadRepoData();
-
-        // 创建按钮面板
-        HBox buttonBox = new HBox(10);
-        Button addButton = new Button(Messages.get("repo.button.add"));
-        Button editButton = new Button(Messages.get("repo.button.edit"));
-        Button deleteButton = new Button(Messages.get("repo.button.delete"));
-        Button switchButton = new Button(Messages.get("repo.button.switch"));
-        Button exportButton = new Button(Messages.get("common.export"));
-        Button importButton = new Button(Messages.get("common.import"));
-        Button closeButton = new Button(Messages.get("common.close"));
-
-        // 导出配置事件
-        exportButton.setOnAction(event -> repoImportExport.exportRepos());
-        // 导入配置事件
-        importButton.setOnAction(event -> repoImportExport.importRepos());
-
-        buttonBox.getChildren().addAll(addButton, editButton, deleteButton, switchButton, exportButton, importButton, closeButton);
-
-        // 添加组件到布局
-        layout.getChildren().addAll(new Label(Messages.get("repo.list.label")), tableView, buttonBox);
-
-        // 新增仓库事件
-        addButton.setOnAction(event -> repoEditDialog.show(null, settingsStage));
-
-        // 修改仓库事件
-        editButton.setOnAction(event -> {
-            MultiRepositoryConfig selectedRepo = tableView.getSelectionModel().getSelectedItem();
-            if (selectedRepo != null) {
-                repoEditDialog.show(selectedRepo, settingsStage);
-            } else {
-                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("repo.warn.selectToEdit"));
-            }
-        });
-
-        // 删除仓库事件
-        deleteButton.setOnAction(event -> {
-            MultiRepositoryConfig selectedRepo = tableView.getSelectionModel().getSelectedItem();
-            if (selectedRepo != null) {
-                Alert confirmAlert = new Alert(Alert.AlertType.CONFIRMATION);
-                confirmAlert.setTitle(Messages.get("repo.delete.confirmTitle"));
-                confirmAlert.setHeaderText(null);
-                confirmAlert.setContentText(Messages.get("repo.delete.confirmText", selectedRepo.getRepo()));
-
-                Optional<ButtonType> result = confirmAlert.showAndWait();
-                if (result.isPresent() && result.get() == ButtonType.OK) {
-                    try {
-                        // 从数据库中删除仓库记录
-                        String deleteSql = "DELETE FROM easy_repo WHERE repo = ?";
-                        String actualDeleteSql = deleteSql.replace("?", "'" + selectedRepo.getRepo() + "'");
-                        log.info(Messages.log("repo.log.deleteSql"), actualDeleteSql);
-                        DBManager dbManager = com.easy.deploy.util.SpringContextUtil.getBean(DBManager.class); // 从Spring容器获取DBManager实例
-                        int rowsAffected = dbManager.updateWithParams(deleteSql, selectedRepo.getRepo());
-                        log.info(Messages.log("repo.log.deleteRows"), rowsAffected);
-
-                        // 从配置映射中移除
-                        Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
-                        repoConfigMap.remove(selectedRepo.getRepo());
-
-                        // 如果删除的是当前仓库，则清空当前仓库
-                        if (multiRepoManager.getCurrentRepo() != null &&
-                            multiRepoManager.getCurrentRepo().getRepo().equals(selectedRepo.getRepo())) {
-                            multiRepoManager.setCurrentRepo(null);
-                        }
-
-                        // 刷新列表
-                        loadRepoData();
-//                        fireEasyRepoChangedEvent(null);
-                        showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), Messages.get("repo.delete.success"));
-                    } catch (Exception e) {
-                        log.error(Messages.log("repo.log.deleteFailed"), e.getMessage(), e);
-                        showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.delete.failed", e.getMessage()));
-                    }
-                }
-            } else {
-                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("repo.warn.selectToDelete"));
-            }
-        });
-
-        // 切换到选中仓库事件
-        switchButton.setOnAction(event -> {
-            MultiRepositoryConfig selectedRepo = tableView.getSelectionModel().getSelectedItem();
-            if (selectedRepo != null) {
-                try {
-                    log.info(Messages.log("repo.log.switching"), selectedRepo.getRepo());
-                    log.info(Messages.log("repo.log.switchCall"), selectedRepo.getRepo());
-                    multiRepoManager.switchTo(selectedRepo);
-                    log.info(Messages.log("repo.log.switched"), selectedRepo.getRepo());
-
-                    // 刷新 IDEA 项目配置
-                    if (easyIdeaProjectConfigManager != null) {
-                        easyIdeaProjectConfigManager.refresh();
-                        log.info(Messages.log("repo.log.ideaRefreshed"));
-                    }
-
-                    // 更新配置映射
-                    Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
-                    repoConfigMap.put(selectedRepo.getRepo(), selectedRepo);
-                    log.info(Messages.log("repo.log.mapUpdated"), selectedRepo.getRepo());
-
-                    fireEasyRepoChangedEvent(selectedRepo);
-                    showAlert(Alert.AlertType.INFORMATION, Messages.get("common.success"), Messages.get("repo.switch.success", selectedRepo.getRepo()));
-                } catch (SQLException e) {
-                    log.error(Messages.log("repo.log.switchFailed"), e.getMessage(), e);
-                    showAlert(Alert.AlertType.ERROR, Messages.get("common.error"), Messages.get("repo.switch.failed", e.getMessage()));
-                }
-            } else {
-                showAlert(Alert.AlertType.WARNING, Messages.get("common.warning"), Messages.get("repo.warn.selectToSwitch"));
-            }
-        });
-
-        // 关闭按钮事件
-        closeButton.setOnAction(event -> settingsStage.close());
-
-        // 双击行事件 - 编辑选中的仓库
-        tableView.setRowFactory(tv -> {
-            TableRow<MultiRepositoryConfig> row = new TableRow<>();
-            row.setOnMouseClicked(event -> {
-                if (event.getClickCount() == 2 && (!row.isEmpty())) {
-                    MultiRepositoryConfig rowData = row.getItem();
-                    repoEditDialog.show(rowData, settingsStage);
-                }
-            });
-            return row;
-        });
-
-        // 创建场景和设置到窗口
-        Scene scene = new Scene(layout, 800, 500);
-
+        Scene scene = EasyTheme.apply(new Scene(
+                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root), 1144, 704));
+        scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
         settingsStage.setScene(scene);
-
-        // 显示设置窗口
         settingsStage.show();
     }
 
     /**
-     * 加载仓库数据到表格
+     * 左侧：仓库分类（全部/Git/SVN）+ 当前工作区
      */
-    private void loadRepoData() {
+    private VBox createCategoryPane() {
+        Label title = new Label(Messages.get("repo.category.title"));
+        title.getStyleClass().add("section-header");
+        HBox titleRow = new HBox(title);
+        titleRow.setPadding(new Insets(4, 16, 8, 16));
+        Button addButton = new Button(Messages.get("repo.button.add"));
+        addButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
+        addButton.setMaxWidth(Double.MAX_VALUE);
+        addButton.setOnAction(event -> repoEditDialog.show(null, settingsStage));
+        VBox.setMargin(addButton, new Insets(0, 16, 12, 16));
+
+        categoryListView = new ListView<>();
+        categoryListView.getStyleClass().add("environment-list");
+        categoryListView.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
+                String[] parts = item.split(" · ");
+                Label name = new Label(parts[0]);
+                Region spacer = new Region();
+                HBox.setHgrow(spacer, Priority.ALWAYS);
+                Label count = new Label(parts.length > 1 ? parts[parts.length - 1] : "");
+                count.getStyleClass().add("section-count");
+                HBox content = new HBox(8, name, spacer, count);
+                content.setAlignment(Pos.CENTER_LEFT);
+                setText(null);
+                setGraphic(content);
+            }
+        });
+        categoryListView.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
+            if (newValue != null) {
+                selectedCategory = categoryKeyOf(newValue);
+                renderRepoTable();
+            }
+        });
+        categoryListView.setPrefHeight(144);
+        categoryListView.setMinHeight(144);
+        categoryListView.setMaxHeight(144);
+        updateCategoryItems();
+
+        Label workspaceTitle = new Label(Messages.get("repo.currentWorkspace"));
+        workspaceTitle.getStyleClass().add("field-hint");
+        workspaceTitle.setPadding(new Insets(12, 16, 0, 16));
+        workspaceTitle.setStyle("-fx-border-color: -ed-border transparent transparent transparent; -fx-border-width: 1px;");
+        workspaceBox = new VBox(8);
+        workspaceBox.setPadding(new Insets(4, 16, 0, 16));
+        updateWorkspaceBox();
+        Region spacer = new Region();
+        VBox.setVgrow(spacer, Priority.ALWAYS);
+        Label browseNote = new Label(Messages.get("repo.browseNote"));
+        browseNote.getStyleClass().add("field-hint");
+        browseNote.setWrapText(true);
+        VBox.setMargin(browseNote, new Insets(0, 16, 12, 16));
+
+        VBox pane = new VBox(8, titleRow, addButton, categoryListView, workspaceTitle,
+                workspaceBox, spacer, browseNote);
+        pane.getStyleClass().add("card");
+        pane.setPrefWidth(192);
+        pane.setMinWidth(192);
+        pane.setMaxWidth(192);
+        return pane;
+    }
+
+    private String categoryKeyOf(String display) {
+        if (display.startsWith("Git")) {
+            return EasyRepoConstant.REPO_TYPE_GIT;
+        }
+        if (display.startsWith("SVN")) {
+            return EasyRepoConstant.REPO_TYPE_SVN;
+        }
+        return CATEGORY_ALL;
+    }
+
+    private void updateCategoryItems() {
         Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
-        repoList = FXCollections.observableArrayList(repoConfigMap.values());
+        long gitCount = repoConfigMap.values().stream()
+                .filter(config -> EasyRepoConstant.REPO_TYPE_GIT.equals(config.getType())).count();
+        long svnCount = repoConfigMap.values().stream()
+                .filter(config -> EasyRepoConstant.REPO_TYPE_SVN.equals(config.getType())).count();
+        ObservableList<String> items = FXCollections.observableArrayList(
+                Messages.get("repo.category.all", repoConfigMap.size()),
+                "Git · " + gitCount,
+                "SVN · " + svnCount);
+        categoryListView.setItems(items);
+        int selectIndex = EasyRepoConstant.REPO_TYPE_GIT.equals(selectedCategory) ? 1
+                : EasyRepoConstant.REPO_TYPE_SVN.equals(selectedCategory) ? 2 : 0;
+        categoryListView.getSelectionModel().select(selectIndex);
+    }
+
+    /**
+     * 当前工作区卡片：仓库名 + 类型·分支 + 本地路径
+     */
+    private void updateWorkspaceBox() {
+        workspaceBox.getChildren().clear();
+        MultiRepositoryConfig currentRepo = multiRepoManager.getCurrentRepo();
+        if (currentRepo == null) {
+            Label empty = new Label(Messages.get("repo.workspaceEmpty"));
+            empty.getStyleClass().add("field-hint");
+            workspaceBox.getChildren().add(empty);
+            return;
+        }
+        Label name = new Label(currentRepo.getRepo());
+        name.getStyleClass().add("repo-workspace-name");
+        String branch = branchOf(currentRepo);
+        Label typeLabel = new Label(typeText(currentRepo) + (branch.isBlank() ? "" : " · " + branch));
+        typeLabel.getStyleClass().addAll("tag", "branch");
+        String path = currentRepo.getRepositoryConfig() != null
+                ? currentRepo.getRepositoryConfig().getLocalRepoRoot() : "";
+        Label pathLabel = new Label(path);
+        pathLabel.getStyleClass().addAll("repo-path");
+        pathLabel.setWrapText(true);
+        workspaceBox.getChildren().addAll(name, typeLabel, pathLabel);
+    }
+
+    /**
+     * 中间：仓库列表（搜索 + 表格）
+     */
+    private VBox createRepoListPane() {
+        Label title = new Label(Messages.get("repo.list.title"));
+        title.getStyleClass().add("section-header");
+        Button refreshButton = new Button(Messages.get("common.refresh"));
+        refreshButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
+        refreshButton.getStyleClass().add(EasyTheme.BTN_COMPACT);
+        refreshButton.setOnAction(event -> refreshRepoData());
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox header = new HBox(10, title, spacer, refreshButton);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("card-header-with-field");
+
+        searchField = new TextField();
+        searchField.setPromptText(Messages.get("repo.search.prompt"));
+        searchField.textProperty().addListener((obs, oldValue, newValue) -> renderRepoTable());
+        VBox.setMargin(searchField, new Insets(0, 16, 12, 16));
+
+        tableView = new TableView<>();
+        tableView.getStyleClass().add("host-table");
+        TableColumn<MultiRepositoryConfig, String> nameCol = new TableColumn<>(Messages.get("repo.column.name"));
+        nameCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getRepo()));
+        TableColumn<MultiRepositoryConfig, String> typeCol = new TableColumn<>(Messages.get("repo.column.type"));
+        typeCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(typeText(cellData.getValue())));
+        typeCol.setPrefWidth(80);
+        TableColumn<MultiRepositoryConfig, String> dirCol = new TableColumn<>(Messages.get("repo.column.localDir"));
+        dirCol.setCellValueFactory(cellData -> {
+            RepositoryConfig repoConfig = cellData.getValue().getRepositoryConfig();
+            return new javafx.beans.property.SimpleStringProperty(repoConfig != null ? repoConfig.getLocalRepoRoot() : "");
+        });
+        dirCol.setCellFactory(com.easy.deploy.ui.component.common.EasyTableStyles.createEllipsisCellFactory(true));
+        tableView.getColumns().addAll(nameCol, typeCol, dirCol);
+        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        tableView.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> updateDetails(newValue));
+        tableView.setRowFactory(tv -> {
+            TableRow<MultiRepositoryConfig> row = new TableRow<>();
+            row.setOnMouseClicked(event -> {
+                if (event.getClickCount() == 2 && !row.isEmpty()) {
+                    repoEditDialog.show(row.getItem(), settingsStage);
+                }
+            });
+            return row;
+        });
+        tableView.setPlaceholder(new Label(Messages.get("repo.list.empty")));
+        tableView.setPrefHeight(304);
+        tableView.setMinHeight(160);
+        VBox.setVgrow(tableView, Priority.NEVER);
+        repoListFooter = new Label();
+        repoListFooter.getStyleClass().add("field-hint");
+        HBox footer = new HBox(repoListFooter);
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("card-footer");
+        Label pathNote = new Label(Messages.get("repo.list.pathNote"));
+        pathNote.getStyleClass().add("field-hint");
+        Region listSpacer = new Region();
+        VBox.setVgrow(listSpacer, Priority.ALWAYS);
+        VBox.setMargin(pathNote, new Insets(0, 16, 12, 16));
+        VBox pane = new VBox(header, searchField, tableView, footer, listSpacer, pathNote);
+        pane.getStyleClass().add("card");
+        return pane;
+    }
+
+    private Label repoListFooter;
+
+    /**
+     * 右侧：仓库详情（显式“用于工作区”切换 + 删除仓库）
+     */
+    private ScrollPane createDetailsPane() {
+        detailsPane = new VBox(10);
+        detailsPane.setPadding(new Insets(16));
+        ScrollPane scrollPane = new ScrollPane(detailsPane);
+        scrollPane.getStyleClass().addAll("card", "details-scroll");
+        scrollPane.setFitToWidth(true);
+        scrollPane.setPrefWidth(364);
+        scrollPane.setMinWidth(320);
+        scrollPane.setMaxWidth(364);
+        detailsPane.minHeightProperty().bind(scrollPane.heightProperty().subtract(2));
+        updateDetails(null);
+        return scrollPane;
+    }
+
+    private void updateDetails(MultiRepositoryConfig repo) {
+        detailsPane.getChildren().clear();
+        if (repo == null) {
+            Label title = new Label(Messages.get("repo.details.title"));
+            title.getStyleClass().add("section-header");
+            Label hint = new Label(Messages.get("repo.details.empty"));
+            hint.setWrapText(true);
+            hint.getStyleClass().add("field-hint");
+            detailsPane.getChildren().addAll(title, hint);
+            return;
+        }
+        Label title = new Label(repo.getRepo());
+        title.getStyleClass().add("section-header");
+        title.setWrapText(true);
+        Label typeTag = new Label(typeText(repo));
+        typeTag.getStyleClass().addAll("tag", "info");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox titleRow = new HBox(8, title, spacer, typeTag);
+        titleRow.setAlignment(Pos.CENTER_LEFT);
+        boolean isCurrent = multiRepoManager.getCurrentRepo() != null
+                && multiRepoManager.getCurrentRepo().getRepo().equals(repo.getRepo());
+        Label status = new Label(Messages.get(isCurrent
+                ? "repo.details.usedCurrent" : "repo.details.configured"));
+        status.getStyleClass().add("field-hint");
+        detailsPane.getChildren().addAll(titleRow, status);
+
+        // 操作按钮：编辑（主） / 用于工作区（次）
+        Button editButton = new Button(Messages.get("repo.button.edit"));
+        editButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
+        editButton.setOnAction(event -> repoEditDialog.show(repo, settingsStage));
+        Button useButton = new Button(Messages.get("repo.detail.useForWorkspace"));
+        useButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
+        useButton.setDisable(isCurrent);
+        useButton.setOnAction(event -> useForWorkspace(repo));
+        HBox actions = new HBox(8, editButton, useButton);
+        Separator actionSeparator = new Separator();
+        VBox.setMargin(actionSeparator, new Insets(6, 0, 6, 0));
+        detailsPane.getChildren().addAll(actions, actionSeparator);
+
+        // 本地仓库信息
+        Label sectionTitle = new Label(Messages.get("repo.detail.localRepo"));
+        sectionTitle.getStyleClass().add("form-section");
+        GridPane grid = new GridPane();
+        grid.setHgap(8);
+        grid.setVgap(8);
+        int row = 0;
+        String localRoot = repo.getRepositoryConfig() != null ? repo.getRepositoryConfig().getLocalRepoRoot() : "";
+        row = addDetail(grid, row, Messages.get("repo.detail.localDir"), localRoot);
+        String branch = branchOf(repo);
+        if (!branch.isBlank()) {
+            row = addDetail(grid, row, Messages.get("repo.detail.branch"), branch);
+        }
+        String authText = EasyRepoConstant.REPO_TYPE_GIT.equals(repo.getType())
+                ? Messages.get("repo.detail.authGit")
+                : Messages.get("repo.detail.authSvn");
+        addDetail(grid, row, Messages.get("repo.detail.auth"), authText);
+        detailsPane.getChildren().addAll(sectionTitle, grid);
+
+        Separator localInfoSeparator = new Separator();
+        VBox.setMargin(localInfoSeparator, new Insets(6, 0, 6, 0));
+        detailsPane.getChildren().add(localInfoSeparator);
+
+        // 显式切换工作区说明
+        Label switchTitle = new Label(Messages.get("repo.detail.explicitSwitchTitle"));
+        switchTitle.getStyleClass().add("empty-state-title");
+        Label switchNote = new Label(Messages.get("repo.detail.explicitSwitchNote"));
+        switchNote.setWrapText(true);
+        switchNote.getStyleClass().add("field-hint");
+        VBox switchBox = new VBox(4, switchTitle, switchNote);
+        switchBox.getStyleClass().addAll("status-box", "info");
+        switchBox.setMaxWidth(Double.MAX_VALUE);
+        detailsPane.getChildren().add(switchBox);
+        Region detailSpacer = new Region();
+        VBox.setVgrow(detailSpacer, Priority.ALWAYS);
+        detailsPane.getChildren().add(detailSpacer);
+
+        // 删除仓库（危险文字按钮） + 不删除本地代码说明
+        Button deleteButton = new Button(Messages.get("repo.button.delete"));
+        deleteButton.getStyleClass().add("danger-link");
+        deleteButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.trash());
+
+        deleteButton.setOnAction(event -> deleteRepo(repo));
+        Label safeNote = new Label(Messages.get("repo.delete.safeNote"));
+        safeNote.getStyleClass().add("field-hint");
+        Region deleteSpacer = new Region();
+        HBox.setHgrow(deleteSpacer, Priority.ALWAYS);
+        HBox deleteRow = new HBox(8, deleteButton, deleteSpacer, safeNote);
+        deleteRow.setAlignment(Pos.CENTER_LEFT);
+        detailsPane.getChildren().add(deleteRow);
+    }
+
+    private int addDetail(GridPane grid, int row, String labelText, String value) {
+        Label label = new Label(labelText);
+        label.getStyleClass().add("field-hint");
+        Label valueLabel = new Label(value == null || value.isBlank() ? "—" : value);
+        valueLabel.setWrapText(true);
+        grid.add(label, 0, row);
+        grid.add(valueLabel, 1, row);
+        return row + 1;
+    }
+
+    /**
+     * 底部：导入/导出（次） + 状态说明 + 关闭
+     */
+    private HBox createBottomPane() {
+        Button importButton = new Button(Messages.get("common.import"));
+        importButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
+        importButton.setOnAction(event -> repoImportExport.importRepos());
+        Button exportButton = new Button(Messages.get("common.export"));
+        exportButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
+        exportButton.setOnAction(event -> repoImportExport.exportRepos());
+        statusLabel = new Label(Messages.get("repo.importNote"));
+        statusLabel.getStyleClass().add("field-hint");
+        statusLabel.setWrapText(true);
+        Region bottomSpacer = new Region();
+        HBox.setHgrow(bottomSpacer, Priority.ALWAYS);
+        Button closeButton = new Button(Messages.get("common.close"));
+        closeButton.setCancelButton(true);
+        closeButton.setOnAction(event -> settingsStage.close());
+        HBox bottom = new HBox(10, importButton, exportButton, statusLabel, bottomSpacer, closeButton);
+        bottom.setAlignment(Pos.CENTER_LEFT);
+        bottom.getStyleClass().add("dialog-footer");
+        return bottom;
+    }
+
+    /**
+     * 显式“用于工作区”：只有此动作才切换当前仓库并通知主窗口
+     */
+    private void useForWorkspace(MultiRepositoryConfig repo) {
+        try {
+            multiRepoManager.switchTo(repo);
+            if (easyIdeaProjectConfigManager != null) {
+                easyIdeaProjectConfigManager.refresh();
+            }
+            fireEasyRepoChangedEvent(repo);
+            updateWorkspaceBox();
+            updateDetails(repo);
+            updateHeaderCount();
+            com.easy.deploy.ui.component.common.EasyToast.success(settingsStage,
+                    Messages.get("repo.switch.success", repo.getRepo()));
+        } catch (Exception e) {
+            log.error(Messages.log("repo.log.switchFailed"), e.getMessage(), e);
+            showAlert(Alert.AlertType.ERROR, Messages.get("common.error"),
+                    Messages.get("repo.switch.failed", e.getMessage()));
+        }
+    }
+
+    /**
+     * 删除仓库：危险确认；删除当前仓库时清理并通知主窗口
+     */
+    private void deleteRepo(MultiRepositoryConfig repo) {
+        boolean confirmed = com.easy.deploy.ui.component.common.EasyConfirmDialog.confirmDanger(
+                settingsStage, Messages.get("repo.delete.confirmTitle"),
+                Messages.get("repo.delete.confirmText", repo.getRepo()),
+                Messages.get("repo.delete.safeNote"), Messages.get("repo.button.delete"));
+        if (!confirmed) {
+            return;
+        }
+        try {
+            DBManager dbManager = com.easy.deploy.util.SpringContextUtil.getBean(DBManager.class);
+            dbManager.updateWithParams("DELETE FROM easy_repo WHERE repo = ?", repo.getRepo());
+            configRegistry.getRepoConfigMap().remove(repo.getRepo());
+            boolean wasCurrent = multiRepoManager.clearCurrentIfCurrent(repo.getRepo());
+            refreshRepoData();
+            updateDetails(null);
+            if (wasCurrent) {
+                updateWorkspaceBox();
+                fireEasyRepoChangedEvent(null);
+            }
+            com.easy.deploy.ui.component.common.EasyToast.success(settingsStage,
+                    Messages.get("repo.delete.success"));
+        } catch (Exception e) {
+            log.error(Messages.log("repo.log.deleteFailed"), e.getMessage(), e);
+            showAlert(Alert.AlertType.ERROR, Messages.get("common.error"),
+                    Messages.get("repo.delete.failed", e.getMessage()));
+        }
+    }
+
+    /** 保存/导入后的统一刷新：表格、分类计数、头部计数与状态 */
+    private void onRepoSaved() {
+        refreshRepoData();
+        statusLabel.setText(Messages.get("repo.detail.savedAt",
+                java.time.LocalTime.now().withNano(0)
+                        .format(java.time.format.DateTimeFormatter.ISO_LOCAL_TIME)));
+    }
+
+    private void refreshRepoData() {
+        configRegistry.refresh();
+        updateCategoryItems();
+        renderRepoTable();
+        updateWorkspaceBox();
+        updateHeaderCount();
+    }
+
+    private void renderRepoTable() {
+        if (tableView == null) {
+            return;
+        }
+        String query = searchField == null || searchField.getText() == null
+                ? "" : searchField.getText().trim().toLowerCase();
+        Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
+        repoList = FXCollections.observableArrayList(repoConfigMap.values().stream()
+                .filter(config -> CATEGORY_ALL.equals(selectedCategory) || selectedCategory.equals(config.getType()))
+                .filter(config -> query.isEmpty() || config.getRepo().toLowerCase().contains(query)
+                        || (config.getRepositoryConfig() != null && config.getRepositoryConfig()
+                                .getLocalRepoRoot() != null
+                                && config.getRepositoryConfig().getLocalRepoRoot().toLowerCase().contains(query)))
+                .toList());
         tableView.setItems(repoList);
+        if (!repoList.isEmpty() && !repoList.contains(tableView.getSelectionModel().getSelectedItem())) {
+            tableView.getSelectionModel().select(0);
+        }
+        repoListFooter.setText(Messages.get("repo.list.footer", repoList.size()));
+    }
+
+    private void updateHeaderCount() {
+        MultiRepositoryConfig currentRepo = multiRepoManager.getCurrentRepo();
+        headerCountLabel.setText(Messages.get("repo.header.count",
+                configRegistry.getRepoConfigMap().size(),
+                currentRepo == null ? "-" : currentRepo.getRepo()));
+    }
+
+    private static String typeText(MultiRepositoryConfig repo) {
+        return EasyRepoConstant.REPO_TYPE_SVN.equals(repo.getType()) ? "SVN" : "Git";
+    }
+
+    private String branchOf(MultiRepositoryConfig repo) {
+        try {
+            if (repo.getRepositoryConfig() == null || repo.getRepositoryConfig().getLocalRepoRoot() == null) {
+                return "";
+            }
+            LocalRepoInfo info = EasyRepoReaderFactory.getLocalRepositoryInfoReader(repo.getType())
+                    .read(repo.getRepositoryConfig().getLocalRepoRoot());
+            return info.getBranchName() == null ? "" : info.getBranchName();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     /**

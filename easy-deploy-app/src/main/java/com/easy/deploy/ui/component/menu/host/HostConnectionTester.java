@@ -4,33 +4,71 @@ import com.easy.deploy.core.deploy.channel.RemoteSessionFactory;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.util.SpringContextUtil;
-import javafx.application.Platform;
+import com.jcraft.jsch.Session;
+import javafx.concurrent.Task;
 
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 final class HostConnectionTester {
     private HostConnectionTester() {
     }
 
-    static void test(HostServerConfig config, Consumer<String> resultCallback) {
-        Thread thread = new Thread(() -> {
-            String error = null;
-            try {
-                if (config.isAgentChannel()) {
-                    RemoteSessionFactory channelFactory = SpringContextUtil.getBean(RemoteSessionFactory.class);
-                    error = channelFactory.testAgentChannel(config);
-                } else {
+    /**
+     * 可取消的连接测试句柄：取消时同时取消底层任务并关闭已建立的 SSH 会话。
+     */
+    interface Handle {
+        void cancel();
+    }
+
+    /**
+     * 启动连接测试，回调在 FX Application Thread 触发。
+     * 取消后回调不会再触发；调用方需用测试代数保护过期结果。
+     */
+    static Handle test(HostServerConfig config, Consumer<String> resultCallback) {
+        AtomicReference<Session> currentSession = new AtomicReference<>();
+        Task<String> task = new Task<>() {
+            @Override
+            protected String call() {
+                try {
+                    if (config.isAgentChannel()) {
+                        RemoteSessionFactory channelFactory = SpringContextUtil.getBean(RemoteSessionFactory.class);
+                        return channelFactory.testAgentChannel(config);
+                    }
                     EasySshClient sshClient = SpringContextUtil.getBean(EasySshClient.class);
-                    sshClient.closeQuietly(sshClient.openSession(config));
+                    Session session = sshClient.openSession(config);
+                    currentSession.set(session);
+                    sshClient.closeQuietly(session);
+                    return null;
+                } catch (Exception e) {
+                    if (isCancelled()) {
+                        return null;
+                    }
+                    return rootMessage(e);
                 }
-            } catch (Exception e) {
-                error = rootMessage(e);
             }
-            String result = error;
-            Platform.runLater(() -> resultCallback.accept(result));
+        };
+        task.setOnSucceeded(event -> {
+            if (!task.isCancelled()) {
+                resultCallback.accept(task.getValue());
+            }
         });
+        task.setOnCancelled(event -> {
+            // 取消路径不触发结果回调，避免覆盖“未测试/配置已修改”状态
+        });
+        Thread thread = new Thread(task, "host-connection-test");
         thread.setDaemon(true);
         thread.start();
+        return () -> {
+            Session session = currentSession.get();
+            if (session != null) {
+                try {
+                    session.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
+            task.cancel();
+        };
     }
 
     static String rootMessage(Throwable error) {

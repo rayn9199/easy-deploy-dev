@@ -20,9 +20,8 @@ public class EasySearchPane {
 
     public HBox show() {
         this.searchField = new TextField();
-        this.searchField.setMinWidth(UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH);
+        this.searchField.setMinWidth(120);
         this.searchField.setPromptText(Messages.get("ui.searchPrompt"));
-        this.searchField.setStyle("-fx-focus-color: transparent; -fx-padding: 5 0 5 5;");
         this.searchField.focusedProperty().addListener((obs, oldValue, newValue) -> {
 //            if (newValue) {
 //                searchField.setStyle("-fx-border-color: transparent;-fx-border-insets: 0;");

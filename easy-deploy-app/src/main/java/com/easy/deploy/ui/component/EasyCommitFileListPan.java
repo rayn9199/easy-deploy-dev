@@ -32,13 +32,15 @@ public class EasyCommitFileListPan {
     private List<CommitLogFile> selectedFileList;
     private ObservableList<CommitLogFile> obsFileList;
     private String currentCommitId;
+    private final Label countLabel = new Label(Messages.get("commitFiles.count", 0));
 
     private static final double width = UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH;
 
     public void show() {
         selectedFileList = new ArrayList<>();
         this.tableView = new TableView<>();
-        tableView.setStyle("-fx-alignment: LEFT;-fx-focus-color: transparent;");
+        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        tableView.setStyle("-fx-alignment: LEFT;");
 
         // 右键菜单
         ContextMenu contextMenu = new ContextMenu();
@@ -82,25 +84,48 @@ public class EasyCommitFileListPan {
         selectionModel.setSelectionMode(SelectionMode.MULTIPLE);
 
         // 创建列
-        TableColumn<CommitLogFile, String> pathColumn = new TableColumn<>("path");
+        TableColumn<CommitLogFile, String> pathColumn = new TableColumn<>(Messages.get("file.column.path"));
         pathColumn.setCellValueFactory(new PropertyValueFactory<>("repoAbsPath"));
-        pathColumn.setMinWidth(0.76 * width);
-        pathColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
+        pathColumn.setPrefWidth(0.62 * width);
 
-        TableColumn<CommitLogFile, String> extensionColumn = new TableColumn<>("extension");
+        TableColumn<CommitLogFile, String> extensionColumn = new TableColumn<>(Messages.get("file.column.extension"));
         extensionColumn.setCellValueFactory(new PropertyValueFactory<>("extension"));
         extensionColumn.setMinWidth(100);
-        extensionColumn.setStyle("-fx-text-fill: #242426;-fx-border-width: 0 0 0 0;");
 
-        TableColumn<CommitLogFile, EasyCommitActionEnum> actionColumn = new TableColumn<>("action");
+        TableColumn<CommitLogFile, EasyCommitActionEnum> actionColumn = new TableColumn<>(Messages.get("file.column.action"));
         actionColumn.setCellValueFactory(new PropertyValueFactory<>("action"));
-        actionColumn.setMinWidth(0.12 * width);
+        actionColumn.setPrefWidth(0.14 * width);
 
-        TableColumn<CommitLogFile, Boolean> compiledColumn = new TableColumn<>("compiled");
+        TableColumn<CommitLogFile, Boolean> compiledColumn = new TableColumn<>(Messages.get("file.column.compiled"));
         compiledColumn.setCellValueFactory(new PropertyValueFactory<>("compiled"));
-        compiledColumn.setMinWidth(0.12 * width);
+        compiledColumn.setPrefWidth(0.14 * width);
+
+        TableColumn<CommitLogFile, String> diffColumn = new TableColumn<>(Messages.get("file.column.operation"));
+        diffColumn.setPrefWidth(0.10 * width);
+        diffColumn.setCellFactory(column -> new TableCell<>() {
+            private final Button diffButton = new Button(Messages.get("file.diffShort"));
+
+            {
+                diffButton.getStyleClass().add("link-button");
+                diffButton.setOnAction(event -> {
+                    CommitLogFile file = getTableRow() == null ? null : getTableRow().getItem();
+                    if (file != null && currentCommitId != null) {
+                        Stage ownerStage = (Stage) tableView.getScene().getWindow();
+                        new EasyDiffDialog(ownerStage, file, currentCommitId).show();
+                    }
+                });
+            }
+
+            @Override
+            protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                setText(null);
+                setGraphic(empty ? null : diffButton);
+            }
+        });
 
         // 使用统一样式工厂（优化后：3行代码替代原来的90行）
+        pathColumn.setCellFactory(EasyTableStyles.createEllipsisCellFactory(true));
         actionColumn.setCellFactory(EasyTableStyles.createActionCellFactory());
         compiledColumn.setCellFactory(EasyTableStyles.createBooleanCellFactory());
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
@@ -124,8 +149,9 @@ public class EasyCommitFileListPan {
             }
         });
 
-        this.tableView.setPlaceholder(new Label(Messages.get("ui.noData")));
-        this.tableView.getColumns().addAll(pathColumn, actionColumn, compiledColumn);
+        this.tableView.setPlaceholder(buildEmptyPlaceholder());
+        this.tableView.getColumns().addAll(pathColumn, actionColumn, compiledColumn, diffColumn);
+        countLabel.getStyleClass().add("section-count");
 
         // 双击打开差异（只有在有commitId时才打开已提交文件的差异）
         this.tableView.setOnMouseClicked(event -> {
@@ -148,6 +174,19 @@ public class EasyCommitFileListPan {
         } else {
             this.obsFileList.setAll(commitLogFiles);
         }
+        updateCountLabel();
+    }
+
+    /**
+     * 空状态与文件数标签（设计：图标 + 选择提交记录以查看文件 + 搜索提示）
+     */
+    private void updateCountLabel() {
+        countLabel.setText(Messages.get("commitFiles.count", obsFileList == null ? 0 : obsFileList.size()));
+    }
+
+    private javafx.scene.Node buildEmptyPlaceholder() {
+        return com.easy.deploy.ui.component.common.EasyEmptyState.create(
+                Messages.get("commitFiles.emptyTitle"), Messages.get("commitFiles.emptyHint"));
     }
 
     /**
@@ -159,6 +198,10 @@ public class EasyCommitFileListPan {
 
     public TableView<CommitLogFile> getTableView() {
         return this.tableView;
+    }
+
+    public Label getCountLabel() {
+        return countLabel;
     }
 
     public List<CommitLogFile> getSelectedFileList() {

@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.menu.host;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.EasyHostHookConfig;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
@@ -75,6 +77,20 @@ class HostEditDialog {
         new HostForm(isEdit, selectedHost, title).show();
     }
 
+    /**
+     * 复制为新服务器：以选中服务器为模板新增，保留隐藏字段与已保存凭证
+     */
+    void popupCopyPan(HostServerConfig copyFrom, String title) {
+        if (title == null || title.isBlank()) {
+            EasyHostSettingMenu.showAlert(parentStage, Alert.AlertType.WARNING, Messages.get("common.tip"),
+                    Messages.get("host.validate.noGroup"));
+            return;
+        }
+        HostForm form = new HostForm(false, null, title);
+        form.copyFrom = copyFrom;
+        form.show();
+    }
+
     private final class HostForm {
         private final boolean isEdit;
         private final HostServerConfig selectedHost;
@@ -119,6 +135,8 @@ class HostEditDialog {
         private final Button saveButton = new Button();
         private final Button cancelButton = new Button(Messages.get("common.cancel"));
         private final TabPane tabPane = new TabPane();
+        private Tab connectionTab;
+        private Tab deploymentTab;
         private final GridPane authGrid = new GridPane();
         private final GridPane jumpGrid = new GridPane();
         private final GridPane jumpAuthGrid = new GridPane();
@@ -131,6 +149,14 @@ class HostEditDialog {
         private boolean updatingDirectories;
         private int testGeneration;
         private boolean testing;
+        private HostConnectionTester.Handle testHandle;
+        /** “复制为新”模板：保留隐藏字段与已保存凭证 */
+        private HostServerConfig copyFrom;
+
+        /** 凭证来源（编辑为选中主机，复制为模板主机） */
+        private HostServerConfig secretSource() {
+            return copyFrom != null ? copyFrom : selectedHost;
+        }
 
         private HostForm(boolean isEdit, HostServerConfig selectedHost, String environment) {
             this.isEdit = isEdit;
@@ -142,12 +168,13 @@ class HostEditDialog {
             dialog.setTitle(Messages.get(isEdit ? "host.edit.title" : "host.add.title", environment));
             dialog.initModality(Modality.WINDOW_MODAL);
             dialog.initOwner(parentStage);
+            dialog.initStyle(javafx.stage.StageStyle.UNDECORATED);
             dialog.setMinWidth(680);
             dialog.setMinHeight(560);
 
             configureControls();
-            Tab connectionTab = new Tab(Messages.get("host.form.connectionTab"), scroll(createConnectionPage()));
-            Tab deploymentTab = new Tab(Messages.get("host.form.deploymentTab"), scroll(createDeploymentPage()));
+            connectionTab = new Tab(Messages.get("host.form.connectionTab"), scroll(createConnectionPage()));
+            deploymentTab = new Tab(Messages.get("host.form.deploymentTab"), scroll(createDeploymentPage()));
             connectionTab.setClosable(false);
             deploymentTab.setClosable(false);
             tabPane.getTabs().setAll(connectionTab, deploymentTab);
@@ -157,28 +184,55 @@ class HostEditDialog {
             toggleChannelRows();
 
             formErrorLabel.setWrapText(true);
-            formErrorLabel.setStyle("-fx-text-fill: #bd0c0c;");
+            formErrorLabel.getStyleClass().add("text-error");
             testStatusLabel.setWrapText(true);
             testStatusLabel.setMaxWidth(330);
             saveButton.setText(Messages.get(isEdit ? "host.save.changes" : "host.save.server"));
+            saveButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
+            cancelButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
+            testButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
             saveButton.setDefaultButton(true);
             saveButton.setOnAction(event -> save());
             cancelButton.setCancelButton(true);
             cancelButton.setOnAction(event -> requestClose(null));
-            testButton.setOnAction(event -> testConnection());
+            testButton.setOnAction(event -> {
+                if (testing) {
+                    cancelTest();
+                } else {
+                    testConnection();
+                }
+            });
 
-            HBox actions = new HBox(10, testButton, testStatusLabel, new javafx.scene.layout.Region(), cancelButton, saveButton);
-            HBox.setHgrow(testStatusLabel, Priority.ALWAYS);
-            HBox.setHgrow(actions.getChildren().get(2), Priority.ALWAYS);
+            HBox actions = new HBox(10, testButton, new javafx.scene.layout.Region(), cancelButton, saveButton);
+            HBox.setHgrow(actions.getChildren().get(1), Priority.ALWAYS);
             actions.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-            actions.setPadding(new Insets(12, 16, 16, 16));
+            actions.getStyleClass().add("form-actions");
+            Label keyHint = new Label(Messages.get("host.form.keyHint"));
+            keyHint.getStyleClass().add("field-hint");
+            Label titleLabel = new Label(Messages.get(isEdit ? "host.edit.title" : "host.add.title", environment));
+            titleLabel.getStyleClass().add("section-header");
+            Label unsavedLabel = new Label(Messages.get("host.form.unsaved"));
+            unsavedLabel.getStyleClass().add("field-hint");
+            Button closeButton = new Button();
+            closeButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.close());
+            closeButton.getStyleClass().add("window-button");
+            closeButton.setOnAction(event -> requestClose(null));
+            javafx.scene.layout.Region headerSpacer = new javafx.scene.layout.Region();
+            HBox.setHgrow(headerSpacer, Priority.ALWAYS);
+            HBox header = new HBox(10, titleLabel, headerSpacer, unsavedLabel, closeButton);
+            header.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            header.getStyleClass().add("dialog-header");
             BorderPane root = new BorderPane();
+            root.getStyleClass().add("dialog-root");
+            root.setTop(header);
             root.setCenter(tabPane);
-            VBox bottom = new VBox(formErrorLabel, actions);
-            BorderPane.setMargin(formErrorLabel, new Insets(8, 16, 0, 16));
+            VBox bottom = new VBox(4, formErrorLabel, testStatusLabel, actions, keyHint);
+            VBox.setMargin(formErrorLabel, new Insets(8, 24, 0, 24));
+            VBox.setMargin(testStatusLabel, new Insets(0, 24, 4, 24));
+            VBox.setMargin(keyHint, new Insets(0, 24, 8, 24));
             root.setBottom(bottom);
 
-            dialog.setScene(new Scene(root, 760, 680));
+            dialog.setScene(EasyTheme.apply(new Scene(root, 720, 680)));
             dialog.setOnCloseRequest(this::requestClose);
             dialog.show();
             initializing = false;
@@ -197,6 +251,11 @@ class HostEditDialog {
             preHookField.setPrefRowCount(3);
             postHookField.setPrefRowCount(3);
             incrementalSyncCheck.setSelected(true);
+
+            for (RadioButton option : new RadioButton[]{sftpChannelRadio, agentChannelRadio,
+                    passwordAuthRadio, keyAuthRadio, jumpPasswordAuthRadio, jumpKeyAuthRadio}) {
+                option.getStyleClass().add("segmented-radio");
+            }
 
             ToggleGroup authGroup = new ToggleGroup();
             passwordAuthRadio.setToggleGroup(authGroup);
@@ -228,18 +287,43 @@ class HostEditDialog {
         }
 
         private VBox createConnectionPage() {
+            Label basicTitle = new Label(Messages.get("host.form.basicInfo"));
+            basicTitle.getStyleClass().add("form-section");
+            Label basicHint = new Label(Messages.get("host.form.nameHint"));
+            basicHint.getStyleClass().add("field-hint");
+            javafx.scene.layout.Region basicSpacer = new javafx.scene.layout.Region();
+            HBox.setHgrow(basicSpacer, Priority.ALWAYS);
+            HBox basicHeader = new HBox(10, basicTitle, basicSpacer, basicHint);
+            basicHeader.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
             GridPane basic = grid();
             int row = 0;
             row = addRow(basic, row, Messages.get("host.form.name"), nameField, false);
-            row = addRow(basic, row, Messages.get("host.form.ip"), ipField, true);
-            row = addRow(basic, row, Messages.get("host.form.port"), portField, true);
-            row = addRow(basic, row, Messages.get("host.form.username"), usernameField, true);
-            row = addRow(basic, row, Messages.get("host.form.channelType"),
-                    new HBox(15, sftpChannelRadio, agentChannelRadio), false);
-            addRow(basic, row, Messages.get("host.form.authType"), new HBox(15, passwordAuthRadio, keyAuthRadio), false);
+            ipField.setMaxWidth(Double.MAX_VALUE);
+            portField.setPrefWidth(72);
+            HBox addressBox = new HBox(8, ipField, new Label(":"), portField);
+            addressBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            HBox.setHgrow(ipField, Priority.ALWAYS);
+            row = addRow(basic, row, Messages.get("host.form.ip"), addressBox, ipField, true);
+            errorLabels.put(portField, errorLabels.get(ipField));
+            addRow(basic, row, Messages.get("host.form.username"), usernameField, true);
+
+            GridPane channelGrid = grid();
+            Label channelTitle = new Label(Messages.get("host.form.channelType"));
+            channelTitle.getStyleClass().add("form-section");
+            channelGrid.add(channelTitle, 0, 0);
+            channelGrid.add(new HBox(8, sftpChannelRadio, agentChannelRadio), 1, 0);
+            Label channelHint = new Label(Messages.get("host.form.channelHint"));
+            channelHint.getStyleClass().add("field-hint");
+            channelGrid.add(channelHint, 1, 1);
+            addRow(channelGrid, 2, Messages.get("host.form.authType"),
+                    new HBox(8, passwordAuthRadio, keyAuthRadio), false);
 
             int authRow = 0;
             authRow = addRow(authGrid, authRow, Messages.get("host.form.password"), passwordField, true);
+            Label secretHint = new Label(Messages.get("host.form.secretStorageHint"));
+            secretHint.getStyleClass().add("field-hint");
+            authGrid.add(secretHint, 1, authRow);
+            authRow += 2;
             HBox keyPathBox = new HBox(8, keyPathField, browseButton(keyPathField));
             HBox.setHgrow(keyPathField, Priority.ALWAYS);
             authRow = addRow(authGrid, authRow, Messages.get("host.form.keyPath"), keyPathBox, keyPathField, true);
@@ -260,7 +344,11 @@ class HostEditDialog {
             addRow(jumpAuthGrid, jumpAuthRow, Messages.get("host.form.passphrase"), jumpPassphraseField, false);
             configureGrid(jumpGrid);
             configureGrid(jumpAuthGrid);
-            VBox jumpContent = new VBox(10, jumpEnableCheck, jumpGrid, jumpAuthGrid);
+            Label jumpHint = new Label(Messages.get("host.form.jumpHint"));
+            jumpHint.getStyleClass().add("field-hint");
+            jumpHint.setWrapText(true);
+            VBox jumpContent = new VBox(6, jumpEnableCheck, jumpHint, jumpGrid, jumpAuthGrid);
+            jumpContent.getStyleClass().addAll("status-box", "neutral");
 
             int agentRow = 0;
             agentRow = addRow(agentGrid, agentRow, Messages.get("host.form.agentRelayUrl"), relayUrlField, true);
@@ -268,8 +356,9 @@ class HostEditDialog {
             addRow(agentGrid, agentRow, Messages.get("host.form.agentToken"), agentTokenField, true);
             configureGrid(agentGrid);
 
-            VBox page = new VBox(14, basic, authGrid, jumpContent, agentGrid);
-            page.setPadding(new Insets(18));
+            VBox page = new VBox(14, basicHeader, basic, channelGrid,
+                    authGrid, jumpContent, agentGrid);
+            page.setPadding(new Insets(24, 8, 24, 8));
             return page;
         }
 
@@ -293,21 +382,23 @@ class HostEditDialog {
                     Messages.get("host.form.advancedDeploy"), new VBox(8, preHint, hooks, postHint));
             advanced.setExpanded(isEdit && (selectedHost != null && hookConfigStore.loadHookConfig(selectedHost.getId()) != null));
             VBox page = new VBox(16, paths, advanced);
-            page.setPadding(new Insets(18));
+            page.setPadding(new Insets(24, 8, 24, 8));
             return page;
         }
 
         private GridPane grid() {
             GridPane grid = new GridPane();
-            grid.setHgap(10);
+            grid.setHgap(8);
             grid.setVgap(5);
             configureGrid(grid);
             return grid;
         }
 
         private void configureGrid(GridPane grid) {
+            grid.setHgap(8);
+            grid.setVgap(5);
             if (grid.getColumnConstraints().isEmpty()) {
-                ColumnConstraints labels = new ColumnConstraints(125);
+                ColumnConstraints labels = new ColumnConstraints(110);
                 ColumnConstraints fields = new ColumnConstraints();
                 fields.setHgrow(Priority.ALWAYS);
                 fields.setFillWidth(true);
@@ -328,7 +419,7 @@ class HostEditDialog {
             if (errorControl != null) {
                 Label error = new Label();
                 error.setWrapText(true);
-                error.setStyle("-fx-text-fill: #bd0c0c;");
+                error.getStyleClass().add("text-error");
                 error.setManaged(false);
                 error.setVisible(false);
                 grid.add(error, 1, row + 1);
@@ -357,29 +448,30 @@ class HostEditDialog {
 
         private void populate() {
             updatingDirectories = true;
-            if (isEdit) {
-                nameField.setText(selectedHost.getDisplayName());
-                ipField.setText(selectedHost.getIp());
-                portField.setText(selectedHost.getPort());
-                usernameField.setText(selectedHost.getUsername());
-                keyPathField.setText(nullToEmpty(selectedHost.getPrivateKeyPath()));
-                baseDirField.setText(selectedHost.getBaseDir());
-                backupDirField.setText(selectedHost.getBackupDir());
-                keyAuthRadio.setSelected(selectedHost.isKeyAuth());
-                passwordAuthRadio.setSelected(!selectedHost.isKeyAuth());
-                agentChannelRadio.setSelected(selectedHost.isAgentChannel());
-                sftpChannelRadio.setSelected(!selectedHost.isAgentChannel());
-                jumpEnableCheck.setSelected(selectedHost.hasJumpConfig());
-                jumpHostField.setText(nullToEmpty(selectedHost.getJumpHost()));
-                jumpPortField.setText(selectedHost.getJumpPort() == null || selectedHost.getJumpPort().isBlank()
-                        ? "22" : selectedHost.getJumpPort());
-                jumpUsernameField.setText(nullToEmpty(selectedHost.getJumpUsername()));
-                jumpKeyAuthRadio.setSelected(selectedHost.isJumpKeyAuth());
-                jumpPasswordAuthRadio.setSelected(!selectedHost.isJumpKeyAuth());
-                jumpKeyPathField.setText(nullToEmpty(selectedHost.getJumpPrivateKeyPath()));
-                relayUrlField.setText(nullToEmpty(selectedHost.getAgentRelayUrl()));
-                agentIdField.setText(nullToEmpty(selectedHost.getAgentId()));
-                EasyHostHookConfig hook = hookConfigStore.loadHookConfig(selectedHost.getId());
+            HostServerConfig source = isEdit ? selectedHost : copyFrom;
+            if (source != null) {
+                nameField.setText(source.getDisplayName());
+                ipField.setText(source.getIp());
+                portField.setText(source.getPort());
+                usernameField.setText(source.getUsername());
+                keyPathField.setText(nullToEmpty(source.getPrivateKeyPath()));
+                baseDirField.setText(source.getBaseDir());
+                backupDirField.setText(source.getBackupDir());
+                keyAuthRadio.setSelected(source.isKeyAuth());
+                passwordAuthRadio.setSelected(!source.isKeyAuth());
+                agentChannelRadio.setSelected(source.isAgentChannel());
+                sftpChannelRadio.setSelected(!source.isAgentChannel());
+                jumpEnableCheck.setSelected(source.hasJumpConfig());
+                jumpHostField.setText(nullToEmpty(source.getJumpHost()));
+                jumpPortField.setText(source.getJumpPort() == null || source.getJumpPort().isBlank()
+                        ? "22" : source.getJumpPort());
+                jumpUsernameField.setText(nullToEmpty(source.getJumpUsername()));
+                jumpKeyAuthRadio.setSelected(source.isJumpKeyAuth());
+                jumpPasswordAuthRadio.setSelected(!source.isJumpKeyAuth());
+                jumpKeyPathField.setText(nullToEmpty(source.getJumpPrivateKeyPath()));
+                relayUrlField.setText(nullToEmpty(source.getAgentRelayUrl()));
+                agentIdField.setText(nullToEmpty(source.getAgentId()));
+                EasyHostHookConfig hook = hookConfigStore.loadHookConfig(source.getId());
                 if (hook != null) {
                     incrementalSyncCheck.setSelected(hook.isIncrementalSyncEnabled());
                     preHookField.setText(nullToEmpty(hook.getPreHook()));
@@ -388,11 +480,15 @@ class HostEditDialog {
                 }
                 autoBaseDir = false;
                 autoBackupDir = false;
-                setSecretHint(passwordField, selectedHost.getPassword());
-                setSecretHint(passphraseField, selectedHost.getPassphrase());
-                setSecretHint(jumpPasswordField, selectedHost.getJumpPassword());
-                setSecretHint(jumpPassphraseField, selectedHost.getJumpPassphrase());
-                setSecretHint(agentTokenField, selectedHost.getAgentToken());
+                setSecretHint(passwordField, source.getPassword());
+                setSecretHint(passphraseField, source.getPassphrase());
+                setSecretHint(jumpPasswordField, source.getJumpPassword());
+                setSecretHint(jumpPassphraseField, source.getJumpPassphrase());
+                setSecretHint(agentTokenField, source.getAgentToken());
+                if (!isEdit) {
+                    nameField.setText(source.getDisplayName() == null || source.getDisplayName().isBlank()
+                            ? "" : source.getDisplayName() + Messages.get("host.copy.nameSuffix"));
+                }
             }
             updatingDirectories = false;
             updateDefaultDirectories();
@@ -541,11 +637,14 @@ class HostEditDialog {
                 return;
             }
             testGeneration++;
+            if (testing) {
+                cancelTest();
+            }
             testing = false;
             testButton.setDisable(false);
             saveButton.setDisable(false);
             testStatusLabel.setText(Messages.get("host.test.configurationChanged"));
-            testStatusLabel.setStyle("-fx-text-fill: #666;");
+            setStatusClass(testStatusLabel, "text-secondary");
         }
 
         private void testConnection() {
@@ -557,50 +656,62 @@ class HostEditDialog {
             }
             int generation = ++testGeneration;
             testing = true;
-            testButton.setDisable(true);
+            testButton.setText(Messages.get("common.cancel"));
             saveButton.setDisable(true);
             testStatusLabel.setText(Messages.get("host.test.testingChannel", probe.isAgentChannel() ? "Agent" : "SFTP"));
-            testStatusLabel.setStyle("-fx-text-fill: #666;");
-            HostConnectionTester.test(probe, result -> {
+            setStatusClass(testStatusLabel, "text-secondary");
+            testHandle = HostConnectionTester.test(probe, result -> {
                 if (generation != testGeneration) {
                     return;
                 }
                 testing = false;
-                testButton.setDisable(false);
+                testHandle = null;
+                testButton.setText(Messages.get("host.testConnection"));
                 saveButton.setDisable(false);
                 if (result == null) {
                     testStatusLabel.setText(Messages.get("host.test.successAt", LocalTime.now().withNano(0)
                             .format(DateTimeFormatter.ISO_LOCAL_TIME)));
-                    testStatusLabel.setStyle("-fx-text-fill: #267338;");
+                    setStatusClass(testStatusLabel, "text-success");
                 } else {
                     testStatusLabel.setText(Messages.get("host.test.failedInline", result));
-                    testStatusLabel.setStyle("-fx-text-fill: #bd0c0c;");
+                    setStatusClass(testStatusLabel, "text-error");
                 }
             });
         }
 
+        /**
+         * 取消进行中的测试：取消底层任务并关闭已建立的会话，状态回到未测试
+         */
+        private void cancelTest() {
+            if (testHandle != null) {
+                testHandle.cancel();
+                testHandle = null;
+            }
+            testing = false;
+            testButton.setText(Messages.get("host.testConnection"));
+            saveButton.setDisable(false);
+            testStatusLabel.setText(Messages.get("host.test.notTested"));
+            setStatusClass(testStatusLabel, "text-secondary");
+        }
+
         private void save() {
             HostServerConfig config = buildConfig();
-            String error = validateAll(config);
-            if (error != null) {
-                Control target = errorControl(config, error);
-                showFormError(error, target, target == baseDirField || target == backupDirField
-                        || target == hookTimeoutField ? 1 : 0);
+            java.util.List<String> errors = validateAll(config);
+            if (!errors.isEmpty()) {
+                // 全量校验：标记所有错误字段、页签显示错误数量、聚焦首个错误
+                showFormErrors(config, errors);
                 return;
             }
+            clearTabErrorBadges();
             saveButton.setDisable(true);
             saveButton.setText(Messages.get("host.save.saving"));
             try {
-                int hostId;
+                // 主机与钩子在同一事务中提交：任一步失败整体回滚，表单保留且不显示整体成功
+                EasyHostHookConfig hookConfig = buildHookConfig();
                 if (isEdit) {
                     config.setId(selectedHost.getId());
-                    multiEnvManager.updateHost(config);
-                    hostId = selectedHost.getId();
-                } else {
-                    hostId = multiEnvManager.addHost(config);
                 }
-                hookConfigStore.saveHookConfig(hostId, preHookField.getText(), postHookField.getText(),
-                        hookTimeoutField.getText(), incrementalSyncCheck.isSelected());
+                int hostId = multiEnvManager.saveHostWithHook(config, hookConfig);
                 dirty = false;
                 dialog.close();
                 savedCallback.accept(hostId);
@@ -609,6 +720,74 @@ class HostEditDialog {
                 saveButton.setText(Messages.get(isEdit ? "host.save.changes" : "host.save.server"));
                 showFormError(Messages.get("host.save.failedInline", HostConnectionTester.rootMessage(e)), null, 0);
             }
+        }
+
+        /**
+         * 全量校验：在相关页签上标记所有错误字段，页签标题显示错误数量，
+         * 底部显示首个错误并聚焦对应字段。
+         */
+        private void showFormErrors(HostServerConfig config, java.util.List<String> errors) {
+            int connectionErrors = 0;
+            int deploymentErrors = 0;
+            Control firstTarget = null;
+            int firstTabIndex = 0;
+            for (String error : errors) {
+                Control target = errorControl(config, error);
+                int tabIndex = tabIndexOf(target);
+                if (tabIndex == 0) {
+                    connectionErrors++;
+                } else {
+                    deploymentErrors++;
+                }
+                setError(target, error);
+                if (firstTarget == null) {
+                    firstTarget = target;
+                    firstTabIndex = tabIndex;
+                }
+            }
+            updateTabBadges(connectionErrors, deploymentErrors);
+            formErrorLabel.setText(errors.get(0));
+            tabPane.getSelectionModel().select(firstTabIndex);
+            if (firstTarget != null) {
+                firstTarget.requestFocus();
+                if (firstTarget instanceof TextField textField) {
+                    textField.selectAll();
+                }
+            }
+        }
+
+        /** 页签错误数量徽标：连接页与部署页 */
+        private void updateTabBadges(int connectionErrors, int deploymentErrors) {
+            connectionTab.setText(Messages.get("host.form.connectionTab")
+                    + (connectionErrors > 0 ? " (" + connectionErrors + ")" : ""));
+            deploymentTab.setText(Messages.get("host.form.deploymentTab")
+                    + (deploymentErrors > 0 ? " (" + deploymentErrors + ")" : ""));
+        }
+
+        private void clearTabErrorBadges() {
+            connectionTab.setText(Messages.get("host.form.connectionTab"));
+            deploymentTab.setText(Messages.get("host.form.deploymentTab"));
+        }
+
+        private int tabIndexOf(Control target) {
+            return target == baseDirField || target == backupDirField
+                    || target == hookTimeoutField || target == preHookField || target == postHookField ? 1 : 0;
+        }
+
+        private EasyHostHookConfig buildHookConfig() {
+            EasyHostHookConfig hookConfig = new EasyHostHookConfig();
+            String preHook = trim(preHookField.getText());
+            String postHook = trim(postHookField.getText());
+            hookConfig.setPreHook(preHook.isEmpty() ? null : preHook);
+            hookConfig.setPostHook(postHook.isEmpty() ? null : postHook);
+            int timeout = EasyHostHookConfig.DEFAULT_TIMEOUT_SECONDS;
+            String timeoutText = trim(hookTimeoutField.getText());
+            if (!timeoutText.isEmpty()) {
+                timeout = Integer.parseInt(timeoutText);
+            }
+            hookConfig.setHookTimeoutSeconds(timeout);
+            hookConfig.setIncrementalSyncEnabled(incrementalSyncCheck.isSelected());
+            return hookConfig;
         }
 
         private HostServerConfig buildConfig() {
@@ -627,12 +806,13 @@ class HostEditDialog {
             config.setAuthType(keyAuth ? HostServerConfig.AUTH_TYPE_KEY : HostServerConfig.AUTH_TYPE_PASSWORD);
             config.setPrivateKeyPath(trim(keyPathField.getText()));
             config.setChannelType(agent ? HostServerConfig.CHANNEL_TYPE_AGENT : HostServerConfig.CHANNEL_TYPE_SFTP);
-            if (isEdit) {
-                config.setPassword(keyAuth ? null : secretForSave(passwordField, selectedHost.getPassword()));
-                config.setPassphrase(keyAuth ? secretForSave(passphraseField, selectedHost.getPassphrase()) : null);
-                config.setJumpPassword(jump && !jumpKey ? secretForSave(jumpPasswordField, selectedHost.getJumpPassword()) : null);
-                config.setJumpPassphrase(jump && jumpKey ? secretForSave(jumpPassphraseField, selectedHost.getJumpPassphrase()) : null);
-                config.setAgentToken(agent ? secretForSave(agentTokenField, selectedHost.getAgentToken()) : null);
+            if (isEdit || copyFrom != null) {
+                HostServerConfig source = secretSource();
+                config.setPassword(keyAuth ? null : secretForSave(passwordField, source.getPassword()));
+                config.setPassphrase(keyAuth ? secretForSave(passphraseField, source.getPassphrase()) : null);
+                config.setJumpPassword(jump && !jumpKey ? secretForSave(jumpPasswordField, source.getJumpPassword()) : null);
+                config.setJumpPassphrase(jump && jumpKey ? secretForSave(jumpPassphraseField, source.getJumpPassphrase()) : null);
+                config.setAgentToken(agent ? secretForSave(agentTokenField, source.getAgentToken()) : null);
             } else {
                 config.setPassword(keyAuth ? null : encryptIfPresent(passwordField.getText()));
                 config.setPassphrase(keyAuth ? encryptIfPresent(passphraseField.getText()) : null);
@@ -662,20 +842,26 @@ class HostEditDialog {
             return value == null || value.isEmpty() ? null : RSAUtils.encrypt(value);
         }
 
-        private String validateAll(HostServerConfig config) {
+        private java.util.List<String> validateAll(HostServerConfig config) {
+            java.util.List<String> errors = new java.util.ArrayList<>();
             String error = validateHost(config.getEnv(), config.getIp(), config.getPort(), config.getUsername(),
                     resolvedPassword(config), config.getBaseDir(), config.getBackupDir(), config.getAuthType(),
                     config.getPrivateKeyPath());
-            if (error == null) {
-                error = validateChannel(config.isAgentChannel(), config.hasJumpConfig(), config.getJumpHost(),
-                        config.getJumpPort(), config.getJumpUsername(), jumpKeyAuthRadio.isSelected(),
-                        resolvedJumpPassword(config), config.getJumpPrivateKeyPath(), config.getAgentRelayUrl(),
-                        config.getAgentId(), resolvedAgentToken(config));
+            if (error != null) {
+                errors.add(error);
             }
-            if (error == null) {
-                error = validateHookTimeout(hookTimeoutField.getText());
+            error = validateChannel(config.isAgentChannel(), config.hasJumpConfig(), config.getJumpHost(),
+                    config.getJumpPort(), config.getJumpUsername(), jumpKeyAuthRadio.isSelected(),
+                    resolvedJumpPassword(config), config.getJumpPrivateKeyPath(), config.getAgentRelayUrl(),
+                    config.getAgentId(), resolvedAgentToken(config));
+            if (error != null) {
+                errors.add(error);
             }
-            return error;
+            error = validateHookTimeout(hookTimeoutField.getText());
+            if (error != null) {
+                errors.add(error);
+            }
+            return errors;
         }
 
         private String validateConnection(HostServerConfig config) {
@@ -694,18 +880,21 @@ class HostEditDialog {
             if (config.isKeyAuth()) {
                 return "";
             }
-            return passwordField.getText().isEmpty() && isEdit ? selectedHost.getPassword() : passwordField.getText();
+            return passwordField.getText().isEmpty() && (isEdit || copyFrom != null)
+                    ? secretSource().getPassword() : passwordField.getText();
         }
 
         private String resolvedJumpPassword(HostServerConfig config) {
             if (jumpKeyAuthRadio.isSelected()) {
                 return "";
             }
-            return jumpPasswordField.getText().isEmpty() && isEdit ? selectedHost.getJumpPassword() : jumpPasswordField.getText();
+            return jumpPasswordField.getText().isEmpty() && (isEdit || copyFrom != null)
+                    ? secretSource().getJumpPassword() : jumpPasswordField.getText();
         }
 
         private String resolvedAgentToken(HostServerConfig config) {
-            return agentTokenField.getText().isEmpty() && isEdit ? selectedHost.getAgentToken() : agentTokenField.getText();
+            return agentTokenField.getText().isEmpty() && (isEdit || copyFrom != null)
+                    ? secretSource().getAgentToken() : agentTokenField.getText();
         }
 
         private Control errorControl(HostServerConfig config, String error) {
@@ -817,7 +1006,7 @@ class HostEditDialog {
                 label.setVisible(true);
                 label.setManaged(true);
             }
-            control.setStyle("-fx-border-color: #bd0c0c;");
+            control.pseudoClassStateChanged(EasyTheme.ERROR, true);
         }
 
         private void clearError(Control control) {
@@ -826,8 +1015,14 @@ class HostEditDialog {
                 label.setVisible(false);
                 label.setManaged(false);
             }
-            control.setStyle("");
+            control.pseudoClassStateChanged(EasyTheme.ERROR, false);
             formErrorLabel.setText("");
+        }
+
+        /** 状态标签统一切换语义样式类，避免与旧状态并存 */
+        private void setStatusClass(Label label, String styleClass) {
+            label.getStyleClass().removeAll("text-error", "text-success", "text-secondary", "text-warning");
+            label.getStyleClass().add(styleClass);
         }
 
         private void requestClose(WindowEvent event) {

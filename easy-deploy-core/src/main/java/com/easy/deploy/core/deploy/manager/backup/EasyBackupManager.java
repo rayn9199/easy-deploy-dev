@@ -12,6 +12,7 @@ import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.core.ssh.EasySshExecResult;
+import com.easy.deploy.core.util.LocalUserResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -225,6 +226,18 @@ public class EasyBackupManager {
      * @param fileFilter 需要回滚的文件（abs_source_path），为null或空表示整个任务回滚
      */
     public RestoreResult restore(String taskId, List<String> fileFilter) {
+        return restore(taskId, fileFilter, false, null);
+    }
+
+    /**
+     * 备份恢复
+     *
+     * @param fileFilter       需要回滚的文件（abs_source_path），为null或空表示整个任务回滚
+     * @param backupBeforeRestore 回滚前是否为覆盖文件创建新的备份任务
+     * @param progress         逐文件进度回调（可为null），回调在后台线程触发
+     */
+    public RestoreResult restore(String taskId, List<String> fileFilter, boolean backupBeforeRestore,
+                                 java.util.function.Consumer<String> progress) {
         ensureDbManagerInitialized();
         String queryTaskSql = "select t.host_ip, t.host_port, t.host_username, h.display_name, h.password, " +
                 "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir, " +
@@ -258,10 +271,68 @@ public class EasyBackupManager {
                 easyBackupFileList.add(backupFile);
             }
 
-            return fileRestore(host, easyBackupFileList);
+            if (backupBeforeRestore) {
+                createPreRollbackBackup(host, easyBackupFileList);
+            }
+
+            return fileRestore(host, easyBackupFileList, progress);
         } catch (Exception e) {
             log.error(Messages.log("core.backup.log.restoreFailed"), e);
             return new RestoreResult(false, e.getMessage(), new ArrayList<>(), new ArrayList<>());
+        }
+    }
+
+    /**
+     * 回滚前把远端当前现场（将被覆盖的文件）另存为新的备份任务，失败尽力而为只记日志。
+     */
+    private void createPreRollbackBackup(HostServerConfig host, List<EasyBackupFile> files) {
+        List<EasyBackupFile> overwriteFiles = files.stream()
+                .filter(file -> !file.isNew())
+                .collect(java.util.stream.Collectors.toList());
+        if (overwriteFiles.isEmpty()) {
+            return;
+        }
+        String newTaskId = createBackupTask(host.getIp(), host.getPort(), host.getUsername());
+        if (newTaskId == null) {
+            log.warn(Messages.log("core.backup.log.preRollbackBackupFailed"), "task creation failed");
+            return;
+        }
+        String newBackupDir = host.getBackupDir() + "/" + LocalUserResolver.resolve("unknown") + "/"
+                + new java.text.SimpleDateFormat("yyyy-MM-dd/HHmmssSSS").format(new java.util.Date());
+        RemoteSession session = null;
+        RemoteOperations ops = null;
+        try {
+            session = channelFactory.open(host);
+            ops = session.newChannel();
+            for (EasyBackupFile file : overwriteFiles) {
+                String sourcePath = file.getSourcePath();
+                String newBackupPath = newBackupDir + "/" + sourcePath.substring(
+                        host.getBaseDir() != null && sourcePath.startsWith(host.getBaseDir() + "/")
+                                ? host.getBaseDir().length() + 1 : 0);
+                try {
+                    ops.ensureParentDir(newBackupPath);
+                    String command = "cp -p " + EasySshClient.escapeShellArg(sourcePath)
+                            + " " + EasySshClient.escapeShellArg(newBackupPath);
+                    EasySshExecResult result = session.exec(command, 60000);
+                    if (result.getExitCode() == 0) {
+                        saveBackupFileInfo(newTaskId, sourcePath, newBackupPath, false);
+                    } else {
+                        log.warn(Messages.log("core.backup.log.preRollbackBackupFailed"),
+                                sourcePath + " exit=" + result.getExitCode());
+                    }
+                } catch (Exception e) {
+                    log.warn(Messages.log("core.backup.log.preRollbackBackupFailed"), sourcePath, e);
+                }
+            }
+        } catch (Exception e) {
+            log.warn(Messages.log("core.backup.log.preRollbackBackupFailed"), e.getMessage(), e);
+        } finally {
+            if (ops != null) {
+                ops.close();
+            }
+            if (session != null) {
+                session.close();
+            }
         }
     }
 
@@ -317,24 +388,46 @@ public class EasyBackupManager {
         private final String message;
         private final List<String> failedFiles;
         private final List<String> successFiles;
+        private final Map<String, String> failedReasons;
 
         public RestoreResult(boolean success, String message, List<String> failedFiles, List<String> successFiles) {
+            this(success, message, failedFiles, successFiles, new LinkedHashMap<>());
+        }
+
+        public RestoreResult(boolean success, String message, List<String> failedFiles, List<String> successFiles,
+                             Map<String, String> failedReasons) {
             this.success = success;
             this.message = message;
             this.failedFiles = failedFiles;
             this.successFiles = successFiles;
+            this.failedReasons = failedReasons;
         }
 
         public boolean isSuccess() { return success; }
         public String getMessage() { return message; }
         public List<String> getFailedFiles() { return failedFiles; }
         public List<String> getSuccessFiles() { return successFiles; }
+        /** 失败文件的逐条原因（key为文件路径），未记录原因时返回null */
+        public Map<String, String> getFailedReasons() { return failedReasons; }
+        public String reasonOf(String file) {
+            return failedReasons != null ? failedReasons.get(file) : null;
+        }
     }
 
     /**
      * 恢复备份：远端已存在的文件用备份还原（cp），部署时新增的文件直接删除（rm）
      */
     public RestoreResult fileRestore(HostServerConfig host, List<EasyBackupFile> easyBackupFileList) {
+        return fileRestore(host, easyBackupFileList, null);
+    }
+
+    /**
+     * 恢复备份：远端已存在的文件用备份还原（cp），部署时新增的文件直接删除（rm）
+     *
+     * @param progress 逐文件进度回调（可为null），回调在后台线程触发，参数为当前处理的文件路径
+     */
+    public RestoreResult fileRestore(HostServerConfig host, List<EasyBackupFile> easyBackupFileList,
+                                     java.util.function.Consumer<String> progress) {
         String displayName = host.getDisplayName() != null ? host.getDisplayName() : host.getIp();
         log.info(Messages.log("core.backup.log.restoreStart"), displayName, host.getIp());
 
@@ -342,6 +435,7 @@ public class EasyBackupManager {
         int totalCount = easyBackupFileList.size();
         List<String> failedFiles = new ArrayList<>();
         List<String> successFiles = new ArrayList<>();
+        Map<String, String> failedReasons = new LinkedHashMap<>();
 
         RemoteSession session = null;
         RemoteOperations ops = null;
@@ -352,6 +446,9 @@ public class EasyBackupManager {
             for (EasyBackupFile backupFile : easyBackupFileList) {
                 String sourcePath = backupFile.getSourcePath();
                 String backupPath = backupFile.getBackupPath();
+                if (progress != null) {
+                    progress.accept(sourcePath);
+                }
 
                 log.info(Messages.log("core.backup.log.restoringFile"), sourcePath, backupPath);
 
@@ -359,6 +456,7 @@ public class EasyBackupManager {
                 if (!isValidPath(sourcePath) || !isValidPath(backupPath)) {
                     log.error(Messages.log("core.backup.log.unsafePath"), sourcePath, backupPath);
                     failedFiles.add(sourcePath);
+                    failedReasons.put(sourcePath, Messages.get("core.backup.restoreReason.unsafePath"));
                     continue;
                 }
 
@@ -373,6 +471,7 @@ public class EasyBackupManager {
                     } else {
                         log.error(Messages.log("core.backup.log.fileRestoreFailed"), sourcePath, rm.getExitCode());
                         failedFiles.add(sourcePath);
+                        failedReasons.put(sourcePath, "rm exit=" + rm.getExitCode());
                     }
                     continue;
                 }
@@ -381,6 +480,7 @@ public class EasyBackupManager {
                 if (!ops.stat(backupPath).exists()) {
                     log.warn(Messages.log("core.backup.log.fileMissing"), backupPath);
                     failedFiles.add(sourcePath);
+                    failedReasons.put(sourcePath, Messages.get("core.backup.restoreReason.backupMissing"));
                     continue;
                 }
 
@@ -399,6 +499,7 @@ public class EasyBackupManager {
                 } else {
                     log.error(Messages.log("core.backup.log.fileRestoreFailed"), sourcePath, result.getExitCode());
                     failedFiles.add(sourcePath);
+                    failedReasons.put(sourcePath, "cp exit=" + result.getExitCode());
                 }
             }
 
@@ -425,13 +526,19 @@ public class EasyBackupManager {
                 log.info(Messages.log("core.backup.log.allRestored"), successCount);
             }
 
-            return new RestoreResult(!hasFailures, message, failedFiles, successFiles);
+            return new RestoreResult(!hasFailures, message, failedFiles, successFiles, failedReasons);
 
         } catch (Exception e) {
             log.error(Messages.log("core.backup.log.restoreError"), e.getMessage(), e);
+            List<String> allFailed = easyBackupFileList.stream()
+                    .map(EasyBackupFile::getSourcePath)
+                    .collect(java.util.stream.Collectors.toList());
+            Map<String, String> reasons = new LinkedHashMap<>();
+            for (String path : allFailed) {
+                reasons.put(path, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            }
             return new RestoreResult(false, Messages.get("core.backup.restoreFailed", e.getMessage()),
-                                   easyBackupFileList.stream().map(EasyBackupFile::getSourcePath).collect(java.util.stream.Collectors.toList()),
-                                   new ArrayList<>());
+                    allFailed, new ArrayList<>(), reasons);
         } finally {
             if (ops != null) {
                 ops.close();

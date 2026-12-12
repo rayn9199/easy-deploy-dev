@@ -1,5 +1,7 @@
 package com.easy.deploy.ui.component.menu.credential;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.RepoCredentialConfig;
 import com.easy.deploy.core.reader.manager.db.RepoCredentialDAO;
@@ -138,6 +140,7 @@ public class RepoCredentialSettingMenu {
 
         // 创建场景和设置到窗口
         Scene scene = new Scene(layout, 800, 500);
+        EasyTheme.apply(scene);
 
         settingsStage.setScene(scene);
 
@@ -226,6 +229,8 @@ public class RepoCredentialSettingMenu {
         dialogLayout.getChildren().addAll(gridPane, buttonBox);
 
         Scene dialogScene = new Scene(dialogLayout, 500, 250);
+
+        EasyTheme.apply(dialogScene);
         dialogStage.setScene(dialogScene);
 
         // 保存按钮事件
