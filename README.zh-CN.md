@@ -65,13 +65,15 @@ macOS 下使用 `package-mac.sh` 通过 jpackage 生成 `dist/EasyDeploy.app`（
 脚本使用 `JAVA_HOME`，没有设置时使用 `/usr/libexec/java_home` 找到的 JDK 21。
 生成的应用没有签名，第一次打开时请在访达中右键点击它，选择“打开”。
 
+桌面端已内置 Inter、Noto Sans SC 和 JetBrains Mono 字体，打包后的 EXE/App 不需要用户额外安装字体。
+
 macOS 下刷新快捷键是 **Cmd+R**，**F5** 在两个系统上都可以用。
 
 ### 界面语言
 
 默认跟随系统语言：中文系统显示中文，其他系统显示英文。
-要指定语言，打开 **设置 → 语言**，选择“跟随系统”、“简体中文”或“English”，然后重启 EasyDeploy。
-选择保存在 `setting.db` 中，MCP Server 也使用这个设置。
+要指定语言，打开 **设置 → 语言**，选择“跟随系统”、“简体中文”或“English”。保存后桌面界面立即刷新，无需重启。
+选择保存在 `setting.db` 中，MCP Server 会在下次启动时读取相同设置。
 
 语言设置作用于界面、发布和编译日志面板中的消息、日志文件，以及 MCP 工具说明和返回结果。
 数据不翻译：分组和服务器名称、文件路径，以及 `javac`、`mvn` 和服务器返回的输出。
@@ -325,7 +327,7 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 ## 技术栈
 
 - **后端框架**：Spring Boot 3.5.x
-- **桌面界面**：JavaFX 21
+- **桌面界面**：JavaFX 21.0.12
 - **AI 接入**：Spring AI 1.0.x（MCP Server，stdio）
 - **数据库**：SQLite
 - **版本控制**：JGit（Git）、SVNKit（SVN）
