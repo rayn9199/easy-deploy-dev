@@ -638,7 +638,7 @@ public class EasyHostSettingMenu {
         buttons.setAlignment(Pos.CENTER_RIGHT);
         VBox content = new VBox(10, nameLabel, nameField, errorLabel, buttons);
         content.setPadding(new Insets(20));
-        dialog.setScene(EasyTheme.apply(new Scene(content, 380, 180)));
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(dialog, content, 380, 180);
         dialog.showAndWait();
     }
 
@@ -815,7 +815,7 @@ public class EasyHostSettingMenu {
     }
 
     static void showAlert(Stage owner, Alert.AlertType type, String title, String message) {
-        Alert alert = new Alert(type);
+        Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(type);
         if (owner != null) {
             alert.initOwner(owner);
         }

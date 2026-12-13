@@ -103,7 +103,7 @@ public class MainFrame {
 
         // 全局错误信息提示
         globalAlertListener = message -> {
-            Alert aboutAlert = new Alert(Alert.AlertType.ERROR);
+            Alert aboutAlert = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.ERROR);
             aboutAlert.setTitle(Messages.get("main.errorTitle"));
             aboutAlert.setHeaderText(null);
             aboutAlert.setContentText(message);
@@ -893,7 +893,7 @@ public class MainFrame {
     }
 
     public void updateAlert() {
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.CONFIRMATION);
         alert.setTitle(Messages.get("main.update.title"));
         alert.setHeaderText(Messages.get("main.update.found"));
 
@@ -920,7 +920,7 @@ public class MainFrame {
 
     public void updateResultAlert(boolean success) {
         Alert.AlertType alertType = success ? Alert.AlertType.INFORMATION : Alert.AlertType.ERROR;
-        Alert alert = new Alert(alertType);
+        Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(alertType);
         alert.setTitle(Messages.get("main.update.title"));
         if (success) {
             alert.setHeaderText(Messages.get("main.update.success"));

@@ -317,12 +317,12 @@ public class EasyMenuPan {
         HBox buttons = new HBox(10, saveButton, cancelButton);
         VBox root = new VBox(12, systemButton, zhButton, enButton, hint, buttons);
         root.setPadding(new Insets(20));
-        dialog.setScene(new javafx.scene.Scene(root, 360, 220));
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(dialog, root, 360, 220);
         dialog.showAndWait();
     }
 
     private void showAboutDialog() {
-        Alert aboutAlert = new Alert(Alert.AlertType.INFORMATION);
+        Alert aboutAlert = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.INFORMATION);
         aboutAlert.setTitle(Messages.get("menu.help.about"));
         aboutAlert.setHeaderText(null);
         aboutAlert.setContentText("EasyDeploy v1.0\nDeveloper: Rayn");

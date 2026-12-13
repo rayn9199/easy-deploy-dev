@@ -169,10 +169,8 @@ public class EasyDiffDialog {
         VBox.setVgrow(splitPane, Priority.ALWAYS);
         root.getChildren().addAll(headerBox, splitPane);
 
-        Scene scene = new Scene(root, UIConstant.FRAME_WIDTH * 0.85, UIConstant.FRAME_HEIGHT * 0.9);
-
-        EasyTheme.apply(scene);
-        dialogStage.setScene(scene);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(
+                dialogStage, root, UIConstant.FRAME_WIDTH * 0.85, UIConstant.FRAME_HEIGHT * 0.9);
         dialogStage.show();
 
         // 窗口显示后，延迟跳转到第一个改动（确保布局完成）

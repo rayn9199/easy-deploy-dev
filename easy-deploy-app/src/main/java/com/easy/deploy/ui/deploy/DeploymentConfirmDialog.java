@@ -159,9 +159,7 @@ public final class DeploymentConfirmDialog {
         scrollPane.getStyleClass().add("details-scroll");
         content.minHeightProperty().bind(scrollPane.heightProperty().subtract(2));
 
-        Scene scene = new Scene(scrollPane, 720, 680);
-        EasyTheme.apply(scene);
-        dialog.setScene(scene);
+        com.easy.deploy.ui.component.common.WindowChrome.install(dialog, scrollPane, header, 720, 680);
         dialog.showAndWait();
         return confirmed[0];
     }

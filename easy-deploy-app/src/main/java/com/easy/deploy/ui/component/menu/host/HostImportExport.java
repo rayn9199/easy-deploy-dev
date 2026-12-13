@@ -61,7 +61,7 @@ class HostImportExport {
             return;
         }
 
-        Alert credentialNotice = new Alert(Alert.AlertType.CONFIRMATION);
+        Alert credentialNotice = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.CONFIRMATION);
         credentialNotice.initOwner(ownerStage);
         credentialNotice.setTitle(Messages.get("host.export.dialogTitle"));
         credentialNotice.setHeaderText(null);
@@ -385,10 +385,7 @@ class HostImportExport {
 
         content.getChildren().addAll(infoLabel, previewTable, skipExisting, buttonBox);
 
-        Scene scene = new Scene(content, 850, 440);
-
-        EasyTheme.apply(scene);
-        previewStage.setScene(scene);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(previewStage, content, 850, 440);
         previewStage.show();
     }
 
@@ -406,7 +403,7 @@ class HostImportExport {
         VBox progressLayout = new VBox(12, indicator, progressLabel);
         progressLayout.setPadding(new Insets(18));
         progressLayout.setAlignment(Pos.CENTER);
-        progressStage.setScene(EasyTheme.apply(new Scene(progressLayout, 420, 140)));
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(progressStage, progressLayout, 420, 140);
         progressStage.show();
 
         Thread thread = new Thread(() -> {

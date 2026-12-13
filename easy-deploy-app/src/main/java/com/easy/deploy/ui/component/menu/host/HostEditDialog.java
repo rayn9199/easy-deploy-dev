@@ -232,7 +232,7 @@ class HostEditDialog {
             VBox.setMargin(keyHint, new Insets(0, 24, 8, 24));
             root.setBottom(bottom);
 
-            dialog.setScene(EasyTheme.apply(new Scene(root, 720, 680)));
+            com.easy.deploy.ui.component.common.WindowChrome.install(dialog, root, header, 720, 680);
             dialog.setOnCloseRequest(this::requestClose);
             dialog.show();
             initializing = false;
@@ -1037,7 +1037,7 @@ class HostEditDialog {
             if (event != null) {
                 event.consume();
             }
-            Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+            Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.CONFIRMATION);
             alert.initOwner(dialog);
             alert.setTitle(Messages.get("host.unsaved.title"));
             alert.setHeaderText(null);

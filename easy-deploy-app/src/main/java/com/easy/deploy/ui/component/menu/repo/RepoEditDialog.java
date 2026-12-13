@@ -256,10 +256,7 @@ class RepoEditDialog {
         root.setTop(header);
         root.setCenter(scrollPane);
         root.setBottom(buttonBox);
-        Scene dialogScene = new Scene(root, 720, 680);
-
-        EasyTheme.apply(dialogScene);
-        dialogStage.setScene(dialogScene);
+        com.easy.deploy.ui.component.common.WindowChrome.install(dialogStage, root, header, 720, 680);
 
         // 保存按钮事件
         saveButton.setOnAction(event -> {
@@ -453,10 +450,7 @@ class RepoEditDialog {
 
         dialogLayout.getChildren().addAll(label, listView, buttonBox);
 
-        Scene dialogScene = new Scene(dialogLayout, 400, 300);
-
-        EasyTheme.apply(dialogScene);
-        dialogStage.setScene(dialogScene);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(dialogStage, dialogLayout, 400, 300);
 
         // 默认选择第一个项目
         if (!credentials.isEmpty()) {

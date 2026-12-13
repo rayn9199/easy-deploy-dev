@@ -595,7 +595,7 @@ public class EasyRepoSettingMenu {
      * 显示提示信息
      */
     static void showAlert(Alert.AlertType alertType, String title, String message) {
-        Alert alert = new Alert(alertType);
+        Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(alertType);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
