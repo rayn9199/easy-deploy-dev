@@ -67,13 +67,15 @@ On macOS, `package-mac.sh` builds `dist/EasyDeploy.app` with `jpackage` (it bund
 It uses `JAVA_HOME`, or the JDK 21 that `/usr/libexec/java_home` finds.
 The app is not signed. On first start, right-click it in Finder and choose **Open**.
 
+The desktop app bundles its Inter, Noto Sans SC and JetBrains Mono fonts. Packaged EXE/App builds do not require separate font installation.
+
 On macOS, press **Cmd+R** to refresh. **F5** still works on both systems.
 
 ### Language
 
 EasyDeploy follows the system language by default: Chinese on a Chinese system, English everywhere else.
-To choose one, open **Settings → Language** and pick Follow system, 简体中文 or English, then restart EasyDeploy.
-The choice is saved in `setting.db`, so the MCP server uses it too.
+To choose one, open **Settings → Language** and pick Follow system, 简体中文 or English. The desktop interface refreshes immediately after saving; no restart is needed.
+The choice is saved in `setting.db`. The MCP server reads the same setting when it next starts.
 
 The language applies to the UI, messages in the deploy and compile log panels, log files, and MCP tool descriptions and results.
 It does not apply to data: group and server names, file paths, and output from `javac`, `mvn` or the server.
@@ -265,7 +267,7 @@ easy-deploy-dev/                  Maven multi-module project
 ## Tech stack
 
 - Java 21, Spring Boot 3.5.x
-- JavaFX 21 (desktop UI)
+- JavaFX 21.0.12 (desktop UI)
 - Spring AI 1.0.x (MCP server, stdio)
 - SQLite
 - JGit (Git) and SVNKit (SVN)
