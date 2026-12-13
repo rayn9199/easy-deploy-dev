@@ -67,10 +67,7 @@ public abstract class BaseSettingDialog {
         // 添加保存按钮
         addSaveButton();
 
-        Scene scene = new Scene(gridPane, width, height);
-
-        EasyTheme.apply(scene);
-        dialogStage.setScene(scene);
+        WindowChrome.installWithHeader(dialogStage, gridPane, width, height);
         dialogStage.show();
     }
 
@@ -227,7 +224,7 @@ public abstract class BaseSettingDialog {
      * 显示成功提示
      */
     protected void showSuccessAlert(String message) {
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        Alert alert = EasyAlert.create(Alert.AlertType.INFORMATION);
         alert.setTitle(Messages.get("common.saveSuccess"));
         alert.setHeaderText(null);
         alert.setContentText(message);
@@ -238,7 +235,7 @@ public abstract class BaseSettingDialog {
      * 显示错误提示
      */
     protected void showErrorAlert(String title, String message) {
-        Alert alert = new Alert(Alert.AlertType.ERROR);
+        Alert alert = EasyAlert.create(Alert.AlertType.ERROR);
         alert.setTitle(Messages.get("common.error"));
         alert.setHeaderText(title);
         alert.setContentText(message);

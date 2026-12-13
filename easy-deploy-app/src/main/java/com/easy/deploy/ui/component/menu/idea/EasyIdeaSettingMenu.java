@@ -114,7 +114,7 @@ public class EasyIdeaSettingMenu {
             ideaGlobalManager.changeCurrentIdeaVersion(ideaVersionCombox.getValue());
             com.easy.deploy.util.SpringContextUtil.getBean(EasyIdeaProjectConfigManager.class).refresh();
             settingsStage.close();
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
+            Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.INFORMATION);
             alert.setTitle(Messages.get("common.saveSuccess"));
             alert.setHeaderText(null);
             alert.setContentText(Messages.get("common.settingsSaved"));
@@ -122,15 +122,11 @@ public class EasyIdeaSettingMenu {
         });
 
         // 创建场景和设置
-        Scene scene = new Scene(gridPane, 600, 250);
-        EasyTheme.apply(scene);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(settingsStage, gridPane, 600, 250);
 
         Button closeButton = new Button("Close");
         closeButton.setOnAction(event -> settingsStage.close()); // 关闭设置窗口
         layout.getChildren().addAll( closeButton);
-
-        // 创建场景并设置到窗口
-        settingsStage.setScene(scene);
 
         // 显示设置窗口
         settingsStage.show();

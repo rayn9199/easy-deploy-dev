@@ -63,7 +63,7 @@ class RepoImportExport {
         fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(Messages.get("repo.file.json"), "*.json"));
 
         // 导出凭证提醒：导出文件包含加密凭证，需妥善保管
-        Alert credentialNotice = new Alert(Alert.AlertType.CONFIRMATION);
+        Alert credentialNotice = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.CONFIRMATION);
         credentialNotice.initOwner(ownerStage);
         credentialNotice.setTitle(Messages.get("repo.export.chooserTitle"));
         credentialNotice.setHeaderText(null);
@@ -452,10 +452,7 @@ class RepoImportExport {
 
         content.getChildren().addAll(infoLabel, tabPane, optionsBox, buttonBox);
 
-        Scene scene = new Scene(content, 600, 500);
-
-        EasyTheme.apply(scene);
-        previewStage.setScene(scene);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(previewStage, content, 600, 500);
         previewStage.show();
     }
 

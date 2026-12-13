@@ -45,6 +45,7 @@ public class EasyServerHostPan {
     private final Label selectionSummaryLabel = new Label();
     private final Button manageHostsButton = new Button(Messages.get("main.configureServers"));
     private final CheckBox selectAllCheckBox = new CheckBox();
+    private final com.easy.deploy.core.global.event.notice.EasyNoticeListener noticeListener;
 
     private TableView<HostServerConfig> tableView;
     private String displayedEnv;
@@ -59,12 +60,13 @@ public class EasyServerHostPan {
     EasyServerHostPan(ConfigRegistry configRegistry, MultiEnvManager multiEnvManager) {
         this.configRegistry = configRegistry;
         this.multiEnvManager = multiEnvManager;
-        EasyNoticeEventManager.addListener(event -> {
+        noticeListener = event -> {
             if (event.getSource() instanceof EasyResult result
                     && EasyEventConstant.EASY_RESULT_HOST_REFRESH.equals(result.getType()) && result.isSuccess()) {
                 refresh();
             }
-        });
+        };
+        EasyNoticeEventManager.addListener(noticeListener);
     }
 
     public void show() {
@@ -276,6 +278,10 @@ public class EasyServerHostPan {
         VBox placeholder = new VBox(10, emptyLabel, addButton);
         placeholder.setAlignment(Pos.CENTER);
         tableView.setPlaceholder(placeholder);
+    }
+
+    public void close() {
+        EasyNoticeEventManager.removeListener(noticeListener);
     }
 
     public List<HostServerConfig> getAllSelectedHosts() {

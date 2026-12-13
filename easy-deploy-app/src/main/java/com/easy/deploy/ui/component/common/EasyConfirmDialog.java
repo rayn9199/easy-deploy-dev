@@ -62,9 +62,7 @@ public final class EasyConfirmDialog {
         content.setPadding(new Insets(18));
         content.getStyleClass().add("dialog-surface");
 
-        Scene scene = new Scene(content, 480, 200);
-        EasyTheme.apply(scene);
-        dialog.setScene(scene);
+        WindowChrome.installWithHeader(dialog, content, 480, 200);
         dialog.showAndWait();
         return confirmed[0];
     }

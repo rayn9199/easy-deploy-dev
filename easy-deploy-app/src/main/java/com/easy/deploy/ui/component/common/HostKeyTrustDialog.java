@@ -48,7 +48,7 @@ public final class HostKeyTrustDialog {
     }
 
     private static boolean showDialog(String host, String keyAlgorithm, String sha256Fingerprint) {
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        Alert alert = EasyAlert.create(Alert.AlertType.CONFIRMATION);
         alert.setTitle(Messages.get("host.keyTrust.title"));
         alert.setHeaderText(null);
         alert.setContentText(Messages.get("host.keyTrust.message", host, keyAlgorithm, sha256Fingerprint));

@@ -52,7 +52,10 @@ import java.util.stream.Collectors;
 public class MainFrame {
 
     private static final Logger log = LoggerFactory.getLogger(MainFrame.class);
+    private static MainFrame activeInstance;
 
+    private com.easy.deploy.core.global.event.alert.EasyGlobalAlertListener globalAlertListener;
+    private EasyHostDeployProgressListener activeProgressListener;
     private EasyCommitFileListPan commitFileTable;
 
     private EasyLocalFileListPan localFileTable;
@@ -91,20 +94,22 @@ public class MainFrame {
             // 如果图标文件不存在，不设置图标，使用系统默认图标
         }
 
-        // 移除默认的窗口标题栏
-        stage.initStyle(StageStyle.UNDECORATED);
+        if (!stage.isShowing()) {
+            stage.initStyle(StageStyle.UNDECORATED);
+        }
 
-        EasyMenuPan menuPan = new EasyMenuPan(stage);
+        EasyMenuPan menuPan = new EasyMenuPan(stage, () -> MainFrame.reload(stage));
         HBox customTitleBar = menuPan.show();
 
         // 全局错误信息提示
-        EasyGlobalAlertUtils.addListener((message -> {
-            Alert aboutAlert = new Alert(Alert.AlertType.ERROR);
+        globalAlertListener = message -> {
+            Alert aboutAlert = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.ERROR);
             aboutAlert.setTitle(Messages.get("main.errorTitle"));
             aboutAlert.setHeaderText(null);
             aboutAlert.setContentText(message);
             aboutAlert.showAndWait();
-        }));
+        };
+        EasyGlobalAlertUtils.addListener(globalAlertListener);
 
         // 最小化
         menuPan.getMinimizeButton().setOnAction(e -> stage.setIconified(true));
@@ -287,6 +292,7 @@ public class MainFrame {
         deploySummaryCard.setMinHeight(180);
 
         EasyDeployLogPan logPan = EasyDeployLogPan.getInstance();
+        logPan.refreshLocale();
         logPan.log(Messages.get("main.appStarted"));
         VBox logView = logPan.getLogView();
         logView.getStyleClass().add("card");
@@ -358,7 +364,9 @@ public class MainFrame {
         mainLayout.setTop(customTitleBar);
         mainLayout.setCenter(root);
 
-        Scene scene = new Scene(mainLayout, UIConstant.FRAME_WIDTH, UIConstant.FRAME_HEIGHT);
+        double sceneWidth = stage.getScene() == null ? UIConstant.FRAME_WIDTH : stage.getScene().getWidth();
+        double sceneHeight = stage.getScene() == null ? UIConstant.FRAME_HEIGHT : stage.getScene().getHeight();
+        Scene scene = new Scene(mainLayout, sceneWidth, sceneHeight);
         EasyTheme.apply(scene);
 
         // 无边框窗口补齐：最小尺寸、边缘缩放、双击标题栏最大化
@@ -448,7 +456,51 @@ public class MainFrame {
             logPan.log(Messages.get("main.repoLoaded", currentRepo.getRepo()));
             this.refresh();
         }
+        activeInstance = this;
 
+    }
+
+    public static boolean canReloadNow() {
+        return activeInstance == null || !activeInstance.deploymentInProgress;
+    }
+
+    public static void reload(Stage stage) {
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> reload(stage));
+            return;
+        }
+        boolean maximized = stage.isMaximized();
+        boolean iconified = stage.isIconified();
+        if (activeInstance != null) {
+            activeInstance.close();
+        }
+        new MainFrame().start(stage);
+        if (maximized) {
+            stage.setMaximized(true);
+        }
+        if (iconified) {
+            stage.setIconified(true);
+        }
+    }
+
+    private void close() {
+        EasyGlobalAlertUtils.removeListener(globalAlertListener);
+        if (serverHostPan != null) {
+            serverHostPan.close();
+        }
+        if (commitFileTable != null) {
+            commitFileTable.close();
+        }
+        if (localFileTable != null) {
+            localFileTable.close();
+        }
+        if (activeProgressListener != null) {
+            EasyFileDeployer.removeHostDeployProgressListener(activeProgressListener);
+            activeProgressListener = null;
+        }
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
     }
 
     private void beginDeploymentAction() {
@@ -660,6 +712,7 @@ public class MainFrame {
             if (model.isFinished()) {
                 Platform.runLater(() -> {
                     EasyFileDeployer.removeHostDeployProgressListener(listenerRef.get());
+                    activeProgressListener = null;
                     runningModel = null;
                     retryModel = model;
                     finishDeploymentAction();
@@ -669,6 +722,7 @@ public class MainFrame {
             }
         };
         listenerRef.set(progressListener);
+        activeProgressListener = progressListener;
         EasyFileDeployer.addHostDeployProgressListener(progressListener);
         beginDeploymentAction();
         logPan.log(Messages.get("main.deployStart"));
@@ -679,6 +733,7 @@ public class MainFrame {
             EasyFileDeployer.deploy(plan.getFiles(), targetHosts, false);
         } catch (Exception e) {
             EasyFileDeployer.removeHostDeployProgressListener(progressListener);
+            activeProgressListener = null;
             logPan.log(Messages.get("main.deployFailed"));
             logPan.log(e.getMessage());
             runningModel = null;
@@ -838,7 +893,7 @@ public class MainFrame {
     }
 
     public void updateAlert() {
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.CONFIRMATION);
         alert.setTitle(Messages.get("main.update.title"));
         alert.setHeaderText(Messages.get("main.update.found"));
 
@@ -865,7 +920,7 @@ public class MainFrame {
 
     public void updateResultAlert(boolean success) {
         Alert.AlertType alertType = success ? Alert.AlertType.INFORMATION : Alert.AlertType.ERROR;
-        Alert alert = new Alert(alertType);
+        Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(alertType);
         alert.setTitle(Messages.get("main.update.title"));
         if (success) {
             alert.setHeaderText(Messages.get("main.update.success"));

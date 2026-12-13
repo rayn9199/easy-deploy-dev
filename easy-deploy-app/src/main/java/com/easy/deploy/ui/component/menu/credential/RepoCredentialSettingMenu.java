@@ -101,7 +101,7 @@ public class RepoCredentialSettingMenu {
         deleteButton.setOnAction(event -> {
             RepoCredentialConfig selectedCredential = tableView.getSelectionModel().getSelectedItem();
             if (selectedCredential != null) {
-                Alert confirmAlert = new Alert(Alert.AlertType.CONFIRMATION);
+                Alert confirmAlert = com.easy.deploy.ui.component.common.EasyAlert.create(Alert.AlertType.CONFIRMATION);
                 confirmAlert.setTitle(Messages.get("credential.delete.confirmTitle"));
                 confirmAlert.setHeaderText(null);
                 confirmAlert.setContentText(Messages.get("credential.delete.confirmText", selectedCredential.getUsername(), selectedCredential.getRepoType()));
@@ -139,10 +139,7 @@ public class RepoCredentialSettingMenu {
         });
 
         // 创建场景和设置到窗口
-        Scene scene = new Scene(layout, 800, 500);
-        EasyTheme.apply(scene);
-
-        settingsStage.setScene(scene);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(settingsStage, layout, 800, 500);
 
         // 显示设置窗口
         settingsStage.show();
@@ -228,10 +225,7 @@ public class RepoCredentialSettingMenu {
 
         dialogLayout.getChildren().addAll(gridPane, buttonBox);
 
-        Scene dialogScene = new Scene(dialogLayout, 500, 250);
-
-        EasyTheme.apply(dialogScene);
-        dialogStage.setScene(dialogScene);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(dialogStage, dialogLayout, 500, 250);
 
         // 保存按钮事件
         saveButton.setOnAction(event -> {
@@ -305,7 +299,7 @@ public class RepoCredentialSettingMenu {
      * 显示提示信息
      */
     private void showAlert(Alert.AlertType alertType, String title, String message) {
-        Alert alert = new Alert(alertType);
+        Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(alertType);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);

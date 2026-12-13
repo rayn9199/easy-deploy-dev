@@ -245,8 +245,7 @@ public class EasyBackupMenu {
 
         loadBackupData();
 
-        Scene scene = EasyTheme.apply(new Scene(root, 1120, 680));
-        backupStage.setScene(scene);
+        com.easy.deploy.ui.component.common.WindowChrome.install(backupStage, root, header, 1120, 680);
         backupStage.show();
     }
 
@@ -490,7 +489,7 @@ public class EasyBackupMenu {
 
         VBox layout = new VBox(10, new Label(Messages.get("backup.ui.selectFiles")), table, buttonBox);
         layout.setPadding(new Insets(15));
-        selectStage.setScene(EasyTheme.apply(new Scene(layout, 760, 460)));
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(selectStage, layout, 760, 460);
         selectStage.showAndWait();
 
         if (!confirmed[0]) {
@@ -545,7 +544,7 @@ public class EasyBackupMenu {
 
         VBox layout = new VBox(12, summary, backupCheck, buttonBox);
         layout.setPadding(new Insets(18));
-        confirmStage.setScene(EasyTheme.apply(new Scene(layout, 520, 220)));
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(confirmStage, layout, 520, 220);
         confirmStage.showAndWait();
         return result[0];
     }
@@ -566,7 +565,7 @@ public class EasyBackupMenu {
         VBox progressLayout = new VBox(12, indicator, progressLabel);
         progressLayout.setPadding(new Insets(18));
         progressLayout.setAlignment(javafx.geometry.Pos.CENTER);
-        progressStage.setScene(EasyTheme.apply(new Scene(progressLayout, 460, 140)));
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(progressStage, progressLayout, 460, 140);
         progressStage.show();
 
         Thread thread = new Thread(() -> {
@@ -646,7 +645,7 @@ public class EasyBackupMenu {
 
         VBox layout = new VBox(10, summary, resultTable, buttonBox);
         layout.setPadding(new Insets(15));
-        resultStage.setScene(EasyTheme.apply(new Scene(layout, 760, 420)));
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(resultStage, layout, 760, 420);
         resultStage.show();
     }
 
@@ -665,7 +664,7 @@ public class EasyBackupMenu {
         VBox progressLayout = new VBox(12, indicator, progressLabel);
         progressLayout.setPadding(new Insets(18));
         progressLayout.setAlignment(javafx.geometry.Pos.CENTER);
-        progressStage.setScene(EasyTheme.apply(new Scene(progressLayout, 460, 140)));
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(progressStage, progressLayout, 460, 140);
         progressStage.show();
 
         Thread thread = new Thread(() -> {
@@ -808,10 +807,7 @@ public class EasyBackupMenu {
         layout.getChildren().addAll(new Label(Messages.get("backup.ui.info")), infoArea, 
             new Label(Messages.get("backup.ui.fileList")), fileTable, closeButton);
         
-        Scene scene = new Scene(layout, 800, 500);
-
-        EasyTheme.apply(scene);
-        detailStage.setScene(scene);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(detailStage, layout, 800, 500);
         detailStage.show();
     }
     
@@ -842,7 +838,7 @@ public class EasyBackupMenu {
      * 显示提示信息
      */
     private void showAlert(Alert.AlertType alertType, String title, String message) {
-        Alert alert = new Alert(alertType);
+        Alert alert = com.easy.deploy.ui.component.common.EasyAlert.create(alertType);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
