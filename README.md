@@ -28,7 +28,7 @@ Set up your servers in the desktop app, and an AI agent can use them right away.
 - **Package-only mode**: collect the selected files into a zip, laid out like the remote directory, without connecting to any server.
 - **Credential storage**: passwords are encrypted with AES/GCM using a per-machine key generated on first start. Old-format values are migrated on startup. See [Known limitations](#known-limitations).
 - **Import and export**: export and import repository and server settings.
-- **Compile changed Java files**: right-click a file and choose **编译 (Compile)**. Works with Maven multi-module projects, IDEA-only projects and plain `src` + `lib` projects. See [Supported project layouts](#supported-project-layouts).
+- **Compile changed Java files**: right-click a file and choose **Compile**. Works with Maven multi-module projects, IDEA-only projects and plain `src` + `lib` projects. See [Supported project layouts](#supported-project-layouts).
 - **Windows and macOS**: the desktop app, compile step, hooks and packaging script work on both. Linux works too but is not tested as much.
 - **English and Simplified Chinese**: the UI, deploy and compile messages, log files and the MCP server follow the selected language. See [Language](#language).
 
@@ -85,10 +85,10 @@ To add or change text, see [docs/i18n.md](docs/i18n.md).
 ### First use
 
 1. On first start, the app asks you to add a repository. Choose a local Git or SVN working copy. The type is detected for you.
-2. Open **设置 (Settings) → 服务器管理 (Server management)**. Create an environment, then add a server on the **Connection** and **Deployment & hooks** tabs. Browsing environments does not change the deployment target; click **Use for deploy** to switch it explicitly. You can test the connection before saving, or save a temporarily unreachable server.
+2. Open **Settings → Servers**. Create an environment, then add a server on the **Connection** and **Deployment & hooks** tabs. Browsing environments does not change the deployment target; click **Use for deploy** to switch it explicitly. You can test the connection before saving, or save a temporarily unreachable server.
 3. Optional: expand the advanced deployment options to set a pre-deploy hook, a post-deploy hook, the hook timeout, and the incremental sync switch for each server.
-4. In the main window, choose the target environment, select files and one or more servers, then click **发布 (Deploy)**. The selection count is preserved across refreshes and environment switches.
-   Click **仅打包 (Package only)** to build a zip without deploying.
+4. In the main window, choose the target environment, select files and one or more servers, then click **Deploy**. The selection count is preserved across refreshes and environment switches.
+   Click **Package only** to build a zip without deploying.
 
 ## How a deployment works
 
@@ -99,7 +99,7 @@ To add or change text, see [docs/i18n.md](docs/i18n.md).
 5. Run the post-deploy hook, if set. If it fails, EasyDeploy shows a warning. It does not roll back.
 6. After a successful deployment, expired backups are cleaned up in the background.
 
-Backups are stored per user. You can see your own deployment records and roll back — a whole task or selected files — from the **备份管理 (Backup management)** menu.
+Backups are stored per user. You can see your own deployment records and roll back — a whole task or selected files — from **File → Backups**.
 
 ## Deploy channels
 
