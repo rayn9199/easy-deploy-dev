@@ -364,6 +364,10 @@ public class EasyCompiler {
         resultListeners.add(listener);
     }
 
+    public static void removeResultListener(EasyNoticeListener listener) {
+        resultListeners.remove(listener);
+    }
+
     private static void fireCompileResultEvent(EasyResult result) {
         for (EasyNoticeListener listener : resultListeners) {
             listener.onResult(new EasyNoticeEvent(result));

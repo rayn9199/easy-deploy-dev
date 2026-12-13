@@ -34,6 +34,7 @@ public class EasyLocalFileListPan {
     private TableView<CommitLogFile> tableView;
     private List<CommitLogFile> selectedFileList;
     private ObservableList<CommitLogFile> obsFileList;
+    private com.easy.deploy.core.global.event.notice.EasyNoticeListener compilerResultListener;
     private final java.util.Map<CommitLogFile, javafx.beans.property.BooleanProperty> checkedStates =
             new java.util.IdentityHashMap<>();
     private final Label countLabel = new Label();
@@ -70,19 +71,15 @@ public class EasyLocalFileListPan {
             }
         });
 
-        EasyCompiler.addResultListener(event -> {
+        compilerResultListener = event -> {
             Object source = event.getSource();
-            if (source instanceof EasyResult) {
-                EasyResult easyResult = (EasyResult) source;
-                if (EasyEventConstant.EASY_CODE_COMPILE.equals(easyResult.getType()) && easyResult.isSuccess()) {
-                    Object data = easyResult.getData();
-                    if (data instanceof CommitLogFile) {
-                        CommitLogFile commitLogFile = (CommitLogFile) data;
-                        commitLogFile.setCompiled(easyResult.isSuccess());
-                    }
-                }
+            if (source instanceof EasyResult easyResult
+                    && EasyEventConstant.EASY_CODE_COMPILE.equals(easyResult.getType()) && easyResult.isSuccess()
+                    && easyResult.getData() instanceof CommitLogFile commitLogFile) {
+                commitLogFile.setCompiled(true);
             }
-        });
+        };
+        EasyCompiler.addResultListener(compilerResultListener);
         contextMenu.getItems().addAll(compileItem, diffItem);
         this.tableView.setContextMenu(contextMenu);
 
@@ -261,6 +258,13 @@ public class EasyLocalFileListPan {
         int selected = selectedFileList == null ? 0 : selectedFileList.size();
         countLabel.setText(String.valueOf(total));
         selectedCountLabel.setText(Messages.get("localFiles.selected", selected, total));
+    }
+
+    public void close() {
+        if (compilerResultListener != null) {
+            EasyCompiler.removeResultListener(compilerResultListener);
+            compilerResultListener = null;
+        }
     }
 
     public Label getCountLabel() {

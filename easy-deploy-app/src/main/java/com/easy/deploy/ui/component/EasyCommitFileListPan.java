@@ -32,6 +32,7 @@ public class EasyCommitFileListPan {
     private List<CommitLogFile> selectedFileList;
     private ObservableList<CommitLogFile> obsFileList;
     private String currentCommitId;
+    private com.easy.deploy.core.global.event.notice.EasyNoticeListener compilerResultListener;
     private final Label countLabel = new Label(Messages.get("commitFiles.count", 0));
 
     private static final double width = UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH;
@@ -63,19 +64,15 @@ public class EasyCommitFileListPan {
             }
         });
 
-        EasyCompiler.addResultListener(event -> {
+        compilerResultListener = event -> {
             Object source = event.getSource();
-            if (source instanceof EasyResult) {
-                EasyResult easyResult = (EasyResult) source;
-                if (EasyEventConstant.EASY_CODE_COMPILE.equals(easyResult.getType()) && easyResult.isSuccess()) {
-                    Object data = easyResult.getData();
-                    if (data instanceof CommitLogFile) {
-                        CommitLogFile commitLogFile = (CommitLogFile) data;
-                        commitLogFile.setCompiled(easyResult.isSuccess());
-                    }
-                }
+            if (source instanceof EasyResult easyResult
+                    && EasyEventConstant.EASY_CODE_COMPILE.equals(easyResult.getType()) && easyResult.isSuccess()
+                    && easyResult.getData() instanceof CommitLogFile commitLogFile) {
+                commitLogFile.setCompiled(true);
             }
-        });
+        };
+        EasyCompiler.addResultListener(compilerResultListener);
         contextMenu.getItems().addAll(compileItem, diffItem);
         this.tableView.setContextMenu(contextMenu);
 
@@ -194,6 +191,13 @@ public class EasyCommitFileListPan {
      */
     public void refreshData(List<CommitLogFile> commitLogFiles) {
         refreshData(commitLogFiles, null);
+    }
+
+    public void close() {
+        if (compilerResultListener != null) {
+            EasyCompiler.removeResultListener(compilerResultListener);
+            compilerResultListener = null;
+        }
     }
 
     public TableView<CommitLogFile> getTableView() {

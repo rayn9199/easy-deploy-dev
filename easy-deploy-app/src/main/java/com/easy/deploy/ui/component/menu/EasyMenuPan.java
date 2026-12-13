@@ -33,6 +33,7 @@ import com.easy.deploy.ui.constant.UIConstant;
 import com.easy.deploy.ui.event.EasyMenuClickedEvent;
 import com.easy.deploy.ui.event.EasyMenuClickedListener;
 import com.easy.deploy.ui.event.EasyRepoChangedEvent;
+import com.easy.deploy.ui.main.MainFrame;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -53,12 +54,14 @@ public class EasyMenuPan {
     private RepoSwitcher repoSwitcher;
 
     private final List<EasyMenuClickedListener> menuListeners = new ArrayList<>();
+    private final Runnable languageChangedAction;
 
     private final ConfigRegistry configRegistry;
     private final MultiRepoManager multiRepoManager;
 
     public EasyMenuPan(Stage ownerStage, ConfigRegistry configRegistry, MultiRepoManager multiRepoManager) {
         this.ownerStage = ownerStage;
+        this.languageChangedAction = () -> { };
         this.configRegistry = configRegistry;
         this.multiRepoManager = multiRepoManager;
         EasyIdeaProjectConfigManager easyIdeaProjectConfigManager = com.easy.deploy.util.SpringContextUtil.getBean(EasyIdeaProjectConfigManager.class);
@@ -68,7 +71,12 @@ public class EasyMenuPan {
     }
 
     public EasyMenuPan(Stage ownerStage) {
+        this(ownerStage, () -> { });
+    }
+
+    public EasyMenuPan(Stage ownerStage, Runnable languageChangedAction) {
         this.ownerStage = ownerStage;
+        this.languageChangedAction = languageChangedAction == null ? () -> { } : languageChangedAction;
         ConfigRegistry tempConfigRegistry = null;
         MultiRepoManager tempMultiRepoManager = null;
         try {
@@ -235,7 +243,7 @@ public class EasyMenuPan {
     }
 
     /**
-     * 语言设置：跟随系统 / 简体中文 / English，保存到 setting.db，重启后生效
+     * 语言设置：跟随系统 / 简体中文 / English，保存后立即刷新当前界面
      */
     private void showLanguageDialog() {
         LanguageManager languageManager;
@@ -270,7 +278,7 @@ public class EasyMenuPan {
 
         Label hint = new Label(Messages.get("menu.language.restartHint"));
         hint.setWrapText(true);
-        hint.setStyle("-fx-text-fill: #666666;");
+        hint.getStyleClass().add("field-hint");
 
         Button saveButton = new Button(Messages.get("common.save"));
         saveButton.setDefaultButton(true);
@@ -284,6 +292,10 @@ public class EasyMenuPan {
             if (selected == saved) {
                 return;
             }
+            if (!MainFrame.canReloadNow()) {
+                showErrorAlert(Messages.get("menu.language.deploymentActive"));
+                return;
+            }
             try {
                 languageManager.saveLanguage(selected);
             } catch (Exception ex) {
@@ -291,12 +303,15 @@ public class EasyMenuPan {
                 showErrorAlert(Messages.get("menu.language.saveFailed", ex.getMessage()));
                 return;
             }
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
-            alert.initOwner(ownerStage);
-            alert.setTitle(Messages.get("menu.settings.language"));
-            alert.setHeaderText(null);
-            alert.setContentText(Messages.get("menu.language.saved"));
-            alert.showAndWait();
+            Messages.setLocale(selected.toLocale());
+            try {
+                languageChangedAction.run();
+                com.easy.deploy.ui.component.common.EasyToast.success(ownerStage,
+                        Messages.get("menu.language.saved"));
+            } catch (Exception ex) {
+                log.error(Messages.log("menu.log.languageRefreshFailed"), selected, ex);
+                showErrorAlert(Messages.get("menu.language.refreshFailed", ex.getMessage()));
+            }
         });
 
         HBox buttons = new HBox(10, saveButton, cancelButton);

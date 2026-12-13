@@ -14,6 +14,10 @@ public class EasyNoticeEventManager {
         listeners.add(listener);
     }
 
+    public static void removeListener(EasyNoticeListener listener) {
+        listeners.remove(listener);
+    }
+
     public static void fireEasyResultEvent(EasyNoticeEvent event) {
         for (EasyNoticeListener listener : listeners) {
             listener.onResult(event);

@@ -68,6 +68,9 @@ public class EasyDeployLogPan {
     private final ComboBox<String> levelFilter;
     private final CheckBox autoScrollCheck;
     private final Label countLabel;
+    private final Label titleLabel;
+    private final Button copyButton;
+    private final MenuItem copyItem;
     private final VBox root;
 
     /** 列表最大保留条数，超出后裁掉最早的一批 */
@@ -103,14 +106,14 @@ public class EasyDeployLogPan {
         autoScrollCheck.setSelected(true);
 
         // 复制按钮：复制选中条目，未选中时复制全部可见日志
-        Button copyButton = new Button();
+        copyButton = new Button();
         copyButton.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.copy());
         copyButton.getStyleClass().add("icon-button");
         copyButton.setAccessibleText(Messages.get("log.copy"));
         copyButton.setTooltip(new Tooltip(Messages.get("log.copy")));
         copyButton.setOnAction(event -> copySelection());
         ContextMenu contextMenu = new ContextMenu();
-        MenuItem copyItem = new MenuItem(Messages.get("log.copy"));
+        copyItem = new MenuItem(Messages.get("log.copy"));
         copyItem.setOnAction(event -> copySelection());
         contextMenu.getItems().add(copyItem);
         logListView.setContextMenu(contextMenu);
@@ -121,12 +124,12 @@ public class EasyDeployLogPan {
             }
         });
 
-        Label title = new Label(Messages.get("log.title"));
-        title.getStyleClass().add("section-header");
+        titleLabel = new Label(Messages.get("log.title"));
+        titleLabel.getStyleClass().add("section-header");
         javafx.scene.shape.SVGPath filterIcon = com.easy.deploy.ui.component.common.EasyIcons.filter();
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox header = new HBox(8, title, spacer, filterIcon, levelFilter, copyButton);
+        HBox header = new HBox(8, titleLabel, spacer, filterIcon, levelFilter, copyButton);
         header.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         header.getStyleClass().add("card-header");
         countLabel = new Label(Messages.get("log.count", 0));
@@ -216,6 +219,21 @@ public class EasyDeployLogPan {
 
     public void logNoTimestamp(String message) {
         queue.offer(new EasyLogMessage(message, false));
+    }
+
+    public void refreshLocale() {
+        titleLabel.setText(Messages.get("log.title"));
+        autoScrollCheck.setText(Messages.get("log.autoScroll"));
+        int selectedIndex = levelFilter.getSelectionModel().getSelectedIndex();
+        levelFilter.getItems().setAll(Messages.get("log.filter.all"),
+                EasyLogMessage.LEVEL_INFO, EasyLogMessage.LEVEL_WARN, EasyLogMessage.LEVEL_ERROR);
+        levelFilter.getSelectionModel().select(Math.max(0, selectedIndex));
+        copyButton.setAccessibleText(Messages.get("log.copy"));
+        copyButton.getTooltip().setText(Messages.get("log.copy"));
+        copyItem.setText(Messages.get("log.copy"));
+        logListView.setPlaceholder(com.easy.deploy.ui.component.common.EasyEmptyState.create(
+                Messages.get("log.emptyTitle"), Messages.get("log.emptyHint")));
+        updateCountLabel();
     }
 
     /**

@@ -10,6 +10,10 @@ public class EasyGlobalAlertUtils {
         listeners.add(listener);
     }
 
+    public static void removeListener(EasyGlobalAlertListener listener) {
+        listeners.remove(listener);
+    }
+
     public static void fireAlertEvent(String message) {
         for (EasyGlobalAlertListener listener : listeners) {
             listener.onAlert(message);
