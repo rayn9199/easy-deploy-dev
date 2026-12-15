@@ -40,6 +40,26 @@ public final class PathUtils {
     }
 
     /**
+     * 相对项目根目录的路径，统一用 / 分隔，例如 easy-deploy-core/src/main/java/com/a/Foo.java
+     * 不在根目录下或参数为空时返回原路径
+     */
+    public static String toProjectRelativePath(String absolutePath, String projectRoot) {
+        if (absolutePath == null || projectRoot == null || projectRoot.isBlank()) {
+            return absolutePath;
+        }
+        try {
+            Path root = Paths.get(projectRoot).toAbsolutePath().normalize();
+            Path file = Paths.get(absolutePath).toAbsolutePath().normalize();
+            if (!file.startsWith(root) || file.equals(root)) {
+                return absolutePath;
+            }
+            return root.relativize(file).toString().replace('\\', '/');
+        } catch (RuntimeException e) {
+            return absolutePath;
+        }
+    }
+
+    /**
      * 获取相对于src目录的路径
      */
     public static String toRelativePath(String absolutePath, String localRoot) {
