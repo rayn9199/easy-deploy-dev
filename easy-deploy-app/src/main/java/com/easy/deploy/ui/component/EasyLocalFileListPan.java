@@ -5,6 +5,7 @@ import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.compile.EasyCompiler;
 import com.easy.deploy.core.deploy.transform.DeployFileTransformer;
 import com.easy.deploy.core.reader.beans.CommitLogFile;
+import com.easy.deploy.core.reader.util.PathUtils;
 import com.easy.deploy.core.reader.constant.EasyCommitActionEnum;
 import com.easy.deploy.core.reader.factory.EasyRepoReaderFactory;
 import com.easy.deploy.core.reader.interfaces.ILocalRepoFileReader;
@@ -144,7 +145,20 @@ public class EasyLocalFileListPan {
         });
 
         // 使用统一样式工厂（优化后：3行代码替代原来的90行）
-        pathColumn.setCellFactory(EasyTableStyles.createEllipsisCellFactory(true));
+        pathColumn.setCellFactory(column -> new TableCell<>() {
+            {
+                setTextOverrun(javafx.scene.control.OverrunStyle.CENTER_ELLIPSIS);
+            }
+
+            @Override
+            protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                setText(empty ? null : value);
+                CommitLogFile file = empty || getTableRow() == null ? null : getTableRow().getItem();
+                setTooltip(file == null || file.getLocalAbsPath() == null
+                        ? null : new Tooltip(file.getLocalAbsPath()));
+            }
+        });
         actionColumn.setCellFactory(EasyTableStyles.createActionCellFactory());
         compiledColumn.setCellFactory(EasyTableStyles.createBooleanCellFactory());
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
@@ -194,13 +208,7 @@ public class EasyLocalFileListPan {
             if (repo != null && repo.getRepositoryConfig() != null) {
                 String root = repo.getRepositoryConfig().getLocalRepoRoot();
                 if (root != null) {
-                    root = root.replace('\\', '/');
-                    while (root.endsWith("/")) {
-                        root = root.substring(0, root.length() - 1);
-                    }
-                    if (path.regionMatches(true, 0, root + "/", 0, root.length() + 1)) {
-                        return path.substring(root.length() + 1);
-                    }
+                    return PathUtils.toProjectRelativePath(path, root).replace('\\', '/');
                 }
             }
         } catch (Exception ignored) {
