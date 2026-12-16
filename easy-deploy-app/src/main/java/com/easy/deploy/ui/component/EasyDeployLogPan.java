@@ -2,6 +2,7 @@ package com.easy.deploy.ui.component;
 
 import com.easy.deploy.core.i18n.Messages;
 
+import com.easy.deploy.core.compile.EasyCompiler;
 import com.easy.deploy.core.deploy.executor.EasyFileDeployer;
 import com.easy.deploy.core.deploy.executor.ZipFileUploader;
 import javafx.application.Platform;
@@ -164,6 +165,7 @@ public class EasyDeployLogPan {
                 queue.offer((EasyLogMessage) messageObj);
             }
         });
+        EasyCompiler.addResultListener(new EasyCompilerLogListener(this::log));
         Thread printer = new Thread(this::printLogTask, "easy-log-printer");
         printer.setDaemon(true);
         printer.start();
