@@ -38,6 +38,14 @@ public final class EasyIcons {
         return create("M15 6a9 9 0 0 0-9 9V3 M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z");
     }
 
+    public static SVGPath key() {
+        return create("M14 13a6 6 0 1 0-3-3L3 18v3h4v-3h3v-2z M17 7h.01");
+    }
+
+    public static SVGPath globe() {
+        return create("M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M2 12h20 M12 2C6 7 6 17 12 22C18 17 18 7 12 2z");
+    }
+
     public static SVGPath file() {
         return create("M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z M14 2v5a1 1 0 0 0 1 1h5");
     }

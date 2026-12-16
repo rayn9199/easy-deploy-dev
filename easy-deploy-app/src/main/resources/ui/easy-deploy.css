@@ -212,36 +212,39 @@
     -fx-padding: 0 4 0 10;
 }
 
-.combo-box-popup .list-view {
+/* Both popup types use the same surface, contrast and interaction colors. */
+.combo-box-popup .list-view,
+.context-menu {
     -fx-background-color: -ed-surface;
+    -fx-background-insets: 0;
     -fx-border-color: -ed-border;
-    -fx-border-radius: 5px;
-    -fx-background-radius: 5px;
-    -fx-padding: 4px;
-    -fx-effect: dropshadow(gaussian, rgba(23, 36, 46, 0.14), 12, 0, 0, 4);
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 5;
+    -fx-effect: dropshadow(gaussian, rgba(25, 39, 61, 0.18), 14, 0, 0, 4);
 }
 
-.combo-box-popup .list-cell {
-    -fx-min-height: 30px;
-    -fx-background-radius: 4px;
-    -fx-padding: 0 10 0 10;
+.combo-box-popup .list-view .list-cell {
+    -fx-min-height: 32;
+    -fx-background-color: transparent;
+    -fx-background-radius: 5;
+    -fx-text-fill: -ed-text;
+    -fx-padding: 0 10;
 }
 
-.combo-box-popup .list-cell:hover {
+.combo-box-popup .list-view .list-cell:filled:hover {
     -fx-background-color: -ed-hover;
 }
 
-.combo-box-popup .list-cell:selected {
+.combo-box-popup .list-view .list-cell:filled:selected {
     -fx-background-color: -ed-accent-selected;
-    -fx-text-fill: -ed-accent;
+    -fx-text-fill: -ed-accent-pressed;
 }
 
 .combo-box.filter-combo {
-    -fx-min-height: 28px;
-    -fx-pref-height: 28px;
-    -fx-pref-width: 76px;
-    -fx-background-color: transparent;
-    -fx-border-color: transparent;
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+    -fx-pref-width: 94;
 }
 
 .check-box,
@@ -630,79 +633,85 @@
     -fx-border-color: -ed-border;
 }
 
-/* The console stays legible even when the selection tables above are densely populated. */
 .log-panel {
-    -fx-background-color: #152035;
+    -fx-background-color: -ed-surface;
+    -fx-border-color: -ed-border;
+    -fx-border-radius: 10;
     -fx-background-radius: 10;
-    -fx-padding: 0 0 4 0;
 }
 
 .log-header {
-    -fx-padding: 0 12 0 18;
+    -fx-padding: 0 12 0 16;
     -fx-min-height: 42;
     -fx-pref-height: 42;
     -fx-max-height: 42;
-    -fx-background-color: #1c2940;
-    -fx-background-radius: 10 10 0 0;
-    -fx-border-width: 0 0 1 0;
-    -fx-border-color: #2a3952;
 }
 
 .log-header .section-header {
-    -fx-text-fill: #ebf0fd;
-    -fx-font-size: 13;
-    -fx-graphic-text-gap: 7;
+    -fx-font-size: 14;
+    -fx-graphic-text-gap: 8;
 }
 
-.log-header .section-header SVGPath { -fx-stroke: #86aeff; }
-.log-header .section-count { -fx-text-fill: #99acc8; }
-.log-header .combo-box > .list-cell,
-.log-header .check-box { -fx-text-fill: #c4d1e7; }
-.log-header .combo-box .arrow { -fx-background-color: #bccde8; }
-.log-header .combo-box.filter-combo {
-    -fx-border-color: #40516d;
-    -fx-background-color: #253450;
-    -fx-min-width: 90;
-    -fx-border-width: 1;
+.log-header .section-header SVGPath {
+    -fx-stroke: -ed-accent;
+    -fx-scale-x: 0.78;
+    -fx-scale-y: 0.78;
 }
-.log-header .icon-button SVGPath { -fx-stroke: #c3d2ec; }
+
+.log-header .section-count { -fx-font-size: 12; }
+.log-header .check-box { -fx-text-fill: -ed-text-secondary; }
+.log-header .icon-button SVGPath { -fx-stroke: -ed-text-secondary; }
+
 .log-header .icon-button:hover, .log-header .icon-button:focused {
-    -fx-background-color: #314360;
+    -fx-background-color: -ed-accent-selected;
     -fx-border-color: transparent;
 }
+
 .log-list, .log-list .list-cell {
     -fx-background-color: transparent;
     -fx-background-insets: 0;
     -fx-border-color: transparent;
-    -fx-padding: 0;
 }
 
 .log-list {
-    -fx-padding: 5 0 2 0;
+    -fx-border-color: -ed-border-light transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 5 0;
 }
 .log-list .list-cell {
     -fx-min-height: 26;
     -fx-pref-height: 26;
-    -fx-padding: 0 20;
+    -fx-padding: 0 18;
 }
-.log-list .list-cell:filled:hover { -fx-background-color: #1a2943; }
-.log-list .list-cell:filled:selected { -fx-background-color: #2a4166; }
-.log-list .scroll-bar .thumb { -fx-background-color: #415372; }
+.log-list .list-cell:filled:hover { -fx-background-color: -ed-hover; }
+.log-list .list-cell:filled:selected { -fx-background-color: -ed-accent-selected; }
 .log-time, .log-level, .log-message {
     -fx-font-family: "JetBrains Mono";
     -fx-font-size: 12px;
 }
-.log-time, .log-list .empty-state-hint { -fx-text-fill: #8d9fbb; }
-.log-level { -fx-text-fill: #78b2ff; -fx-font-weight: bold; }
-.log-message, .log-list .empty-state-title { -fx-text-fill: #d6e0f1; }
-.cell-log-error .log-level, .cell-log-error .log-message { -fx-text-fill: #ff9699; }
-.cell-log-warn .log-level, .cell-log-warn .log-message { -fx-text-fill: #f8c57a; }
+.log-time { -fx-text-fill: -ed-text-secondary; }
+.log-message { -fx-text-fill: -ed-text; }
+.log-level {
+    -fx-font-family: "JetBrains Mono Bold";
+    -fx-font-size: 11;
+    -fx-text-fill: -ed-accent-pressed;
+    -fx-background-color: -ed-accent-selected;
+    -fx-background-radius: 4;
+    -fx-alignment: center;
+    -fx-padding: 1 5;
+}
+.cell-log-error .log-level { -fx-background-color: #FCEAE8; }
+.cell-log-warn .log-level { -fx-background-color: #FEF2D9; }
+.cell-log-error .log-level, .cell-log-error .log-message { -fx-text-fill: -ed-error; }
+.cell-log-warn .log-level, .cell-log-warn .log-message { -fx-text-fill: -ed-warning; }
 
 .title-bar {
     -fx-min-height: 56;
     -fx-pref-height: 56;
     -fx-max-height: 56;
-    -fx-background-color: #141e32;
+    -fx-background-color: -ed-surface;
+    -fx-border-color: transparent transparent -ed-border transparent;
+    -fx-border-width: 0 0 1 0;
 }
 
 .app-logo {
@@ -725,51 +734,49 @@
     -fx-font-family: "Inter";
     -fx-font-size: 16px;
     -fx-font-weight: bold;
-    -fx-text-fill: white;
+    -fx-text-fill: -ed-text;
     -fx-padding: 0 10 0 2;
 }
 
 .title-separator {
-    -fx-background-color: #364258;
+    -fx-background-color: -ed-border;
     -fx-min-width: 1;
     -fx-max-width: 1;
     -fx-min-height: 22;
     -fx-max-height: 22;
 }
 
-.menu-bar {
+/* Scope top-level labels to their buttons. JavaFX popups inherit the menu bar as a CSS ancestor. */
+.menu-bar,
+.menu-bar > .container > .menu-button {
     -fx-background-color: transparent;
     -fx-padding: 0;
 }
 
-.menu-bar .menu {
-    -fx-background-color: transparent;
-    -fx-padding: 0;
-}
-
-.menu-bar .menu .label {
-    -fx-font-size: 12px;
-    -fx-text-fill: #c9d3e5;
+.menu-bar > .container > .menu-button > .label {
+    -fx-font-size: 13;
+    -fx-text-fill: -ed-text;
     -fx-padding: 6 10;
 }
 
-.menu-bar .menu:hover,
-.menu-bar .menu:showing,
+.menu-bar > .container > .menu-button:hover,
+.menu-bar > .container > .menu-button:focused,
+.menu-bar > .container > .menu-button:showing,
 .title-bar .button:hover,
 .title-bar .button:focused {
-    -fx-background-color: #2a374e;
+    -fx-background-color: -ed-accent-selected;
     -fx-border-color: transparent;
     -fx-background-radius: 6;
 }
 
-.menu-bar .menu .arrow-button, .menu-bar .menu .arrow {
-    -fx-padding: 0;
+.menu-bar > .container > .menu-button:showing > .label {
+    -fx-text-fill: -ed-accent-pressed;
 }
 
 .title-bar .button {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-text-fill: #dce4f5;
+    -fx-text-fill: -ed-text;
     -fx-font-size: 12;
     -fx-graphic-text-gap: 5;
     -fx-min-height: 32;
@@ -777,31 +784,36 @@
     -fx-effect: none;
 }
 
-.title-bar .button SVGPath { -fx-stroke: #c6d2e8; }
-.title-bar .button.close:hover { -fx-background-color: #cb3b4c; }
+.title-bar .button SVGPath { -fx-stroke: -ed-text-secondary; }
+.title-bar .button.close:hover { -fx-background-color: -ed-error; }
 .title-bar .button.close:hover SVGPath { -fx-stroke: white; }
 
-.context-menu,
-.menu-item {
-    -fx-background-color: -ed-surface;
+.context-menu .menu-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 5;
+    -fx-padding: 7 12 7 9;
+    -fx-min-width: 152;
 }
 
-.context-menu {
-    -fx-border-color: -ed-border;
-    -fx-border-radius: 5px;
-    -fx-background-radius: 5px;
-    -fx-padding: 4px;
-    -fx-effect: dropshadow(gaussian, rgba(23, 36, 46, 0.16), 12, 0, 0, 4);
+.context-menu .menu-item > .label {
+    -fx-font-size: 13;
+    -fx-text-fill: -ed-text;
+    -fx-padding: 0 6 0 0;
 }
 
-.menu-item {
-    -fx-background-radius: 4px;
-    -fx-padding: 6px 10px 6px 10px;
+.context-menu .menu-item > .graphic-container { -fx-padding: 0 9 0 0; }
+.context-menu .menu-item SVGPath { -fx-stroke: -ed-text-secondary; }
+.context-menu .menu-item:hover,
+.context-menu .menu-item:focused {
+    -fx-background-color: -ed-accent-selected;
 }
-
-.menu-item:hover,
-.menu-item:focused {
-    -fx-background-color: -ed-hover;
+.context-menu .menu-item:hover > .label,
+.context-menu .menu-item:focused > .label {
+    -fx-text-fill: -ed-accent-pressed;
+}
+.context-menu .menu-item:hover SVGPath,
+.context-menu .menu-item:focused SVGPath {
+    -fx-stroke: -ed-accent-pressed;
 }
 
 .window-button {
@@ -836,44 +848,38 @@
     -fx-stroke: white;
 }
 
-.title-bar .combo-box.repo-switcher {
-    -fx-background-color: #212e45;
-    -fx-border-color: #36435a;
-    -fx-pref-height: 32;
-    -fx-border-width: 1;
+.title-bar .repo-switcher {
     -fx-min-width: 120;
     -fx-padding: 0;
+    -fx-background-color: -ed-surface-secondary;
 }
 
-.title-bar .combo-box.repo-switcher:hover,
-.title-bar .combo-box.repo-switcher:focused {
-    -fx-background-color: #2b3952;
-    -fx-border-color: #6284c5;
+.title-bar .repo-switcher:focused,
+.title-bar .repo-switcher:showing {
+    -fx-background-color: -ed-surface;
+    -fx-border-color: -ed-accent;
 }
 
 .title-bar .repo-switcher > .list-cell {
-    -fx-font-family: "Inter";
-    -fx-text-fill: #f4f7ff;
-    -fx-font-weight: bold;
+    -fx-font-family: "Inter Medium";
+    -fx-text-fill: -ed-text;
     -fx-padding: 0 4 0 12;
 }
 
-.title-bar .repo-switcher .arrow { -fx-background-color: #b9c8e1; }
-
 .title-bar .repo-branch {
-    -fx-background-color: #22355b;
-    -fx-text-fill: #acc9ff;
+    -fx-background-color: -ed-accent-selected;
+    -fx-text-fill: -ed-accent-pressed;
     -fx-font-family: "JetBrains Mono";
     -fx-font-size: 11;
     -fx-padding: 3 9 3 5;
     -fx-graphic-text-gap: 2;
     -fx-background-radius: 6;
 }
-.repo-branch SVGPath { -fx-stroke: #8db3ff; }
+.repo-branch SVGPath { -fx-stroke: -ed-accent-hover; }
 
 .repo-path {
     -fx-font-family: "JetBrains Mono";
-    -fx-text-fill: #9faec6;
+    -fx-text-fill: -ed-text-secondary;
     -fx-font-size: 11px;
 }
 
@@ -1373,7 +1379,6 @@
     -fx-font-family: "Noto Sans SC";
 }
 .root:zh .file-tabs .tab .count-badge { -fx-font-family: "Inter SemiBold"; -fx-font-size: 11; }
-.log-level { -fx-font-family: "JetBrains Mono Bold"; -fx-font-weight: normal; }
 
 .welcome-header { -fx-padding: 0 14 0 24; }
 .welcome-title { -fx-font-family: "Inter Bold"; -fx-font-size: 22; }

@@ -120,13 +120,13 @@ public class EasyMenuPan {
 
         // 刷新菜单
         Menu fileMenu = new Menu(Messages.get("menu.file"));
-        MenuItem refreshItem = new MenuItem(Messages.get("common.refresh"));
+        MenuItem refreshItem = new MenuItem(Messages.get("common.refresh"), EasyIcons.refresh());
         refreshItem.setOnAction(e -> {
             fireRefreshEvent();
         });
         fileMenu.getItems().add(refreshItem);
 
-        MenuItem backupItem = new MenuItem(Messages.get("menu.file.backup"));
+        MenuItem backupItem = new MenuItem(Messages.get("menu.file.backup"), EasyIcons.history());
         backupItem.setOnAction(e -> {
             com.easy.deploy.ui.component.menu.backup.EasyBackupMenu backupMenu =
                 new com.easy.deploy.ui.component.menu.backup.EasyBackupMenu(ownerStage);
@@ -136,9 +136,9 @@ public class EasyMenuPan {
 
         // 创建设置菜单
         Menu settingsMenu = new Menu(Messages.get("menu.settings"));
-        MenuItem preferencesItem = new MenuItem(Messages.get("menu.settings.repo"));
-        MenuItem ideaSettingItem = new MenuItem(Messages.get("menu.settings.idea"));
-        MenuItem hostSettingItem = new MenuItem(Messages.get("menu.settings.host"));
+        MenuItem preferencesItem = new MenuItem(Messages.get("menu.settings.repo"), EasyIcons.branch());
+        MenuItem ideaSettingItem = new MenuItem(Messages.get("menu.settings.idea"), EasyIcons.sliders());
+        MenuItem hostSettingItem = new MenuItem(Messages.get("menu.settings.host"), EasyIcons.server());
         // 通过Spring Context Util获取RepoCredentialDAO实例
         com.easy.deploy.core.reader.manager.db.RepoCredentialDAO repoCredentialDAO = null;
         try {
@@ -156,12 +156,12 @@ public class EasyMenuPan {
         this.easyIdeaSettingMenu = new EasyIdeaSettingMenu(ownerStage);
 
         // 创建仓库密码设置菜单项
-        MenuItem credentialSettingItem = new MenuItem(Messages.get("menu.settings.credential"));
+        MenuItem credentialSettingItem = new MenuItem(Messages.get("menu.settings.credential"), EasyIcons.key());
         // 分支管理菜单事件
         preferencesItem.setOnAction(e -> popupRepoSettingMenu());
         ideaSettingItem.setOnAction(e -> popupIdeaSettingMenu());
         credentialSettingItem.setOnAction(e -> popupRepoCredentialSettingMenu());
-        MenuItem languageItem = new MenuItem(Messages.get("menu.settings.language"));
+        MenuItem languageItem = new MenuItem(Messages.get("menu.settings.language"), EasyIcons.globe());
         languageItem.setOnAction(e -> showLanguageDialog());
         settingsMenu.getItems().addAll(preferencesItem, hostSettingItem, ideaSettingItem, credentialSettingItem, languageItem);
 
@@ -172,7 +172,7 @@ public class EasyMenuPan {
 
         // 创建帮助菜单
         Menu helpMenu = new Menu(Messages.get("menu.help"));
-        MenuItem aboutItem = new MenuItem(Messages.get("menu.help.about"));
+        MenuItem aboutItem = new MenuItem(Messages.get("menu.help.about"), EasyIcons.info());
         aboutItem.setOnAction(e -> showAboutDialog());
         helpMenu.getItems().add(aboutItem);
 
@@ -235,16 +235,28 @@ public class EasyMenuPan {
         HBox.setMargin(titleSeparator, new Insets(0, 8, 0, 8));
         javafx.scene.shape.SVGPath branchIcon = com.easy.deploy.ui.component.common.EasyIcons.branch();
 
-        repoSwitcher.getBranchLabel().setGraphic(branchIcon);
-        repoSwitcher.getBranchLabel().setMaxWidth(175);
-        HBox.setMargin(repoSwitcher.getBranchLabel(), new Insets(0, 0, 0, 10));
+        // Let repository details shrink first so menu names and actions stay readable.
+        titleLabel.setMinWidth(Region.USE_PREF_SIZE);
+        menuBar.setMinWidth(Region.USE_PREF_SIZE);
+        backups.setMinWidth(Region.USE_PREF_SIZE);
+        refreshButton.setMinWidth(Region.USE_PREF_SIZE);
+        Label branch = repoSwitcher.getBranchLabel();
+        branch.setGraphic(branchIcon);
+        branch.setMinWidth(0);
+        branch.setMaxWidth(300);
+        branch.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
+        Tooltip branchTooltip = new Tooltip();
+        branchTooltip.textProperty().bind(branch.textProperty());
+        branch.setTooltip(branchTooltip);
+        HBox.setMargin(branch, new Insets(0, 0, 0, 10));
+        repoLabel.setMinWidth(0);
         repoLabel.setMaxWidth(310);
         repoLabel.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
-        repoSwitcher.getBranchLabel().getStyleClass().addAll("tag", "branch");
+        branch.getStyleClass().addAll("tag", "branch");
         HBox.setMargin(repoLabel, new Insets(0, 0, 0, 12));
         HBox.setMargin(refreshButton, new Insets(0, 8, 0, 0));
         customTitleBar.getChildren().addAll(logo, titleLabel, menuBar, titleSeparator,
-                repoSwitcher.getComboBox(), repoSwitcher.getBranchLabel(), repoLabel, spacer,
+                repoSwitcher.getComboBox(), branch, repoLabel, spacer,
                 backups, refreshButton, this.minimizeButton, maximizeButton, closeButton);
         return customTitleBar;
     }
