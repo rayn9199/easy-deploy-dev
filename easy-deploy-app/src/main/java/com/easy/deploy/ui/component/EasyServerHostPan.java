@@ -8,8 +8,8 @@ import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
-import com.easy.deploy.ui.component.common.EasyTableStyles;
 import com.easy.deploy.util.SpringContextUtil;
+import com.easy.deploy.ui.component.common.CheckedRow;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
@@ -23,8 +23,11 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.CheckBoxTableCell;
 import javafx.scene.control.cell.PropertyValueFactory;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.control.TableRow;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.VBox;
 
 import java.util.ArrayList;
@@ -51,6 +54,7 @@ public class EasyServerHostPan {
     private String displayedEnv;
     private boolean updatingSelection;
     private boolean updatingEnvironment;
+    private Runnable onSelectionChanged = () -> { };
     private Runnable manageHostsAction = () -> { };
 
     public EasyServerHostPan() {
@@ -80,8 +84,24 @@ public class EasyServerHostPan {
         tableView = new TableView<>();
         tableView.setItems(obsHostList);
         tableView.setEditable(true);
-        tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
-        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        tableView.setRowFactory(view -> {
+            TableRow<HostServerConfig> row = new CheckedRow<>(host ->
+                    selectionProperties.get(stableHostId(host)));
+            row.setOnMouseClicked(event -> {
+                if (!row.isEmpty() && event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1
+                        && !isCheckboxClick(event.getPickResult().getIntersectedNode())) {
+                    toggle(row.getItem());
+                }
+            });
+            return row;
+        });
+        tableView.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.SPACE && event.getTarget() == tableView) {
+                toggle(tableView.getFocusModel().getFocusedItem());
+                event.consume();
+            }
+        });
+        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
 
         TableColumn<HostServerConfig, Boolean> selectColumn = new TableColumn<>("");
         selectColumn.setCellValueFactory(cellData -> selectionProperties.get(stableHostId(cellData.getValue())));
@@ -92,9 +112,10 @@ public class EasyServerHostPan {
         });
         selectColumn.setEditable(true);
         selectColumn.setSortable(false);
-        selectColumn.setPrefWidth(56);
-        selectColumn.setMinWidth(56);
-        selectColumn.setMaxWidth(56);
+        selectColumn.getStyleClass().add("check-column");
+        selectColumn.setMinWidth(46);
+        selectColumn.setMaxWidth(46);
+        selectColumn.setReorderable(false);
 
         TableColumn<HostServerConfig, String> displayNameColumn = new TableColumn<>(Messages.get("main.serverNameAddress"));
         displayNameColumn.setCellValueFactory(new PropertyValueFactory<>("displayName"));
@@ -111,11 +132,14 @@ public class EasyServerHostPan {
                 HostServerConfig host = getTableView().getItems().get(getIndex());
                 Label name = new Label(displayName(host));
                 name.getStyleClass().add("server-name");
-                Label address = new Label(hostAddress(host));
+                String endpoint = hostAddress(host);
+                Label address = new Label(endpoint);
+                setTooltip(new Tooltip(name.getText() + "\n" + endpoint));
                 address.getStyleClass().add("server-address");
                 VBox content = new VBox(2, name, address);
                 content.setAlignment(Pos.CENTER_LEFT);
                 setText(null);
+                content.prefWidthProperty().bind(widthProperty().subtract(20));
                 setGraphic(content);
             }
         });
@@ -142,10 +166,26 @@ public class EasyServerHostPan {
             }
         });
 
-        tableView.getColumns().setAll(selectColumn, displayNameColumn, channelColumn);
+        tableView.getColumns().setAll(List.of(selectColumn, displayNameColumn, channelColumn));
         selectionSummaryLabel.getStyleClass().add("server-selection-summary");
         refresh();
     }
+
+    private static boolean isCheckboxClick(javafx.scene.Node node) {
+        while (node != null && !(node instanceof TableRow<?>)) {
+            if (node instanceof CheckBox) return true;
+            node = node.getParent();
+        }
+        return false;
+    }
+
+    private void toggle(HostServerConfig host) {
+        if (host == null) return;
+        BooleanProperty checked = selectionProperties.get(stableHostId(host));
+        checked.set(!checked.get());
+    }
+
+    public void setOnSelectionChanged(Runnable action) { onSelectionChanged = action; }
 
     public void refresh() {
         configRegistry.refresh();
@@ -182,7 +222,6 @@ public class EasyServerHostPan {
         updatingSelection = true;
         try {
             selectionProperties.clear();
-            obsHostList.setAll(hosts);
             for (HostServerConfig host : hosts) {
                 String hostId = stableHostId(host);
                 BooleanProperty selected = new SimpleBooleanProperty(selectedIds.contains(hostId));
@@ -199,6 +238,8 @@ public class EasyServerHostPan {
                 });
                 selectionProperties.put(hostId, selected);
             }
+            obsHostList.setAll(hosts);
+            tableView.refresh();
         } finally {
             updatingSelection = false;
         }
@@ -265,17 +306,16 @@ public class EasyServerHostPan {
             summary += Messages.get("main.selectedServersRemoved", removedSelections);
         }
         selectionSummaryLabel.setText(summary);
+        onSelectionChanged.run();
     }
 
     private void updateEmptyPlaceholder() {
-        if (displayedEnv == null) {
-            tableView.setPlaceholder(new Label(Messages.get("main.noEnvironmentSelected")));
-            return;
-        }
-        Label emptyLabel = new Label(Messages.get("main.noServersInEnvironment"));
+        Label emptyLabel = new Label(Messages.get(displayedEnv == null
+                ? "main.noEnvironmentSelected" : "main.noServersInEnvironment"));
         Button addButton = new Button(Messages.get("main.configureServers"));
+        addButton.getStyleClass().add("link-button");
         addButton.setOnAction(event -> manageHostsAction.run());
-        VBox placeholder = new VBox(10, emptyLabel, addButton);
+        VBox placeholder = new VBox(4, emptyLabel, addButton);
         placeholder.setAlignment(Pos.CENTER);
         tableView.setPlaceholder(placeholder);
     }
@@ -331,12 +371,13 @@ public class EasyServerHostPan {
     }
 
     static String hostAddress(HostServerConfig host) {
+        if (host.isAgentChannel()) return host.getAgentId();
         return host.getIp() + ':' + host.getPort();
     }
 
     static String displayName(HostServerConfig host) {
-        return host.getDisplayName() == null || host.getDisplayName().isBlank()
-                ? host.getUsername() + '@' + hostAddress(host) : host.getDisplayName();
+        if (host.getDisplayName() != null && !host.getDisplayName().isBlank()) return host.getDisplayName();
+        return host.isAgentChannel() ? host.getAgentId() : host.getUsername() + '@' + hostAddress(host);
     }
 
     private static final class EasyHostSettingMenuAccess {

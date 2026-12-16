@@ -12,16 +12,8 @@ import com.easy.deploy.core.repo.bean.LocalRepoInfo;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
-import javafx.scene.control.ListView;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
-import javafx.util.Callback;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.sql.SQLException;
-import java.util.Collection;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -29,11 +21,8 @@ import java.util.function.Consumer;
  * 标题栏的仓库切换下拉框（含当前仓库路径标签）
  */
 class RepoSwitcher {
-    private static final Logger log = LoggerFactory.getLogger(RepoSwitcher.class);
-
-    private static final String REPO_SETTING_DIVIDER_LINE = "----------------";
-
-    private static final String CHECKBOX_REPO_SETTING = Messages.get("menu.settings.repo");
+    private final LocalRepoInfo settings = new LocalRepoInfo(Messages.get("menu.settings.repo"));
+    private boolean updating;
 
     private final ConfigRegistry configRegistry;
     private final MultiRepoManager multiRepoManager;
@@ -58,158 +47,39 @@ class RepoSwitcher {
 
         branchLabel = new Label();
         branchLabel.getStyleClass().add("repo-branch");
+        branchLabel.visibleProperty().bind(branchLabel.textProperty().isNotEmpty());
+        branchLabel.managedProperty().bind(branchLabel.visibleProperty());
 
-        // 标题栏切换仓库：扁平样式，品牌色文字
         repoNameComboBox = new ComboBox<>();
-        repoNameComboBox.setMinWidth(100);
-        repoNameComboBox.setPrefWidth(136);
-        repoNameComboBox.setMaxWidth(200);
-        repoNameComboBox.setEditable(false); // 设置为可编辑，用户也可以输入自定义仓库名称
+        repoNameComboBox.setPrefWidth(204);
         repoNameComboBox.getStyleClass().add("repo-switcher");
-        repoNameComboBox.setCellFactory(new Callback<ListView<LocalRepoInfo>, ListCell<LocalRepoInfo>>() {
+        repoNameComboBox.setPromptText(Messages.get("menu.settings.repo"));
+        repoNameComboBox.setCellFactory(list -> new ListCell<>() {
             @Override
-            public ListCell<LocalRepoInfo> call(ListView<LocalRepoInfo> param) {
-                return new ListCell<LocalRepoInfo>() {
-                    @Override
-                    protected void updateItem(LocalRepoInfo localRepo, boolean empty) {
-                        super.updateItem(localRepo, empty);
-                        String repoName = null;
-                        if (localRepo != null) {
-                            repoName = localRepo.getRepoName();
-                        }
-                        if (empty || repoName == null) {
-                            setText(null);
-                            setGraphic(null);
-                        } else {
-                            setText(localRepo.getRepoInfo());
-                            setId(repoName);
-                            setStyle("");  // 恢复默认样式
-                            setDisable(false);
-                        }
-                        if (localRepo != null && localRepo.isEnd()) {  // 如果是分组标题
-                            setStyle(getStyle() + ";-fx-border-color: #ddd;-fx-border-width: 0 0 1 0");
-                        }
-                        setStyle(getStyle() + ";-fx-text-fill: #242426;");
-                        if (isSelected()) {
-                            setStyle(getStyle() + ";-fx-background-color: transparent");
-                            setText("* " + getText());
-                        }
-                        setOnMouseEntered(event -> {
-                            // 鼠标移出后恢复原样
-                            if (!isSelected()) {
-                                setStyle("-fx-background-color: rgba(208,232,252,0.4);-fx-text-fill: #242426;");
-                            } else {
-                                setStyle("-fx-background-color: rgb(204,231,254);-fx-border-color:rgb(133,193,245);-fx-text-fill: #242426;");
-                            }
-                            Object source = event.getSource();
-                            log.debug(Messages.log("menu.log.mouseEntered"), source);
-                            LocalRepoInfo repo = null;
-                            if (source instanceof LocalRepoInfo) {
-                                repo = (LocalRepoInfo) source;
-                                log.debug(Messages.log("menu.log.repoIsEnd"), repo.isEnd());
-                            }
-                            if (repo != null && repo.isEnd()) {  // 如果是分组标题
-                                setStyle(getStyle() + ";-fx-border-width: 0 0 1 0");
-                            }
-
-                        });
-
-                        setOnMouseExited(event -> {
-                            if (!isSelected()) {
-                                setStyle("-fx-background-color:transparent;-fx-text-fill: #242426;");
-                            } else {
-                                setStyle("-fx-background-color: rgb(204,231,254);-fx-text-fill: #242426;");
-                            }
-                            Object source = event.getSource();
-                            log.debug(Messages.log("menu.log.mouseExited"), source);
-                            LocalRepoInfo repo = null;
-                            if (source instanceof LocalRepoInfo) {
-                                repo = (LocalRepoInfo) source;
-                                log.debug(Messages.log("menu.log.repoIsEnd"), repo.isEnd());
-                            }
-                            if (repo != null && repo.isEnd()) {  // 如果是分组标题
-                                setStyle(getStyle() + ";-fx-border-width: 0 0 1 0");
-                            }
-                        });
-
-
-                        //                setOnMouseClicked(event -> {
-                        //                    if (isSelected()) {
-                        //                        TableView.TableViewSelectionModel<CommitLogFile> selectionModelOnClick = tableView.getSelectionModel();
-                        //                        selectionModelOnClick.clearSelection(getIndex());
-                        //                    }
-                        //                });
-
-                        selectedProperty().addListener((obs, wasSelected, isNowSelected) -> {
-                            if (isNowSelected) {
-                                setStyle("-fx-background-color: rgb(204,231,254);");
-                            } else {
-                                setStyle("-fx-background-color:transparent;");
-                            }
-                        });
-                    }
-                    @Override
-                    protected void layoutChildren() {
-                        super.layoutChildren();
-                        if (getGraphic() instanceof VBox) {
-                            VBox groupContainer = (VBox) getGraphic();
-                            for (int i = 0; i < groupContainer.getChildren().size(); i++) {
-                                if (groupContainer.getChildren().get(i) instanceof Region) {
-                                    Region separator = (Region) groupContainer.getChildren().get(i);
-                                    separator.setPrefWidth(getWidth()); // 减去左右内边距
-                                }
-                            }
-                        }
-                    }
-                };
+            protected void updateItem(LocalRepoInfo repo, boolean empty) {
+                super.updateItem(repo, empty);
+                setText(empty || repo == null ? null : repo.getRepoInfo());
+                setGraphic(!empty && repo == settings ? com.easy.deploy.ui.component.common.EasyIcons.sliders() : null);
             }
         });
-
-        repoNameComboBox.setButtonCell(new ListCell<LocalRepoInfo>(){
+        repoNameComboBox.setButtonCell(new ListCell<>() {
             @Override
-            protected void updateItem(LocalRepoInfo localRepo, boolean empty) {
-                super.updateItem(localRepo, empty);
-                String localRepoName = null;
-                if (localRepo != null) {
-                    localRepoName = localRepo.getRepoName();
-                }
-                if (localRepoName == null) {
-                    localRepoName = getId();
-                }
-                if (localRepoName == null || localRepoName.startsWith("---")) {
-                    setText("----------");
-                } else if (!CHECKBOX_REPO_SETTING.equals(localRepoName)) {
-                    if (localRepo == null) {
-                        setText(localRepoName);
-                        setId(localRepoName);
-                    } else {
-                        setText(localRepo.getRepoName());
-                        setId(localRepo.getRepoName());
-                    }
-
-                }
+            protected void updateItem(LocalRepoInfo repo, boolean empty) {
+                super.updateItem(repo, empty);
+                setText(empty || repo == null ? Messages.get("menu.settings.repo") : repo.getRepoName());
             }
         });
-
-        repoNameComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
-            String newRepoName;
-            if (newValue == null) {
-                return;
-            }
-            newRepoName = newValue.getRepoName();
-            if (oldValue != null) {
-                String oldRepoName = oldValue.getRepoName();
-                if (newRepoName == null) {
-                    newRepoName = oldRepoName;
+        repoNameComboBox.setOnAction(event -> {
+            LocalRepoInfo selected = repoNameComboBox.getValue();
+            if (updating || selected == null) return;
+            if (selected == settings) {
+                resetRepoList(multiRepoManager.getCurrentRepo());
+                javafx.application.Platform.runLater(repoSettingsCallback);
+            } else {
+                MultiRepositoryConfig repo = configRegistry.getRepoConfigMap().get(selected.getRepoName());
+                if (repo != null && !Objects.equals(repo, multiRepoManager.getCurrentRepo())) {
+                    changeRepo(repo);
                 }
-            }
-            if (CHECKBOX_REPO_SETTING.equals(newRepoName) && oldValue != null) {
-                repoSettingsCallback.run();
-                repoNameComboBox.getSelectionModel().select(oldValue);
-            } else if (oldValue == null || (!CHECKBOX_REPO_SETTING.equals(oldValue.getRepoName()) && !Objects.equals(newValue, oldValue))) {
-                Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
-                MultiRepositoryConfig multiRepositoryConfig = repoConfigMap.get(newRepoName);
-                changeRepo(multiRepositoryConfig);
             }
         });
     }
@@ -229,54 +99,29 @@ class RepoSwitcher {
     public void setRepoText(String text) {
         // 添加窗口标题
         repoLabel.setText(text);
+        repoNameComboBox.setTooltip(text.isBlank() ? null : new javafx.scene.control.Tooltip(text));
     }
 
     /**
      * 切换仓库
      */
     void resetRepoList(MultiRepositoryConfig currentRepo) {
-        Map<String, MultiRepositoryConfig> repoConfigMap = configRegistry.getRepoConfigMap();
-        Collection<MultiRepositoryConfig> multiRepositoryConfigs = repoConfigMap.values();
-
-        LocalRepoInfo[] gitArr = multiRepositoryConfigs.stream().filter(
-                config -> EasyRepoConstant.REPO_TYPE_GIT.equals(config.getType())
-        ).map(config -> {
-            String type = config.getType();
-            String path = config.getRepositoryConfig().getLocalRepoRoot();
-            return getLocalRepoInfo(type, path);
-        }).filter(config -> config.getRepoName() != null).toArray(LocalRepoInfo[]::new);
-        LocalRepoInfo[] svnArr = multiRepositoryConfigs.stream().filter(
-                config -> EasyRepoConstant.REPO_TYPE_SVN.equals(config.getType())
-        ).map(config -> {
-            String type = config.getType();
-            String path = config.getRepositoryConfig().getLocalRepoRoot();
-            return getLocalRepoInfo(type, path);
-        }).filter(config -> config.getRepoName() != null).toArray(LocalRepoInfo[]::new);
-//        repoNameComboBox.getItems().setAll();
-        boolean gitExists = false;
-        if (gitArr.length > 0) {
-            gitArr[gitArr.length - 1].setEnd(true);
-//            repoNameComboBox.getItems().setAll(new LocalRepoInfo("------ Git仓库 ------"));
-            repoNameComboBox.getItems().setAll(gitArr); // 添加Git仓库
-            gitExists = true;
+        updating = true;
+        try {
+            var choices = configRegistry.getRepoConfigMap().values().stream()
+                    .sorted(java.util.Comparator.comparing(MultiRepositoryConfig::getType)
+                            .thenComparing(MultiRepositoryConfig::getRepo))
+                    .map(repo -> new LocalRepoInfo(repo.getRepo(),
+                            getLocalRepoInfo(repo.getType(), repo.getRepositoryConfig().getLocalRepoRoot()).getBranchName()))
+                    .toList();
+            repoNameComboBox.getItems().setAll(choices);
+            repoNameComboBox.getItems().add(settings);
+            repoNameComboBox.setValue(currentRepo == null ? null : new LocalRepoInfo(currentRepo.getRepo()));
+            setRepoText(currentRepo == null ? "" : currentRepo.getRepositoryConfig().getLocalRepoRoot());
+            updateBranchLabel(currentRepo);
+        } finally {
+            updating = false;
         }
-        if (svnArr.length > 0) {
-            svnArr[svnArr.length - 1].setEnd(true);
-            if (gitExists) {
-                repoNameComboBox.getItems().addAll(svnArr); // 添加Git仓库
-            } else {
-                repoNameComboBox.getItems().setAll(svnArr); // 添加Git仓库
-            }
-
-        }
-
-//        repoNameComboBox.getItems().add(new LocalRepoInfo(REPO_SETTING_DIVIDER_LINE));
-        repoNameComboBox.getItems().add(new LocalRepoInfo(CHECKBOX_REPO_SETTING));
-        if (currentRepo != null) {
-            repoNameComboBox.setValue(new LocalRepoInfo(currentRepo.getRepo()));
-            setRepoText(currentRepo.getRepositoryConfig().getLocalRepoRoot());
-        }
-        updateBranchLabel(currentRepo);
     }
 
     /**
@@ -305,7 +150,6 @@ class RepoSwitcher {
 
     private void changeRepo(MultiRepositoryConfig anotherRepo) {
         if (anotherRepo != null) {
-            repoNameComboBox.setValue(new LocalRepoInfo(anotherRepo.getRepo()));
             setRepoText(anotherRepo.getRepositoryConfig().getLocalRepoRoot());
             try {
                 multiRepoManager.switchTo(anotherRepo);

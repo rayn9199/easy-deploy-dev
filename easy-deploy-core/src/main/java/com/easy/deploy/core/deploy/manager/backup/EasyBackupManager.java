@@ -104,13 +104,15 @@ public class EasyBackupManager {
         synchronized (this) {
             try {
                 long time = Calendar.getInstance().getTime().getTime();
-                String sql = "INSERT INTO easy_backup_task(host_ip, host_port, host_username, backup_time) VALUES (?, ?, ?, ?)";
+                String operatorUsername = LocalUserResolver.resolve("unknown");
+                String sql = "INSERT INTO easy_backup_task(host_ip, host_port, host_username, operator_username, backup_time) VALUES (?, ?, ?, ?, ?) ";
                 return dbManager.getJdbcTemplate().execute((org.springframework.jdbc.core.ConnectionCallback<String>) con -> {
                     try (java.sql.PreparedStatement ps = con.prepareStatement(sql, java.sql.Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, hostIp);
                         ps.setString(2, hostPort);
                         ps.setString(3, hostUsername);
-                        ps.setString(4, String.valueOf(time));
+                        ps.setString(4, operatorUsername);
+                        ps.setString(5, String.valueOf(time));
                         ps.executeUpdate();
                         try (java.sql.ResultSet rs = ps.getGeneratedKeys()) {
                             return rs.next() ? rs.getString(1) : null;
@@ -156,22 +158,22 @@ public class EasyBackupManager {
     }
 
     /**
-     * 根据用户名查询备份记录
-     * @param username 用户名，如果为null则查询所有用户的记录
+     * 根据本机操作人查询备份记录
+     * @param operatorUsername 本机操作人，如果为null则查询所有操作人的记录
      */
-    public List<EasyBackupTask> queryTaskInfoByUser(String username) {
+    public List<EasyBackupTask> queryTaskInfoByUser(String operatorUsername) {
         ensureDbManagerInitialized();
         List<EasyBackupTask> backupList = new ArrayList<>();
-        boolean filterByUser = username != null && !username.isEmpty();
+        boolean filterByUser = operatorUsername != null && !operatorUsername.isEmpty();
         String querySql = "select t.id, t.backup_time task_backup_time, t.host_ip, t.host_port, t.host_username, h.display_name," +
                 "       f.abs_source_path, f.abs_backup_path, f.backup_time file_backup_time, f.is_new  from easy_backup_task t" +
                 "    left join easy_backup_file_list f on t.id = f.task_id" +
                 "    left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username" +
-                (filterByUser ? "    where t.host_username = ?" : "") +
+                (filterByUser ? "    where t.operator_username = ?" : "") +
                 "    order by t.id desc,f.backup_time desc";
         try {
             List<Map<String, Object>> results = filterByUser
-                    ? dbManager.query(querySql, username)
+                    ? dbManager.query(querySql, operatorUsername)
                     : dbManager.query(querySql, new Object[]{});
             EasyBackupTask task = null;
             for (Map<String, Object> row : results) {

@@ -8,6 +8,7 @@ import com.easy.deploy.core.reader.init.EasyDatabaseInit;
 import com.easy.deploy.core.reader.manager.db.DBManager;
 import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.core.support.EmbeddedSshServer;
+import com.easy.deploy.core.util.LocalUserResolver;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -23,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 备份/回滚集成测试：整任务与部分回滚、新增文件回滚删除、保留策略清理、按用户过滤。
+ * 备份/回滚集成测试：整任务与部分回滚、新增文件回滚删除、保留策略清理、按操作人过滤。
  */
 class EasyBackupManagerTest {
 
@@ -163,15 +164,28 @@ class EasyBackupManagerTest {
     }
 
     @Test
-    void queryTaskInfoByUserFiltersByUsername() {
-        newTask("alice", System.currentTimeMillis());
-        newTask("bob", System.currentTimeMillis());
+    void createBackupTaskStoresLocalOperator() {
+        String taskId = newTask("root", System.currentTimeMillis());
+
+        String operator = dbManager.getJdbcTemplate().queryForObject(
+                "SELECT operator_username FROM easy_backup_task WHERE id=?", String.class, taskId);
+
+        assertEquals(LocalUserResolver.resolve("unknown"), operator);
+    }
+
+    @Test
+    void queryTaskInfoByUserFiltersByOperatorUsername() {
+        String aliceTaskId = newTask("root", System.currentTimeMillis());
+        String bobTaskId = newTask("root", System.currentTimeMillis());
+        dbManager.updateWithParams("UPDATE easy_backup_task SET operator_username=? WHERE id=?", "alice", aliceTaskId);
+        dbManager.updateWithParams("UPDATE easy_backup_task SET operator_username=? WHERE id=?", "bob", bobTaskId);
 
         List<EasyBackupTask> aliceTasks = backupManager.queryTaskInfoByUser("alice");
         List<EasyBackupTask> allTasks = backupManager.queryTaskInfoByUser(null);
 
         assertEquals(1, aliceTasks.size());
-        assertEquals("alice", aliceTasks.get(0).getHostInfo().getUsername());
+        assertEquals(aliceTaskId, aliceTasks.get(0).getTaskId());
+        assertEquals("root", aliceTasks.get(0).getHostInfo().getUsername());
         assertTrue(allTasks.size() >= 2);
     }
 }

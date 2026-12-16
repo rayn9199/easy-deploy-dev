@@ -3,6 +3,7 @@ package com.easy.deploy.core.reader.init;
 import com.easy.deploy.core.i18n.Messages;
 
 import com.easy.deploy.core.reader.manager.db.DBManager;
+import com.easy.deploy.core.util.LocalUserResolver;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,6 +82,7 @@ public class EasyDatabaseInit {
             "host_ip TEXT," +
             "host_port TEXT," +
             "host_username TEXT," +
+            "operator_username TEXT," +
             "backup_time TEXT" +
             ")");
 
@@ -94,6 +96,10 @@ public class EasyDatabaseInit {
             ")");
 
         // 兼容旧库的列升级（幂等）
+        ensureColumn("easy_backup_task", "operator_username", "TEXT");
+        dbManager.updateWithParams(
+                "UPDATE easy_backup_task SET operator_username=? WHERE operator_username IS NULL OR TRIM(operator_username)=''",
+                LocalUserResolver.resolve("unknown"));
         ensureColumn("easy_backup_file_list", "task_id", "TEXT");
         // 备份时远端本不存在的文件（回滚时应删除而非还原）
         ensureColumn("easy_backup_file_list", "is_new", "INTEGER DEFAULT 0");

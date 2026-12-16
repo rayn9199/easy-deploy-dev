@@ -1,165 +1,104 @@
 package com.easy.deploy.ui.component;
 
 import com.easy.deploy.core.i18n.Messages;
-
 import com.easy.deploy.core.reader.beans.CommitLogEntity;
-import com.easy.deploy.core.reader.beans.CommitLogFile;
-import com.easy.deploy.core.reader.constant.EasyCommitActionEnum;
 import com.easy.deploy.core.reader.factory.EasyRepoReaderFactory;
-import com.easy.deploy.core.reader.interfaces.ICommitLogReader;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.scene.control.*;
-import javafx.scene.control.cell.PropertyValueFactory;
-import javafx.scene.text.Text;
+import com.easy.deploy.ui.component.common.EasyEmptyState;
 import com.easy.deploy.ui.component.common.EasyTableStyles;
-import com.easy.deploy.ui.constant.UIConstant;
+import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.scene.control.*;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.Locale;
 
-/**
- * 提交日志面板
- *
- * 优化后：使用EasyTableStyles统一样式，减少重复代码50行
- */
 public class EasyCommitLogPan {
-
-    private TableView<CommitLogEntity> tableView;
-    private ObservableList<CommitLogEntity> obsCommitLogList;
-    private List<CommitLogEntity> allCommitLog;
-    private String searchPhrase;
-
-    private static final double width = UIConstant.FRAME_WIDTH * UIConstant.LEFT_PAN_WIDTH;
+    private final TableView<CommitLogEntity> table = new TableView<>();
+    private List<CommitLogEntity> allCommits = List.of();
+    private String query = "";
 
     public void show() {
-        this.obsCommitLogList = FXCollections.observableArrayList(new ArrayList<>());
-        this.tableView = new TableView<>(this.obsCommitLogList);
-        this.tableView.setPlaceholder(com.easy.deploy.ui.component.common.EasyEmptyState.create(
-                Messages.get("commits.emptyTitle"), Messages.get("commits.emptyHint")));
+        table.getStyleClass().add("commit-table");
+        table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<CommitLogEntity, String> revision = new TableColumn<>(Messages.get("commit.column.revision"));
+        revision.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().getCommitId()));
+        revision.setCellFactory(EasyTableStyles.createRevisionCellFactory());
+        revision.setMinWidth(94);
+        revision.setMaxWidth(104);
+        revision.getStyleClass().add("revision");
 
-        // 多选模式
-        TableView.TableViewSelectionModel<CommitLogEntity> selectionModel = this.tableView.getSelectionModel();
-        selectionModel.setSelectionMode(SelectionMode.MULTIPLE);
+        TableColumn<CommitLogEntity, String> author = new TableColumn<>(Messages.get("commit.column.author"));
+        author.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().getAuthor()));
+        author.setCellFactory(EasyTableStyles.createEllipsisCellFactory(false));
+        author.setMinWidth(98);
+        author.setMaxWidth(136);
+        author.setPrefWidth(114);
+        author.getStyleClass().add("muted-column");
 
-        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        TableColumn<CommitLogEntity, Date> date = new TableColumn<>(Messages.get("commit.column.date"));
+        date.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().getDate()));
+        date.setMinWidth(110);
+        date.setMaxWidth(124);
+        date.setCellFactory(EasyTableStyles.createDateCellFactory("MM-dd HH:mm"));
+        date.getStyleClass().add("muted-column");
 
-        TableColumn<CommitLogEntity, String> commitIdColumn = new TableColumn<>(Messages.get("commit.column.revision"));
-        commitIdColumn.setCellValueFactory(new PropertyValueFactory<>("commitId"));
-        commitIdColumn.setPrefWidth(width * 0.13);
+        TableColumn<CommitLogEntity, String> message = new TableColumn<>(Messages.get("commit.column.message"));
+        message.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().getComment()));
+        message.setCellFactory(EasyTableStyles.createEllipsisCellFactory(false));
+        message.setMinWidth(145);
 
-        TableColumn<CommitLogEntity, String> authorColumn = new TableColumn<>(Messages.get("commit.column.author"));
-        authorColumn.setCellValueFactory(new PropertyValueFactory<>("author"));
-        authorColumn.setPrefWidth(width * 0.11);
-
-        TableColumn<CommitLogEntity, Date> dateColumn = new TableColumn<>(Messages.get("commit.column.date"));
-        dateColumn.setCellValueFactory(new PropertyValueFactory<>("date"));
-        dateColumn.setPrefWidth(width * 0.18);
-
-        TableColumn<CommitLogEntity, String> commentColumn = new TableColumn<>(Messages.get("commit.column.message"));
-        commentColumn.setCellValueFactory(new PropertyValueFactory<>("comment"));
-        commentColumn.setPrefWidth(width * 0.52);
-
-        TableColumn<CommitLogEntity, String> filesColumn = new TableColumn<>(Messages.get("commit.column.files"));
-        filesColumn.setCellValueFactory(entity -> new javafx.beans.property.SimpleStringProperty(
-                entity.getValue().getLogFileList() == null ? "0" : String.valueOf(entity.getValue().getLogFileList().size())));
-        filesColumn.setMinWidth(64);
-        filesColumn.setPrefWidth(72);
-        filesColumn.setStyle("-fx-alignment: CENTER-RIGHT;");
-
-        commitIdColumn.setCellFactory(EasyTableStyles.createRevisionCellFactory());
-        dateColumn.setCellFactory(EasyTableStyles.createDateCellFactory("MM-dd HH:mm"));
-        commentColumn.setCellFactory(EasyTableStyles.createEllipsisCellFactory(false));
-        tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
-
-        tableView.getColumns().addAll(commitIdColumn, authorColumn, dateColumn, commentColumn, filesColumn);
+        TableColumn<CommitLogEntity, Integer> files = new TableColumn<>(Messages.get("commit.column.files"));
+        files.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().getLogFileList().size()));
+        files.setMinWidth(68);
+        files.setMaxWidth(74);
+        files.getStyleClass().add("number-column");
+        table.getColumns().setAll(List.of(revision, message, author, date, files));
+        search("");
     }
 
-    public void refresh() {
-        ICommitLogReader commitLogReader = EasyRepoReaderFactory.getCommitLogReader();
-        List<CommitLogEntity> commits = commitLogReader.read();
-        javafx.application.Platform.runLater(() -> {
-            this.allCommitLog = commits;
-            this.obsCommitLogList.setAll(allCommitLog);
-            if (this.searchPhrase != null && !this.searchPhrase.isEmpty()) {
-                search(this.searchPhrase);
-            }
-        });
+    public List<CommitLogEntity> readCommits() {
+        return EasyRepoReaderFactory.getCommitLogReader().read();
     }
 
-    private void autoFitTableColumns() {
-        for (TableColumn<?, ?> column : tableView.getColumns()) {
-            Text text = new Text(column.getText());
-            double maxWidth = text.getLayoutBounds().getWidth();
+    public void displayCommits(List<CommitLogEntity> commits) {
+        allCommits = commits;
+        search(query);
+    }
 
-            for (int i = 0; i < tableView.getItems().size(); i++) {
-                Object cellData = column.getCellData(i);
-                if (cellData != null) {
-                    text = new Text(cellData.toString());
-                    double cellWidth = text.getLayoutBounds().getWidth();
-                    maxWidth = Math.max(maxWidth, cellWidth);
-                }
-            }
-            column.setPrefWidth(maxWidth + 20);
+    public void search(String phrase) {
+        query = phrase.strip().toLowerCase(Locale.ROOT);
+        var terms = Arrays.stream(query.split("\\|"))
+                .map(group -> Arrays.stream(group.split("&")).map(String::strip).filter(s -> !s.isEmpty()).toList())
+                .filter(group -> !group.isEmpty()).toList();
+        var matches = terms.isEmpty() ? allCommits : allCommits.stream()
+                .filter(commit -> terms.stream().anyMatch(group -> group.stream().allMatch(term -> matches(commit, term))))
+                .toList();
+        boolean noMatch = !allCommits.isEmpty() && matches.isEmpty();
+        table.setPlaceholder(EasyEmptyState.create(
+                Messages.get(noMatch ? "commits.noMatch" : "commits.emptyTitle"),
+                Messages.get(noMatch ? "commits.tryAgain" : "commits.emptyHint")));
+        table.getSelectionModel().clearSelection();
+        table.getItems().setAll(matches);
+        table.sort();
+        if (!matches.isEmpty()) {
+            table.getSelectionModel().selectFirst();
+            table.scrollTo(0);
         }
     }
 
-    /**
-     * 搜索
-     */
-    public void search(String searchPhrase) {
-        if (searchPhrase == null) {
-            return;
-        }
-        this.searchPhrase = searchPhrase;
-        String[] orKeywords = this.searchPhrase.split("\\|");
-
-        List<CommitLogEntity> filteredCommitLogEntities = this.allCommitLog.stream().filter(entity -> {
-            for (String orKeyword : orKeywords) {
-                String[] andKeywords = orKeyword.split("&");
-                boolean andMatched = true;
-                for (String andKeyword : andKeywords) {
-                    boolean matched = false;
-                    if (entity.getCommitId() != null && entity.getCommitId().contains(andKeyword)) {
-                        matched = true;
-                    }
-                    if (entity.getAuthor() != null && entity.getAuthor().contains(andKeyword)) {
-                        matched = true;
-                    }
-                    if (entity.getComment() != null && entity.getComment().contains(andKeyword)) {
-                        matched = true;
-                    }
-                    for (CommitLogFile logFile : entity.getLogFileList()) {
-                        if (logFile.getLocalAbsPath() != null && logFile.getLocalAbsPath().contains(andKeyword)) {
-                            matched = true;
-                        }
-                    }
-                    andMatched = matched;
-                    if (!andMatched) {
-                        break;
-                    }
-                }
-                if (andMatched) {
-                    return true;
-                }
-            }
-            return false;
-        }).collect(Collectors.toList());
-
-        tableView.getSelectionModel().clearSelection();
-        this.obsCommitLogList.setAll(filteredCommitLogEntities);
-        tableView.getSelectionModel().select(0);
+    static boolean matches(CommitLogEntity commit, String term) {
+        return contains(commit.getCommitId(), term) || contains(commit.getAuthor(), term)
+                || contains(commit.getComment(), term) || commit.getLogFileList().stream()
+                .anyMatch(file -> contains(file.getLocalAbsPath(), term) || contains(file.getRepoAbsPath(), term));
     }
 
-    public TableView<CommitLogEntity> getTableView() {
-        return tableView;
+    private static boolean contains(String text, String term) {
+        return text != null && text.toLowerCase(Locale.ROOT).contains(term);
     }
 
-    /** 当前显示（含搜索过滤）的提交记录条数 */
-    public int getRowCount() {
-        return obsCommitLogList == null ? 0 : obsCommitLogList.size();
-    }
+    public TableView<CommitLogEntity> getTableView() { return table; }
+    public int getRowCount() { return table.getItems().size(); }
 }

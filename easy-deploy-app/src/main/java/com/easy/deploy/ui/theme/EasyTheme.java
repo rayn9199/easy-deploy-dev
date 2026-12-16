@@ -52,6 +52,8 @@ public final class EasyTheme {
      */
     public static Scene apply(Scene scene) {
         String url = stylesheetUrl();
+        scene.getRoot().pseudoClassStateChanged(PseudoClass.getPseudoClass("zh"),
+                com.easy.deploy.core.i18n.Messages.isChinese());
         if (!scene.getStylesheets().contains(url)) {
             scene.getStylesheets().add(url);
         }

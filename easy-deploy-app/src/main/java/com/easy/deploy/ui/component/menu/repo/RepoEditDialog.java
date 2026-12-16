@@ -76,7 +76,7 @@ class RepoEditDialog {
         GridPane gridPane = new GridPane();
         gridPane.setHgap(16);
         gridPane.setVgap(12);
-        javafx.scene.layout.ColumnConstraints labelColumn = new javafx.scene.layout.ColumnConstraints(120);
+        javafx.scene.layout.ColumnConstraints labelColumn = new javafx.scene.layout.ColumnConstraints(156);
         javafx.scene.layout.ColumnConstraints fieldColumn = new javafx.scene.layout.ColumnConstraints();
         fieldColumn.setHgrow(javafx.scene.layout.Priority.ALWAYS);
         fieldColumn.setFillWidth(true);
@@ -89,21 +89,21 @@ class RepoEditDialog {
         if (repo != null) {
             repoNameField.setText(repo.getRepo());
         }
-        gridPane.add(repoNameLabel, 0, 0);
-        gridPane.add(repoNameField, 1, 0);
+        gridPane.add(repoNameLabel, 0, 1);
+        gridPane.add(repoNameField, 1, 1);
 
         // 本地仓库目录
         Label localDirLabel = new Label(Messages.get("repo.form.localDir"));
         TextField localDirField = new TextField();
         localDirField.setEditable(false); // 设置为不可手动编辑
         Button selectDirButton = new Button(Messages.get("repo.form.selectDir"));
-        gridPane.add(localDirLabel, 0, 1);
-        gridPane.add(localDirField, 1, 1);
-        gridPane.add(selectDirButton, 2, 1);
+        gridPane.add(localDirLabel, 0, 0);
+        gridPane.add(localDirField, 1, 0);
+        gridPane.add(selectDirButton, 2, 0);
 
         // 仓库类型
         Label repoTypeLabel = new Label(Messages.get("repo.form.type"));
-        Label repoTypeText = new Label();
+        Label repoTypeText = new Label("Git / SVN");
         repoTypeText.getStyleClass().addAll("tag", "info");
         gridPane.add(repoTypeLabel, 0, 2);
         gridPane.add(repoTypeText, 1, 2);
@@ -122,7 +122,7 @@ class RepoEditDialog {
         passwordField.textProperty().addListener((obs, oldValue, newValue) -> {
             passwordFailedLabel.setText("");
         });
-        passwordField.setMinWidth(300);
+        passwordField.setMinWidth(220);
         gridPane.add(passwordLabel, 0, 4);
         gridPane.add(passwordField, 1, 4);
         gridPane.add(passwordFailedLabel, 2, 4);
@@ -141,7 +141,7 @@ class RepoEditDialog {
         }
 
         // 根据仓库类型显示/隐藏用户名和密码字段
-        if (repo != null && EasyRepoConstant.REPO_TYPE_GIT.equals(repo.getType())) {
+        if (repo == null || EasyRepoConstant.REPO_TYPE_GIT.equals(repo.getType())) {
             hideControls(usernameLabel, usernameField, passwordLabel, passwordField, passwordFailedLabel);
         } else {
             showControls(usernameLabel, usernameField, passwordLabel, passwordField, passwordFailedLabel);
@@ -171,6 +171,8 @@ class RepoEditDialog {
                 String repoType = EasyRepoUtils.repoType(localDir);
                 if (EasyRepoConstant.REPO_TYPE_NONE.equals(repoType)) {
                     repoTypeText.setText(Messages.get("repo.form.typeUnknown"));
+                    localDirField.clear();
+                    return;
                 } else {
                     repoTypeText.setText(repoType);
                     // 根据仓库类型显示/隐藏用户名和密码字段
@@ -229,13 +231,13 @@ class RepoEditDialog {
         Label useForWorkspaceHint = new Label(Messages.get("repo.form.useForWorkspaceNote"));
         useForWorkspaceHint.getStyleClass().add("field-hint");
         useForWorkspaceHint.setWrapText(true);
+        dialogLayout.getChildren().add(gridPane);
         if (repo == null) {
-            dialogLayout.getChildren().addAll(gridPane, useForWorkspaceCheck, useForWorkspaceHint, buttonBox);
-        } else {
-            dialogLayout.getChildren().addAll(gridPane, buttonBox);
+            dialogLayout.getChildren().addAll(useForWorkspaceCheck, useForWorkspaceHint);
         }
 
-        dialogLayout.getChildren().remove(buttonBox);
+        saveButton.disableProperty().bind(localDirField.textProperty().isEmpty().or(repoNameField.textProperty().isEmpty()));
+        cancelButton.setCancelButton(true);
         Label titleLabel = new Label(dialogStage.getTitle());
         titleLabel.getStyleClass().add("section-header");
         javafx.scene.layout.Region headerSpacer = new javafx.scene.layout.Region();
@@ -256,7 +258,13 @@ class RepoEditDialog {
         root.setTop(header);
         root.setCenter(scrollPane);
         root.setBottom(buttonBox);
-        com.easy.deploy.ui.component.common.WindowChrome.install(dialogStage, root, header, 720, 680);
+        int baseHeight = repo == null ? 340 : 270;
+        int credentialHeight = 88;
+        com.easy.deploy.ui.component.common.WindowChrome.install(dialogStage, root, header, 720,
+                baseHeight + (usernameField.isManaged() ? credentialHeight : 0));
+        usernameField.managedProperty().addListener((obs, previous, visible) ->
+                dialogStage.setHeight(dialogStage.getHeight() + (visible ? credentialHeight : -credentialHeight)));
+        if (repo == null) dialogStage.setOnShown(event -> selectDirButton.requestFocus());
 
         // 保存按钮事件
         saveButton.setOnAction(event -> {
@@ -385,6 +393,7 @@ class RepoEditDialog {
     private void hideControls(Control... controls) {
         for (Control control : controls) {
             control.setVisible(false);
+            control.setManaged(false);
         }
     }
 
@@ -394,6 +403,7 @@ class RepoEditDialog {
     private void showControls(Control... controls) {
         for (Control control : controls) {
             control.setVisible(true);
+            control.setManaged(true);
         }
     }
 
