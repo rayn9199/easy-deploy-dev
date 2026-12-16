@@ -11,3 +11,4 @@ setting.db*
 /dist
 /.easy-deploy-cache
 /easy-deploy-package
+.easy-deploy.key
