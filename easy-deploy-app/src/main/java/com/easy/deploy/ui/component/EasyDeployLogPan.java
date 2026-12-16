@@ -31,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import com.easy.deploy.core.deploy.bean.EasyLogMessage;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.stream.Collectors;
@@ -72,6 +73,8 @@ public class EasyDeployLogPan {
     private final Button copyButton;
     private final MenuItem copyItem;
     private final VBox root;
+    private final Button collapse = new Button();
+    private java.util.function.Consumer<Boolean> onCollapse = ignored -> { };
 
     /** 列表最大保留条数，超出后裁掉最早的一批 */
     private static final int MAX_ENTRIES = 5000;
@@ -124,24 +127,30 @@ public class EasyDeployLogPan {
             }
         });
 
-        titleLabel = new Label(Messages.get("log.title"));
+        titleLabel = new Label(Messages.get("log.title"), com.easy.deploy.ui.component.common.EasyIcons.terminal());
         titleLabel.getStyleClass().add("section-header");
-        javafx.scene.shape.SVGPath filterIcon = com.easy.deploy.ui.component.common.EasyIcons.filter();
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox header = new HBox(8, titleLabel, spacer, filterIcon, levelFilter, copyButton);
-        header.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        header.getStyleClass().add("card-header");
         countLabel = new Label(Messages.get("log.count", 0));
         countLabel.getStyleClass().add("section-count");
-        Region footerSpacer = new Region();
-        HBox.setHgrow(footerSpacer, Priority.ALWAYS);
-        HBox footer = new HBox(8, autoScrollCheck, footerSpacer, countLabel);
-        footer.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        footer.getStyleClass().add("log-footer");
-        root = new VBox(header, logListView, footer);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        logListView.getSelectionModel().setSelectionMode(javafx.scene.control.SelectionMode.MULTIPLE);
+        logListView.setMinHeight(36);
+        logListView.managedProperty().bind(logListView.visibleProperty());
+        collapse.setGraphic(com.easy.deploy.ui.component.common.EasyIcons.chevronDown());
+        collapse.getStyleClass().add("icon-button");
+        collapse.setOnAction(event -> {
+            boolean collapsed = logListView.isVisible();
+            logListView.setVisible(!collapsed);
+            updateCollapseButton();
+            onCollapse.accept(collapsed);
+        });
+        HBox header = new HBox(12, titleLabel, countLabel, spacer, autoScrollCheck, levelFilter, copyButton, collapse);
+        header.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        header.getStyleClass().add("log-header");
+        root = new VBox(header, logListView);
         VBox.setVgrow(logListView, Priority.ALWAYS);
         root.getStyleClass().add("log-panel");
+        updateCollapseButton();
 
         EasyFileDeployer.addMessageListener(message -> {
             Object messageObj = message.getSource();
@@ -158,6 +167,20 @@ public class EasyDeployLogPan {
         Thread printer = new Thread(this::printLogTask, "easy-log-printer");
         printer.setDaemon(true);
         printer.start();
+    }
+
+    public void setOnCollapse(java.util.function.Consumer<Boolean> action) {
+        onCollapse = action;
+    }
+
+    private void updateCollapseButton() {
+        boolean expanded = logListView.isVisible();
+        collapse.getGraphic().setRotate(expanded ? 0 : 180);
+        collapse.setAccessibleText(Messages.get(expanded ? "log.collapse" : "log.expand"));
+        collapse.setTooltip(new Tooltip(collapse.getAccessibleText()));
+        root.setMaxHeight(expanded ? Double.MAX_VALUE : Region.USE_PREF_SIZE);
+        root.setPrefHeight(expanded ? 176 : 44);
+        root.setMinHeight(expanded ? 84 : 44);
     }
 
     private void applyFilter() {
@@ -179,21 +202,27 @@ public class EasyDeployLogPan {
         while (true) {
             try {
                 EasyLogMessage message = queue.take();
-                Platform.runLater(() -> {
-                    String timeStr = message.isLogTimestamp() ? sdf.format(new Date()) : "";
-                    append(new LogEntry(timeStr, message.getLevel(), message.getMessage()));
-                });
+                String time = message.isLogTimestamp() ? sdf.format(new Date()) : "";
+                String[] lines = String.valueOf(message.getMessage()).split("\\R");
+                Platform.runLater(() -> append(time, message.getLevel(), lines));
             } catch (Exception e) {
                 log.error(Messages.log("ui.log.logTaskFailed"), e);
             }
         }
     }
 
-    private void append(LogEntry entry) {
-        allEntries.add(entry);
-        if (allEntries.size() > MAX_ENTRIES) {
-            allEntries.remove(0, TRIM_COUNT);
+    private void append(String time, String level, String[] lines) {
+        // Keep long package trees scrollable as individual rows in the virtualized list.
+        int start = Math.max(0, lines.length - MAX_ENTRIES);
+        int overflow = allEntries.size() + lines.length - start - MAX_ENTRIES;
+        if (overflow > 0) {
+            allEntries.remove(0, Math.min(allEntries.size(), Math.max(TRIM_COUNT, overflow)));
         }
+        var entries = new ArrayList<LogEntry>(lines.length - start);
+        for (int i = start; i < lines.length; i++) {
+            entries.add(new LogEntry(i == start ? time : "", level, lines[i]));
+        }
+        allEntries.addAll(entries);
         updateCountLabel();
         if (autoScrollCheck.isSelected()) {
             logListView.scrollTo(Math.max(0, filteredEntries.size() - 1));
@@ -217,11 +246,17 @@ public class EasyDeployLogPan {
         queue.offer(new EasyLogMessage(message));
     }
 
+    public void error(String message) {
+        queue.offer(new EasyLogMessage(message, true, EasyLogMessage.LEVEL_ERROR));
+    }
+
     public void logNoTimestamp(String message) {
         queue.offer(new EasyLogMessage(message, false));
     }
 
     public void refreshLocale() {
+        logListView.setVisible(true);
+        updateCollapseButton();
         titleLabel.setText(Messages.get("log.title"));
         autoScrollCheck.setText(Messages.get("log.autoScroll"));
         int selectedIndex = levelFilter.getSelectionModel().getSelectedIndex();
@@ -231,6 +266,7 @@ public class EasyDeployLogPan {
         copyButton.setAccessibleText(Messages.get("log.copy"));
         copyButton.getTooltip().setText(Messages.get("log.copy"));
         copyItem.setText(Messages.get("log.copy"));
+        applyFilter();
         logListView.setPlaceholder(com.easy.deploy.ui.component.common.EasyEmptyState.create(
                 Messages.get("log.emptyTitle"), Messages.get("log.emptyHint")));
         updateCountLabel();
@@ -259,10 +295,10 @@ public class EasyDeployLogPan {
             }
             Label time = new Label(entry.time);
             time.getStyleClass().add("log-time");
-            time.setMinWidth(54);
+            time.setMinWidth(66);
             Label level = new Label(entry.level);
             level.getStyleClass().add("log-level");
-            level.setMinWidth(32);
+            level.setMinWidth(45);
             Label message = new Label(entry.message);
             message.getStyleClass().add("log-message");
             HBox content = new HBox(10, time, level, message);

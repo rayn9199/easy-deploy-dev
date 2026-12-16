@@ -14,6 +14,8 @@ import com.easy.deploy.core.repo.bean.LocalRepoInfo;
 import com.easy.deploy.ui.event.EasyRepoChangedEvent;
 import com.easy.deploy.ui.event.EasyRepoChangedListener;
 import com.easy.deploy.ui.theme.EasyTheme;
+import com.easy.deploy.ui.component.common.EasyIcons;
+import com.easy.deploy.ui.component.common.WindowChrome;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
@@ -47,6 +49,7 @@ public class EasyRepoSettingMenu {
     private final EasyIdeaProjectConfigManager easyIdeaProjectConfigManager;
 
     private Stage settingsStage;
+    private boolean welcoming;
     private TableView<MultiRepositoryConfig> tableView;
     private ObservableList<MultiRepositoryConfig> repoList;
     private ListView<String> categoryListView;
@@ -99,14 +102,19 @@ public class EasyRepoSettingMenu {
         settingsStage.initModality(Modality.WINDOW_MODAL);
         settingsStage.initOwner(ownerStage);
         settingsStage.initStyle(StageStyle.UNDECORATED);
-        settingsStage.setMinWidth(900);
-        settingsStage.setMinHeight(560);
+        welcoming = configRegistry.getRepoConfigMap().isEmpty();
 
         this.repoEditDialog = new RepoEditDialog(repoCredentialDAO, configRegistry, multiRepoManager,
                 easyIdeaProjectConfigManager, this::onRepoSaved, this::useForWorkspace);
-        this.repoImportExport = new RepoImportExport(ownerStage, configRegistry, multiRepoManager,
+        this.repoImportExport = new RepoImportExport(settingsStage, configRegistry, multiRepoManager,
                 easyIdeaProjectConfigManager, this::onRepoSaved);
 
+        if (welcoming) {
+            showWelcome();
+            return;
+        }
+        settingsStage.setMinWidth(900);
+        settingsStage.setMinHeight(560);
         // 头部：标题 + 计数 + 关闭按钮
         Label titleLabel = new Label(Messages.get("repo.manager.title"));
         titleLabel.getStyleClass().add("section-header");
@@ -139,7 +147,8 @@ public class EasyRepoSettingMenu {
         refreshRepoData();
 
         Scene scene = EasyTheme.apply(new Scene(
-                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root), 1144, 704));
+                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root),
+                Math.min(1144, ownerStage.getWidth()), Math.min(704, ownerStage.getHeight())));
         scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
         settingsStage.setScene(scene);
         settingsStage.show();
@@ -334,9 +343,6 @@ public class EasyRepoSettingMenu {
 
     private Label repoListFooter;
 
-    /**
-     * 右侧：仓库详情（显式“用于工作区”切换 + 删除仓库）
-     */
     private ScrollPane createDetailsPane() {
         detailsPane = new VBox(10);
         detailsPane.setPadding(new Insets(16));
@@ -477,9 +483,62 @@ public class EasyRepoSettingMenu {
         return bottom;
     }
 
-    /**
-     * 显式“用于工作区”：只有此动作才切换当前仓库并通知主窗口
-     */
+    /** The first repository needs no category browser or empty details sidebar. */
+    private void showWelcome() {
+        Button close = new Button("", EasyIcons.close());
+        close.getStyleClass().add("window-button");
+        close.setCancelButton(true);
+        close.setAccessibleText(Messages.get("common.close"));
+        close.setOnAction(event -> settingsStage.close());
+        Label mark = new Label("", EasyIcons.layers());
+        mark.getStyleClass().add("app-logo");
+        Label brand = new Label("EasyDeploy");
+        brand.getStyleClass().add("app-title");
+        Region space = new Region();
+        HBox.setHgrow(space, Priority.ALWAYS);
+        HBox header = new HBox(8, mark, brand, space, close);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().addAll("title-bar", "welcome-header");
+
+        Label heading = new Label(Messages.get("repo.welcome.title"));
+        heading.getStyleClass().add("welcome-title");
+        Label hint = new Label(Messages.get("repo.welcome.hint"));
+        hint.getStyleClass().add("welcome-description");
+        hint.setWrapText(true);
+        Button add = welcomeAction("repo.welcome.local", "repo.welcome.localHint", EasyIcons.branch());
+        add.setOnAction(event -> repoEditDialog.show(null, settingsStage));
+        Button load = welcomeAction("common.import", "repo.welcome.importHint", EasyIcons.packageBox());
+        load.setOnAction(event -> repoImportExport.importRepos());
+        VBox content = new VBox(10, heading, hint, add, load);
+        VBox.setMargin(hint, new Insets(0, 0, 10, 0));
+        content.setPadding(new Insets(24, 30, 28, 30));
+        VBox root = new VBox(header, content);
+        root.getStyleClass().add("dialog-root");
+        WindowChrome.install(settingsStage, root, header, 568, 362);
+        settingsStage.show();
+    }
+
+    private static Button welcomeAction(String title, String hint, javafx.scene.shape.SVGPath icon) {
+        Label badge = new Label("", icon);
+        badge.getStyleClass().add("welcome-icon");
+        Label name = new Label(Messages.get(title));
+        name.getStyleClass().add("section-header");
+        Label description = new Label(Messages.get(hint));
+        description.getStyleClass().add("field-hint");
+        VBox text = new VBox(4, name, description);
+        text.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(text, Priority.ALWAYS);
+        HBox row = new HBox(14, badge, text, EasyIcons.arrowRight());
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setMouseTransparent(true);
+        Button button = new Button("", row);
+        button.getStyleClass().add("welcome-action");
+        button.setAccessibleText(name.getText() + " " + description.getText());
+        button.setMaxWidth(Double.MAX_VALUE);
+        row.prefWidthProperty().bind(button.widthProperty().subtract(36));
+        return button;
+    }
+
     private void useForWorkspace(MultiRepositoryConfig repo) {
         try {
             multiRepoManager.switchTo(repo);
@@ -487,6 +546,10 @@ public class EasyRepoSettingMenu {
                 easyIdeaProjectConfigManager.refresh();
             }
             fireEasyRepoChangedEvent(repo);
+            if (welcoming) {
+                settingsStage.close();
+                return;
+            }
             updateWorkspaceBox();
             updateDetails(repo);
             updateHeaderCount();
@@ -532,6 +595,17 @@ public class EasyRepoSettingMenu {
 
     /** 保存/导入后的统一刷新：表格、分类计数、头部计数与状态 */
     private void onRepoSaved() {
+        if (welcoming) {
+            // The editor may explicitly switch workspaces after the save callback returns.
+            Stage welcome = settingsStage;
+            javafx.application.Platform.runLater(() -> {
+                if (welcome.isShowing() && !configRegistry.getRepoConfigMap().isEmpty()) {
+                    welcome.close();
+                    popupSettingMenu();
+                }
+            });
+            return;
+        }
         refreshRepoData();
         statusLabel.setText(Messages.get("repo.detail.savedAt",
                 java.time.LocalTime.now().withNano(0)

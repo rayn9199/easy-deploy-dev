@@ -34,6 +34,7 @@ import com.easy.deploy.ui.event.EasyMenuClickedEvent;
 import com.easy.deploy.ui.event.EasyMenuClickedListener;
 import com.easy.deploy.ui.event.EasyRepoChangedEvent;
 import com.easy.deploy.ui.main.MainFrame;
+import com.easy.deploy.ui.component.common.EasyIcons;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -99,15 +100,14 @@ public class EasyMenuPan {
     private Button minimizeButton;
 
     public HBox show() {
-        // 创建自定义标题栏（设计：白色底、底部细边框）
+        // 自定义标题栏
         HBox customTitleBar = new HBox();
         customTitleBar.setPadding(new Insets(0, 12, 0, 16));
         customTitleBar.setSpacing(0);
         customTitleBar.getStyleClass().add("title-bar");
         customTitleBar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
 
-        // 应用 Logo：品牌色圆角方块 + E
-        Label logo = new Label("E");
+        Label logo = new Label("", EasyIcons.layers());
         logo.getStyleClass().add("app-logo");
 
         // 窗口标题
@@ -151,9 +151,7 @@ public class EasyMenuPan {
         this.repoSettingMenu = new EasyRepoSettingMenu(ownerStage, repoCredentialDAO, configRegistry, multiRepoManager, easyIdeaProjectConfigManager);
         this.repoSettingMenu.addEasyRepoChangedListener(event -> {
             MultiRepositoryConfig repo = event.getRepo();
-            if (repo != null) {
-                repoSwitcher.resetRepoList(repo);
-            }
+            repoSwitcher.resetRepoList(repo);
         });
         this.easyIdeaSettingMenu = new EasyIdeaSettingMenu(ownerStage);
 
@@ -216,6 +214,11 @@ public class EasyMenuPan {
         refreshButton.setAccessibleText(Messages.get("menu.window.refresh"));
         refreshButton.setOnAction(e -> fireRefreshEvent());
 
+        Button backups = new Button(Messages.get("menu.file.backup"), EasyIcons.history());
+        backups.getStyleClass().add("icon-button");
+        backups.setOnAction(event -> backupItem.fire());
+        HBox.setMargin(backups, new Insets(0, 6, 0, 0));
+
         // 标题栏布局
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -232,13 +235,17 @@ public class EasyMenuPan {
         HBox.setMargin(titleSeparator, new Insets(0, 8, 0, 8));
         javafx.scene.shape.SVGPath branchIcon = com.easy.deploy.ui.component.common.EasyIcons.branch();
 
-        HBox.setMargin(branchIcon, new Insets(0, 4, 0, 8));
+        repoSwitcher.getBranchLabel().setGraphic(branchIcon);
+        repoSwitcher.getBranchLabel().setMaxWidth(175);
+        HBox.setMargin(repoSwitcher.getBranchLabel(), new Insets(0, 0, 0, 10));
+        repoLabel.setMaxWidth(310);
+        repoLabel.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
         repoSwitcher.getBranchLabel().getStyleClass().addAll("tag", "branch");
         HBox.setMargin(repoLabel, new Insets(0, 0, 0, 12));
         HBox.setMargin(refreshButton, new Insets(0, 8, 0, 0));
-        customTitleBar.getChildren().addAll(logo, titleLabel, menuBar, titleSeparator, branchIcon,
+        customTitleBar.getChildren().addAll(logo, titleLabel, menuBar, titleSeparator,
                 repoSwitcher.getComboBox(), repoSwitcher.getBranchLabel(), repoLabel, spacer,
-                refreshButton, this.minimizeButton, maximizeButton, closeButton);
+                backups, refreshButton, this.minimizeButton, maximizeButton, closeButton);
         return customTitleBar;
     }
 

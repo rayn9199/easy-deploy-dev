@@ -7,7 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.easy.deploy.core.deploy.bean.EasyDeployFile;
-import com.easy.deploy.core.deploy.event.EasyDeployEvent;
 import com.easy.deploy.core.deploy.event.EasyDeployListener;
 import com.easy.deploy.core.deploy.event.EasyHostDeployProgressListener;
 import com.easy.deploy.core.deploy.executor.EasyFileDeployer;
@@ -23,7 +22,14 @@ import com.easy.deploy.update.UpdateManager;
 import com.easy.deploy.util.SpringContextUtil;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
-import javafx.collections.ObservableList;
+import javafx.beans.binding.Bindings;
+import javafx.geometry.Orientation;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.shape.SVGPath;
+import javafx.stage.Screen;
+import com.easy.deploy.ui.component.common.EasyIcons;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
@@ -70,9 +76,13 @@ public class MainFrame {
     private Label deployHintLabel;
     private Label summaryStateTag;
     private VBox deploySummaryContent;
-    private VBox deploySummaryCard;
+    private Button packageOnlyButton;
+    private TabPane fileTabs;
+    private Tab commitTab;
+    private Label fileHint;
+    private double logPosition = 0.79;
+    private int refreshRevision;
     private ProgressBar deploySummaryProgress;
-    private Label commitCountLabel;
     private boolean deploymentInProgress;
     /** 部署计划修订号：每次构建计划或重试时递增，用于过期校验 */
     private final AtomicInteger deploymentRevision = new AtomicInteger();
@@ -125,274 +135,94 @@ public class MainFrame {
             }
         });
 
-        // 添加拖拽事件实现窗口移动
-        final Delta dragDelta = new Delta();
-        customTitleBar.setOnMousePressed(mouseEvent -> {
-            dragDelta.x = stage.getX() - mouseEvent.getScreenX();
-            dragDelta.y = stage.getY() - mouseEvent.getScreenY();
-        });
-        customTitleBar.setOnMouseDragged(mouseEvent -> {
-            // 最大化状态下不拖动窗口位置
-            if (stage.isMaximized()) {
-                return;
-            }
-            stage.setX(mouseEvent.getScreenX() + dragDelta.x);
-            stage.setY(mouseEvent.getScreenY() + dragDelta.y);
-        });
-
-
-        EasySearchPane easySearchPane = new EasySearchPane();
-        easySearchPane.show();
-        easySearchPane.getSearchField().getStyleClass().add("search-field");
-        easySearchPane.getSearchField().setMaxWidth(Double.MAX_VALUE);
-        javafx.scene.shape.SVGPath searchIcon = com.easy.deploy.ui.component.common.EasyIcons.search();
-        searchIcon.setMouseTransparent(true);
-        StackPane searchBox = new StackPane(easySearchPane.getSearchField(), searchIcon);
-        searchBox.setPrefWidth(570);
-        searchBox.setMaxWidth(570);
-        StackPane.setAlignment(searchIcon, javafx.geometry.Pos.CENTER_RIGHT);
-        StackPane.setMargin(searchIcon, new Insets(0, 10, 0, 0));
-        HBox.setHgrow(searchBox, Priority.NEVER);
-
+        WindowChrome.enableDrag(stage, customTitleBar);
+        EasySearchPane search = new EasySearchPane();
         revisionTable = new EasyCommitLogPan();
         revisionTable.show();
-        addVersionSelectListener(revisionTable.getTableView());
-        easySearchPane.getSearchField().textProperty().addListener((observable, oldValue, newValue) -> {
-            revisionTable.search(newValue);
-            updateCommitCountLabel();
-        });
-
-        Label commitTitle = new Label(Messages.get("main.commitLog"));
-        commitTitle.getStyleClass().add("section-header");
-        commitCountLabel = new Label();
-        commitCountLabel.getStyleClass().add("section-count");
-        Label multiSelectHint = new Label(Messages.get("main.multiSelectHint"));
-        multiSelectHint.getStyleClass().add("field-hint");
-        HBox commitMeta = new HBox(10, commitTitle, commitCountLabel);
-        commitMeta.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        commitMeta.setMinWidth(152);
-        commitMeta.setPrefWidth(152);
-        HBox commitHeader = new HBox(10, commitMeta, searchBox, multiSelectHint, spacer());
-        HBox.setMargin(multiSelectHint, new Insets(0, 0, 0, 6));
-        commitHeader.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        commitHeader.getStyleClass().add("card-header-with-field");
-        Label commitSelectionLabel = new Label(Messages.get("main.noCommitSelected"));
-        commitSelectionLabel.getStyleClass().add("field-hint");
-        Label commitDiffHint = new Label(Messages.get("main.commitDiffHint"));
-        commitDiffHint.getStyleClass().add("field-hint");
-        HBox commitFooter = new HBox(10, commitSelectionLabel, spacer(), commitDiffHint);
-        commitFooter.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        commitFooter.getStyleClass().add("card-footer");
-        VBox commitCard = new VBox(commitHeader, revisionTable.getTableView(), commitFooter);
-        commitCard.getStyleClass().add("card");
-        commitCard.setPrefHeight(340);
-        commitCard.setMinHeight(180);
-        VBox.setVgrow(revisionTable.getTableView(), Priority.ALWAYS);
-        revisionTable.getTableView().getItems().addListener(
-                (ListChangeListener<CommitLogEntity>) change -> updateCommitCountLabel());
-        revisionTable.getTableView().getSelectionModel().getSelectedItems().addListener(
-                (ListChangeListener<CommitLogEntity>) change -> commitSelectionLabel.setText(
-                        change.getList().isEmpty() ? Messages.get("main.noCommitSelected")
-                                : Messages.get("main.commitsSelected", change.getList().size())));
-        updateCommitCountLabel();
-
         commitFileTable = new EasyCommitFileListPan();
         commitFileTable.show();
-        Label commitFilesTitle = new Label(Messages.get("main.commitFiles"));
-        commitFilesTitle.getStyleClass().add("section-header");
-        HBox commitFilesHeader = new HBox(10, commitFilesTitle, spacer(), commitFileTable.getCountLabel());
-        commitFilesHeader.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        commitFilesHeader.getStyleClass().add("card-header");
-        VBox commitFilesCard = new VBox(commitFilesHeader, commitFileTable.getTableView());
-        commitFilesCard.getStyleClass().add("card");
-        commitFilesCard.setPrefHeight(264);
-        commitFilesCard.setMinHeight(160);
-        VBox.setVgrow(commitFileTable.getTableView(), Priority.ALWAYS);
-
         localFileTable = new EasyLocalFileListPan();
         localFileTable.show();
-        Label localTitle = new Label(Messages.get("main.localChanges"));
-        localTitle.getStyleClass().add("section-header");
-        localFileTable.getCountLabel().getStyleClass().add("count-badge");
-        HBox localHeader = new HBox(10, localTitle, localFileTable.getCountLabel(), spacer(),
-                localFileTable.getSelectedCountLabel());
-        localHeader.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        localHeader.getStyleClass().add("card-header");
-        Label localFooterText = new Label(Messages.get("main.localChangesHint"));
-        localFooterText.getStyleClass().add("field-hint");
-        HBox localFooter = new HBox(localFooterText);
-        localFooter.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        localFooter.getStyleClass().add("card-footer");
-        VBox localCard = new VBox(localHeader, localFileTable.getTableView(), localFooter);
-        localCard.getStyleClass().add("card");
-        localCard.setPrefHeight(292);
-        localCard.setMinHeight(180);
-        VBox.setVgrow(localFileTable.getTableView(), Priority.ALWAYS);
-
-        VBox leftContent = new VBox(16, commitCard, commitFilesCard, localCard);
-        leftContent.setMinWidth(480);
-        HBox.setHgrow(leftContent, Priority.ALWAYS);
-        VBox.setVgrow(localCard, Priority.ALWAYS);
-
         serverHostPan = new EasyServerHostPan();
         serverHostPan.show();
         serverHostPan.setManageHostsAction(menuPan::popupHostSettingMenu);
-        serverHostPan.getTableView().setMinHeight(150);
-        TableView<HostServerConfig> serverTable = serverHostPan.getTableView();
-        serverTable.getStyleClass().add("server-table");
-        Label deployTargetTitle = new Label(Messages.get("main.deployTargets"));
-        deployTargetTitle.getStyleClass().add("section-header");
-        Button manageHostsButton = serverHostPan.getManageHostsButton();
-        manageHostsButton.getStyleClass().add("link-button");
-        manageHostsButton.setText(Messages.get("main.manageHosts"));
-        HBox targetHeader = new HBox(10, deployTargetTitle, spacer(), manageHostsButton);
-        targetHeader.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        targetHeader.getStyleClass().add("card-header");
-        Label environmentLabel = new Label(Messages.get("main.targetEnvironment"));
-        environmentLabel.getStyleClass().add("field-hint");
-        serverHostPan.getSelectionSummaryLabel().getStyleClass().add("section-count");
-        serverHostPan.getEnvironmentComboBox().setPrefWidth(264);
-        serverHostPan.getEnvironmentComboBox().setMaxWidth(264);
-        HBox environmentBox = new HBox(8, environmentLabel, serverHostPan.getEnvironmentComboBox(),
-                spacer(), serverHostPan.getSelectionSummaryLabel());
-        environmentBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        environmentBox.setPadding(new Insets(0, 16, 12, 16));
-        HBox.setHgrow(serverHostPan.getEnvironmentComboBox(), Priority.ALWAYS);
-        CheckBox selectAllCheckBox = serverHostPan.getSelectAllCheckBox();
-        selectAllCheckBox.setText(Messages.get("main.selectAll"));
-        Label selectServersHint = new Label(Messages.get("main.selectServersToDeploy"));
-        selectServersHint.getStyleClass().add("field-hint");
-        HBox selectAllFooter = new HBox(8, selectAllCheckBox, spacer(), selectServersHint);
-        selectAllFooter.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        selectAllFooter.getStyleClass().add("card-footer");
-        Label connectionNote = new Label(Messages.get("main.connectionNote"));
-        connectionNote.getStyleClass().add("field-hint");
-        VBox.setMargin(connectionNote, new Insets(0, 16, 12, 16));
-        VBox deployTargetCard = new VBox(targetHeader, environmentBox, serverTable, selectAllFooter, connectionNote);
-        deployTargetCard.getStyleClass().add("card");
-        deployTargetCard.setPrefHeight(348);
-        deployTargetCard.setMinHeight(280);
-        VBox.setVgrow(serverTable, Priority.ALWAYS);
 
-        Label summaryTitle = new Label(Messages.get("main.deploySummaryTitle"));
-        summaryTitle.getStyleClass().add("section-header");
-        summaryStateTag = new Label();
-        HBox summaryHeader = new HBox(10, summaryTitle, spacer(), summaryStateTag);
-        summaryHeader.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        summaryHeader.getStyleClass().add("card-header");
-        deploySummaryContent = new VBox(10);
-        deploySummaryContent.setPadding(new Insets(4, 16, 12, 16));
-        deploySummaryProgress = new ProgressBar(0);
-        deploySummaryProgress.setMaxWidth(Double.MAX_VALUE);
-        deploySummaryProgress.setVisible(false);
-        VBox.setMargin(deploySummaryProgress, new Insets(0, 16, 12, 16));
-        deploySummaryCard = new VBox(summaryHeader, deploySummaryContent, deploySummaryProgress);
-        deploySummaryCard.getStyleClass().add("card");
-        deploySummaryCard.setPrefHeight(180);
-        deploySummaryCard.setMinHeight(180);
+        SplitPane sources = new SplitPane(commitPanel(search), filePanel());
+        sources.setOrientation(Orientation.VERTICAL);
+        sources.setDividerPositions(0.51);
+        sources.getStyleClass().add("workspace-split");
+        sources.setMinWidth(564);
+        HBox.setHgrow(sources, Priority.ALWAYS);
+        addVersionSelectListener(revisionTable.getTableView());
+
+        VBox destination = new VBox(14, targetPanel(), summaryPanel());
+        VBox.setVgrow(destination.getChildren().getFirst(), Priority.ALWAYS);
+        destination.setMinWidth(390);
+        destination.setMaxWidth(510);
+        HBox panels = new HBox(16, sources, destination);
+        destination.prefWidthProperty().bind(panels.widthProperty().multiply(0.335));
+        panels.setMinHeight(424);
 
         EasyDeployLogPan logPan = EasyDeployLogPan.getInstance();
         logPan.refreshLocale();
         logPan.log(Messages.get("main.appStarted"));
         VBox logView = logPan.getLogView();
-        logView.getStyleClass().add("card");
-        logView.setMinHeight(110);
-        logView.setPrefHeight(280);
-
-        deployHintLabel = new Label();
-        deployHintLabel.setWrapText(false);
-        deployHintLabel.getStyleClass().add("field-hint");
-        deployButton = new Button(Messages.get("main.deploy"));
-        deployButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
-        deployButton.setMaxWidth(Double.MAX_VALUE);
-        javafx.scene.shape.SVGPath uploadIcon = com.easy.deploy.ui.component.common.EasyIcons.upload();
-        uploadIcon.setStroke(javafx.scene.paint.Color.WHITE);
-
-        deployButton.setGraphic(uploadIcon);
-        Button packageOnlyButton = new Button(Messages.get("main.packageOnly"));
-        packageOnlyButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
-        packageOnlyButton.setPrefWidth(92);
-        HBox buttonRow = new HBox(8, packageOnlyButton, deployButton);
-        buttonRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        HBox.setHgrow(deployButton, Priority.ALWAYS);
-        VBox bottomBar = new VBox(12, deployHintLabel, buttonRow);
-        bottomBar.setPadding(new Insets(12, 0, 0, 0));
-
-        VBox rightContent = new VBox(16, deployTargetCard, deploySummaryCard, logView, bottomBar);
-        rightContent.setMinWidth(516);
-        rightContent.setPrefWidth(516);
-        rightContent.setMaxWidth(516);
-        VBox.setVgrow(logView, Priority.ALWAYS);
-        serverHostPan.getSelectionSummaryLabel().textProperty().addListener((obs, oldValue, newValue) -> {
-            retryModel = null;
-            updateDeployButtonState();
+        SplitPane workspace = new SplitPane(panels, logView);
+        workspace.setOrientation(Orientation.VERTICAL);
+        workspace.getStyleClass().add("workspace-split");
+        workspace.setDividerPositions(0.79);
+        logPan.setOnCollapse(collapsed -> {
+            if (collapsed) {
+                logPosition = workspace.getDividerPositions()[0];
+            }
+            workspace.setDividerPositions(collapsed ? 1.0 : logPosition);
         });
-        commitFileTable.getTableView().getSelectionModel().getSelectedItems().addListener(
-                (ListChangeListener<CommitLogFile>) change -> {
-                    retryModel = null;
-                    updateDeployButtonState();
-                });
-        localFileTable.getTableView().getSelectionModel().getSelectedItems().addListener(
-                (ListChangeListener<CommitLogFile>) change -> {
-                    retryModel = null;
-                    updateDeployButtonState();
-                });
+
+        serverHostPan.setOnSelectionChanged(this::selectionChanged);
+        commitFileTable.setOnSelectionChanged(this::selectionChanged);
+        localFileTable.setOnSelectionChanged(this::selectionChanged);
         updateDeployButtonState();
 
-        HBox workspace = new HBox(16, leftContent, rightContent);
-        workspace.setPadding(new Insets(16));
-        workspace.getStyleClass().add("workspace-content");
-
-        // 加载覆盖层 刷新时显示
-        loadingOverlay = new StackPane();
-        ProgressIndicator progressIndicator = new ProgressIndicator();
-        loadingOverlay.getChildren().add(progressIndicator);
-        loadingOverlay.setStyle("-fx-background-color: rgba(0, 0, 0, 0.5);"); // 半透明背景
-        loadingOverlay.setVisible(false); // 初始隐藏覆盖层
-
-        // 绑定覆盖层尺寸到主内容区域
-        StackPane root = new StackPane(workspace);
+        loadingOverlay = new StackPane(new ProgressIndicator());
+        loadingOverlay.getStyleClass().add("loading-overlay");
+        loadingOverlay.setVisible(false);
+        StackPane root = new StackPane(workspace, loadingOverlay);
         root.getStyleClass().add("workspace-root");
-        loadingOverlay.prefWidthProperty().bind(root.widthProperty());
-        loadingOverlay.prefHeightProperty().bind(root.heightProperty());
-
-        root.getChildren().add(loadingOverlay);
-
-        // 根布局 BorderPane：顶部自定义标题栏，中央工作区
-        BorderPane mainLayout = new BorderPane();
+        BorderPane mainLayout = new BorderPane(root);
         mainLayout.getStyleClass().add("app-background");
         mainLayout.setTop(customTitleBar);
-        mainLayout.setCenter(root);
-
-        double sceneWidth = stage.getScene() == null ? UIConstant.FRAME_WIDTH : stage.getScene().getWidth();
-        double sceneHeight = stage.getScene() == null ? UIConstant.FRAME_HEIGHT : stage.getScene().getHeight();
-        Scene scene = new Scene(mainLayout, sceneWidth, sceneHeight);
-        EasyTheme.apply(scene);
-
-        // 无边框窗口补齐：最小尺寸、边缘缩放、双击标题栏最大化
-        stage.setMinWidth(1120);
-        stage.setMinHeight(640);
+        var bounds = Screen.getPrimary().getVisualBounds();
+        double sceneWidth = stage.getScene() == null ? Math.min(UIConstant.FRAME_WIDTH, bounds.getWidth() * 0.95)
+                : stage.getScene().getWidth();
+        double sceneHeight = stage.getScene() == null ? Math.min(UIConstant.FRAME_HEIGHT, bounds.getHeight() * 0.94)
+                : stage.getScene().getHeight();
+        Scene scene = EasyTheme.apply(new Scene(mainLayout, sceneWidth, sceneHeight));
+        stage.setMinWidth(1020);
+        stage.setMinHeight(610);
         WindowChrome.enableResize(stage, mainLayout);
         WindowChrome.enableMaximizeOnDoubleClick(stage, customTitleBar);
-
-        scene.setOnKeyPressed(event -> {
-            // F5，或 Cmd+R（macOS）/ Ctrl+R：Mac 键盘上 F5 需要配合 fn 键
-            if (event.getCode() == KeyCode.F5 || (event.getCode() == KeyCode.R && event.isShortcutDown())) {
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.F && event.isShortcutDown()) {
+                search.getSearchField().requestFocus();
+                search.getSearchField().selectAll();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F5 || (event.getCode() == KeyCode.R && event.isShortcutDown())) {
                 refresh();
+                event.consume();
             }
         });
-
+        customTitleBar.getChildren().stream().filter(node -> node instanceof MenuBar || node instanceof ComboBox<?>)
+                .forEach(node -> node.disableProperty().bind(revisionTable.getTableView().disableProperty()));
         stage.setScene(scene);
         stage.show();
-
 
         deployButton.setOnAction(event -> {
             // 失败后主按钮变为“重试失败服务器”，成功后为“再次发布”
             if (retryModel != null && retryModel.failedCount() > 0) {
-                retryDeployment(retryModel, logPan);
+                retryDeployment(stage, retryModel, logPan);
                 return;
             }
-            List<EasyDeployFile> easyDeployFileList = collectDeployFiles(commitFileTable, localFileTable, logPan);
+            List<EasyDeployFile> easyDeployFileList = collectDeployFiles(logPan);
             List<HostServerConfig> allSelectedHosts = serverHostPan.getAllSelectedHosts();
             if (easyDeployFileList == null || allSelectedHosts.isEmpty()) {
                 updateDeployButtonState();
@@ -407,7 +237,7 @@ public class MainFrame {
 
         // 仅打包：只将代码打包成 zip，不发布到服务器
         packageOnlyButton.setOnAction(event -> {
-            List<EasyDeployFile> easyDeployFileList = collectDeployFiles(commitFileTable, localFileTable, logPan);
+            List<EasyDeployFile> easyDeployFileList = collectDeployFiles(logPan);
             if (easyDeployFileList == null) {
                 return;
             }
@@ -429,7 +259,7 @@ public class MainFrame {
             } catch (Exception e) {
                 ZipFileUploader.removePackageSuccessListener(listeners[0]);
                 ZipFileUploader.removePackageFailedListener(listeners[1]);
-                logPan.log(Messages.get("main.packageFailed"));
+                logPan.error(Messages.get("main.packageFailed"));
                 logPan.log(e.getMessage());
                 finishDeploymentAction();
                 log.error(Messages.log("main.log.packageFailed"), e);
@@ -460,6 +290,148 @@ public class MainFrame {
 
     }
 
+    private VBox commitPanel(EasySearchPane search) {
+        TableView<CommitLogEntity> commits = revisionTable.getTableView();
+        Label title = sectionTitle("main.commitLog", EasyIcons.history());
+        Label count = new Label();
+        count.getStyleClass().add("count-badge");
+        count.textProperty().bind(Bindings.size(commits.getItems()).asString());
+        Label hint = secondaryText(Messages.get("main.multiSelectHint"));
+        hint.setWrapText(false);
+        hint.visibleProperty().bind(commits.widthProperty().greaterThan(735));
+        hint.managedProperty().bind(hint.visibleProperty());
+        HBox header = header(title, count, spacer(), hint, search);
+        search.disableProperty().bind(commits.disableProperty());
+        search.getSearchField().textProperty().addListener((obs, old, query) -> revisionTable.search(query));
+        commits.setMinHeight(75);
+        commits.setFixedCellSize(38);
+        VBox.setVgrow(commits, Priority.ALWAYS);
+        VBox panel = new VBox(header, commits);
+        panel.setMinHeight(166);
+        panel.getStyleClass().add("card");
+        return panel;
+    }
+
+    private VBox filePanel() {
+        Tab localTab = fileTab("main.localChanges", localFileTable);
+        commitTab = fileTab("main.commitFiles", commitFileTable);
+        fileTabs = new TabPane(commitTab, localTab);
+        fileTabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        fileTabs.getStyleClass().add("file-tabs");
+        fileTabs.setMinHeight(112);
+        VBox.setVgrow(fileTabs, Priority.ALWAYS);
+        Label hint = secondaryText(Messages.get("file.selectionHint"));
+        hint.setWrapText(false);
+        fileHint = new Label();
+        fileHint.getStyleClass().add("section-count");
+        HBox footer = new HBox(8, hint, spacer(), fileHint);
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("card-footer");
+        VBox panel = new VBox(fileTabs, footer);
+        panel.setMinHeight(185);
+        panel.getStyleClass().add("card");
+        return panel;
+    }
+
+    private Tab fileTab(String title, EasyFileListPan files) {
+        Label text = new Label(Messages.get(title));
+        HBox tabTitle = new HBox(8, text, files.getCountLabel());
+        tabTitle.setAlignment(Pos.CENTER_LEFT);
+        Tab tab = new Tab();
+        tab.setGraphic(tabTitle);
+        tab.setContent(files.getTableView());
+        tab.setTooltip(new Tooltip(Messages.get("main.localChangesHint")));
+        files.getTableView().setFixedCellSize(40);
+        files.getTableView().setMinHeight(64);
+        return tab;
+    }
+
+    private VBox targetPanel() {
+        Button manage = serverHostPan.getManageHostsButton();
+        manage.getStyleClass().add("link-button");
+        manage.setText(Messages.get("main.manageHosts"));
+        manage.setGraphic(EasyIcons.sliders());
+        HBox header = header(sectionTitle("main.deployTargets", EasyIcons.server()), spacer(), manage);
+        Label envLabel = secondaryText(Messages.get("main.targetEnvironment"));
+        envLabel.setMinWidth(Region.USE_PREF_SIZE);
+        ComboBox<String> environment = serverHostPan.getEnvironmentComboBox();
+        environment.setMinWidth(120);
+        environment.setPrefWidth(170);
+        HBox.setHgrow(environment, Priority.ALWAYS);
+        envLabel.setLabelFor(environment);
+        HBox envRow = new HBox(12, envLabel, environment);
+        envRow.setAlignment(Pos.CENTER_LEFT);
+        envRow.setPadding(new Insets(0, 16, 14, 16));
+        TableView<HostServerConfig> servers = serverHostPan.getTableView();
+        servers.getStyleClass().add("server-table");
+        servers.setMinHeight(88);
+        servers.setFixedCellSize(56);
+        VBox.setVgrow(servers, Priority.ALWAYS);
+        Label selected = serverHostPan.getSelectionSummaryLabel();
+        selected.getStyleClass().add("section-count");
+        HBox footer = new HBox(8, serverHostPan.getSelectAllCheckBox(), spacer(), selected);
+        serverHostPan.getSelectAllCheckBox().setText(Messages.get("main.selectAll"));
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("card-footer");
+        VBox card = new VBox(header, envRow, servers, footer);
+        card.getStyleClass().add("card");
+        card.setMinHeight(220);
+        return card;
+    }
+
+    private VBox summaryPanel() {
+        summaryStateTag = new Label();
+        HBox header = header(sectionTitle("main.deploySummaryTitle", EasyIcons.layers()), spacer(), summaryStateTag);
+        deploySummaryContent = new VBox(5);
+        ScrollPane body = new ScrollPane(deploySummaryContent);
+        body.setFitToWidth(true);
+        body.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        body.setMinHeight(38);
+        VBox.setVgrow(body, Priority.ALWAYS);
+        deploySummaryProgress = new ProgressBar(0);
+        deploySummaryProgress.setMaxWidth(Double.MAX_VALUE);
+        deploySummaryProgress.managedProperty().bind(deploySummaryProgress.visibleProperty());
+        deployHintLabel = secondaryText("");
+        deployHintLabel.setWrapText(false);
+        deployHintLabel.setMinHeight(18);
+        deployButton = new Button(Messages.get("main.deploy"), EasyIcons.upload());
+        deployButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
+        deployButton.setMaxWidth(Double.MAX_VALUE);
+        packageOnlyButton = new Button(Messages.get("main.packageOnly"), EasyIcons.packageBox());
+        packageOnlyButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
+        packageOnlyButton.setMinWidth(Region.USE_PREF_SIZE);
+        HBox buttons = new HBox(10, packageOnlyButton, deployButton);
+        buttons.getStyleClass().add("deploy-buttons");
+        HBox.setHgrow(deployButton, Priority.ALWAYS);
+        VBox content = new VBox(8, body, deploySummaryProgress, deployHintLabel, buttons);
+        content.setPadding(new Insets(0, 16, 16, 16));
+        VBox.setVgrow(content, Priority.ALWAYS);
+        VBox card = new VBox(header, content);
+        card.getStyleClass().addAll("card", "summary-card");
+        card.setMinHeight(184);
+        card.setPrefHeight(194);
+        return card;
+    }
+
+    private Label sectionTitle(String key, SVGPath icon) {
+        Label title = new Label(Messages.get(key), icon);
+        title.getStyleClass().add("section-header");
+        title.setMinWidth(Region.USE_PREF_SIZE);
+        return title;
+    }
+
+    private HBox header(Node... children) {
+        HBox header = new HBox(10, children);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("workspace-header");
+        return header;
+    }
+
+    private void selectionChanged() {
+        retryModel = null;
+        updateDeployButtonState();
+    }
+
     public static boolean canReloadNow() {
         return activeInstance == null || !activeInstance.deploymentInProgress;
     }
@@ -484,6 +456,7 @@ public class MainFrame {
     }
 
     private void close() {
+        ++refreshRevision;
         EasyGlobalAlertUtils.removeListener(globalAlertListener);
         if (serverHostPan != null) {
             serverHostPan.close();
@@ -509,8 +482,10 @@ public class MainFrame {
     }
 
     private void finishDeploymentAction() {
-        deploymentInProgress = false;
-        Platform.runLater(this::updateDeployButtonState);
+        Platform.runLater(() -> {
+            deploymentInProgress = false;
+            updateDeployButtonState();
+        });
     }
 
     private void updateDeployButtonState() {
@@ -518,10 +493,19 @@ public class MainFrame {
             return;
         }
         int hostCount = serverHostPan.getSelectedHostCount();
-        int fileCount = commitFileTable.getSelectedFileList().size()
-                + localFileTable.getSelectedFileList().size();
+        var sources = selectedSources();
+        int fileCount = sources.stream().mapToInt(file -> file.getEasyDeployFileList().size()).sum();
+        fileHint.setText(Messages.get("file.checkedCount", sources.size()));
+        packageOnlyButton.setDisable(deploymentInProgress || fileCount == 0);
         boolean hasFiles = fileCount > 0;
         boolean ready = hasFiles && hostCount > 0;
+        // File and host selections are fixed for the duration of the active plan.
+        fileTabs.setDisable(deploymentInProgress);
+        revisionTable.getTableView().setDisable(deploymentInProgress);
+        serverHostPan.getTableView().setDisable(deploymentInProgress);
+        serverHostPan.getSelectAllCheckBox().setDisable(deploymentInProgress || serverHostPan.getTableView().getItems().isEmpty());
+        serverHostPan.getEnvironmentComboBox().setDisable(deploymentInProgress || serverHostPan.getEnvironmentComboBox().getItems().isEmpty());
+        serverHostPan.getManageHostsButton().setDisable(deploymentInProgress);
         // 按钮文案与状态
         if (retryModel != null && retryModel.failedCount() > 0) {
             deployButton.setText(Messages.get("main.retryFailed", retryModel.failedCount()));
@@ -553,7 +537,7 @@ public class MainFrame {
                 deployHintLabel.setText(Messages.get("main.selectFiles"));
             }
         } else {
-            deployHintLabel.setText(Messages.get("main.readySummary", fileCount, hostCount));
+            deployHintLabel.setText(Messages.get("main.deployReadyNote"));
         }
         updateDeploySummary(fileCount, hostCount, ready);
     }
@@ -562,7 +546,14 @@ public class MainFrame {
     private void updateDeploySummary(int fileCount, int hostCount, boolean ready) {
         deploySummaryContent.getChildren().clear();
         deploySummaryProgress.setVisible(false);
-        if (deploymentInProgress && runningModel != null) {
+        if (deploymentInProgress && runningModel == null) {
+            setSummaryTag("info", Messages.get("main.deployTag.running"));
+            deploySummaryContent.getChildren().add(boldText(Messages.get("main.packageStart")));
+            deploySummaryProgress.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
+            deploySummaryProgress.setVisible(true);
+            return;
+        }
+        if (deploymentInProgress) {
             setSummaryTag("info", Messages.get("main.deployTag.running"));
             int done = runningModel.successCount() + runningModel.failedCount();
             int total = runningModel.totalCount();
@@ -576,7 +567,10 @@ public class MainFrame {
             DeploymentUiModel.UiState state = retryModel.aggregate();
             switch (state) {
                 case SUCCESS -> {
-                    setSummaryTag("success", Messages.get("main.deployTag.allSuccess"));
+                    boolean warnings = retryModel.getHostDeployments().stream()
+                            .anyMatch(host -> host.getState() == DeploymentUiModel.HostState.WARNING);
+                    setSummaryTag(warnings ? "warning" : "success", Messages.get(warnings
+                            ? "deploy.result.hostState.warning" : "main.deployTag.allSuccess"));
                     Label title = boldText(Messages.get("main.resultSuccess",
                             retryModel.successCount(), retryModel.totalCount()));
                     title.getStyleClass().add("text-success");
@@ -606,12 +600,19 @@ public class MainFrame {
                 if (deployment.getState() == DeploymentUiModel.HostState.FAILED) {
                     String reason = deployment.getMessage() != null && !deployment.getMessage().isBlank()
                             ? deployment.getMessage() : Messages.get("deploy.result.hostState.failed");
-                    line.setText("✗ " + name + ": " + reason);
+                    line.setText(name + " · " + reason);
+                    line.setGraphic(EasyIcons.error());
                     line.getStyleClass().add("text-error");
+                } else if (deployment.getState() == DeploymentUiModel.HostState.WARNING) {
+                    line.setText(name + " · " + Messages.get("deploy.result.hostState.warning"));
+                    line.setGraphic(EasyIcons.warning());
+                    line.getStyleClass().add("text-warning");
                 } else {
-                    line.setText("✓ " + name);
+                    line.setText(name);
+                    line.setGraphic(EasyIcons.check());
                     line.getStyleClass().add("text-success");
                 }
+                line.setWrapText(true);
                 line.getStyleClass().add("field-hint");
                 deploySummaryContent.getChildren().add(line);
             }
@@ -621,26 +622,25 @@ public class MainFrame {
             }
             return;
         }
-        if (ready) {
-            setSummaryTag("success", Messages.get("main.deployTag.ready"));
-            Label title = boldText(Messages.get("main.deployReadySummary", fileCount, hostCount));
-            deploySummaryContent.getChildren().add(title);
-            deploySummaryContent.getChildren().add(secondaryText(Messages.get("main.deployReadyNote")));
-            return;
-        }
-        summaryStateTag.setText(Messages.get("main.deployTag.pending"));
-        summaryStateTag.getStyleClass().removeAll("success", "warning", "error", "info", "neutral");
-        if (!summaryStateTag.getStyleClass().contains("tag")) {
-            summaryStateTag.getStyleClass().add("tag");
-        }
-        if (!summaryStateTag.getStyleClass().contains("neutral")) {
-            summaryStateTag.getStyleClass().add("neutral");
-        }
-        Label title = boldText(Messages.get("main.deployStepsTitle"));
-        Label step1 = secondaryText(Messages.get("main.deployStep1"));
-        Label step2 = secondaryText(Messages.get("main.deployStep2"));
-        deploySummaryContent.getChildren().addAll(title, step1, step2);
-        deploySummaryContent.getChildren().add(secondaryText(Messages.get("main.deployReadyNote")));
+        setSummaryTag(ready ? "success" : "neutral",
+                Messages.get(ready ? "main.deployTag.ready" : "main.deployTag.pending"));
+        HBox metrics = new HBox(10,
+                metric(fileCount == 1 ? "main.file" : "main.files", fileCount, EasyIcons.file()),
+                EasyIcons.arrowRight(),
+                metric(hostCount == 1 ? "main.server" : "main.servers", hostCount, EasyIcons.server()));
+        metrics.setAlignment(Pos.CENTER);
+        metrics.getStyleClass().add("summary-metrics");
+        deploySummaryContent.getChildren().add(metrics);
+    }
+
+    private HBox metric(String key, int count, SVGPath icon) {
+        Label total = new Label(String.valueOf(count));
+        total.getStyleClass().add("summary-number");
+        HBox box = new HBox(8, icon, total, secondaryText(Messages.get(key)));
+        box.setAlignment(Pos.CENTER);
+        box.setPrefWidth(120);
+        HBox.setHgrow(box, Priority.ALWAYS);
+        return box;
     }
 
     private void setSummaryTag(String type, String text) {
@@ -664,12 +664,6 @@ public class MainFrame {
         label.getStyleClass().add("field-hint");
         label.setWrapText(true);
         return label;
-    }
-
-    private void updateCommitCountLabel() {
-        if (commitCountLabel != null && revisionTable != null) {
-            commitCountLabel.setText(java.text.NumberFormat.getInstance().format(revisionTable.getRowCount()));
-        }
     }
 
     private static Region spacer() {
@@ -707,20 +701,18 @@ public class MainFrame {
         runningModel = model;
         java.util.concurrent.atomic.AtomicReference<EasyHostDeployProgressListener> listenerRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
-        EasyHostDeployProgressListener progressListener = progress -> {
-            model.onProgress(progress);
+        EasyHostDeployProgressListener progressListener = progress -> Platform.runLater(() -> {
+            if (runningModel != model || !model.onProgress(progress)) return;
             if (model.isFinished()) {
-                Platform.runLater(() -> {
-                    EasyFileDeployer.removeHostDeployProgressListener(listenerRef.get());
-                    activeProgressListener = null;
-                    runningModel = null;
-                    retryModel = model;
-                    finishDeploymentAction();
-                });
+                EasyFileDeployer.removeHostDeployProgressListener(listenerRef.get());
+                activeProgressListener = null;
+                runningModel = null;
+                retryModel = model;
+                finishDeploymentAction();
             } else {
-                Platform.runLater(this::updateDeployButtonState);
+                updateDeployButtonState();
             }
-        };
+        });
         listenerRef.set(progressListener);
         activeProgressListener = progressListener;
         EasyFileDeployer.addHostDeployProgressListener(progressListener);
@@ -734,7 +726,7 @@ public class MainFrame {
         } catch (Exception e) {
             EasyFileDeployer.removeHostDeployProgressListener(progressListener);
             activeProgressListener = null;
-            logPan.log(Messages.get("main.deployFailed"));
+            logPan.error(Messages.get("main.deployFailed"));
             logPan.log(e.getMessage());
             runningModel = null;
             finishDeploymentAction();
@@ -745,9 +737,9 @@ public class MainFrame {
     /**
      * 重试只包含失败主机的新计划；再次发布生成新的计划 ID
      */
-    private void retryDeployment(DeploymentUiModel previousModel, EasyDeployLogPan logPan) {
+    private void retryDeployment(Stage stage, DeploymentUiModel previousModel, EasyDeployLogPan logPan) {
         DeploymentPlan retryPlan = previousModel.retryPlan(deploymentRevision.incrementAndGet());
-        if (retryPlan == null) {
+        if (retryPlan == null || !DeploymentConfirmDialog.confirm(stage, retryPlan)) {
             return;
         }
         logPan.log(Messages.get("main.deployRetry", retryPlan.getTargets().size()));
@@ -776,120 +768,81 @@ public class MainFrame {
         }
     }
 
-    /**
-     * 收集选中的提交文件和本地文件，转换为待发布文件列表
-     *
-     * @param commitFileTable 提交文件表格
-     * @param localFileTable  本地文件表格
-     * @param logPan          日志面板
-     * @return 待发布文件列表，返回 null 表示无可用文件
-     */
-    private List<EasyDeployFile> collectDeployFiles(EasyCommitFileListPan commitFileTable, EasyLocalFileListPan localFileTable, EasyDeployLogPan logPan) {
-        List<CommitLogFile> commitLogList = new ArrayList<>();
-        commitLogList.addAll(commitFileTable.getSelectedFileList());
-        commitLogList.addAll(localFileTable.getSelectedFileList());
-        Optional<List<EasyDeployFile>> fileOpt = commitLogList.stream()
-                .map(CommitLogFile::getEasyDeployFileList)
-                .reduce((c1, c2) -> {
-                    List<EasyDeployFile> list = new ArrayList<>();
-                    list.addAll(c1);
-                    list.addAll(c2);
-                    return list;
-                });
-        List<EasyDeployFile> easyDeployFileList = null;
-        if (fileOpt.isPresent()) {
-            easyDeployFileList = fileOpt.get();
-        }
-        if (easyDeployFileList == null || easyDeployFileList.isEmpty()) {
+    private List<CommitLogFile> selectedSources() {
+        return FileSelection.merge(commitFileTable.getSelectedFileList(), localFileTable.getSelectedFileList());
+    }
+
+    private List<EasyDeployFile> collectDeployFiles(EasyDeployLogPan logPan) {
+        List<EasyDeployFile> files = selectedSources().stream()
+                .flatMap(file -> file.getEasyDeployFileList().stream()).toList();
+        if (files.isEmpty()) {
             logPan.log(Messages.get("main.selectFiles"));
             return null;
         }
-        return easyDeployFileList;
+        return files;
     }
 
-    public void addVersionSelectListener(TableView<CommitLogEntity> tableView) {
-        tableView.getSelectionModel().getSelectedItems().addListener((ListChangeListener<CommitLogEntity>) change -> {
-            Set<CommitLogFile> commitLogFileSet = new HashSet<>();
-            String commitId = null;
-            while (change.next()) {
-                ObservableList<? extends CommitLogEntity> list = change.getList();
-                List<CommitLogEntity> entityList = new ArrayList<>(list);
-                // 如果只选中一个提交记录，保存其commitId用于代码对比
-                if (entityList.size() == 1) {
-                    commitId = entityList.get(0).getCommitId();
-                }
-                for (CommitLogEntity entity : entityList) {
-                    commitLogFileSet.addAll(entity.getLogFileList());
-                }
+    private void addVersionSelectListener(TableView<CommitLogEntity> table) {
+        table.getSelectionModel().getSelectedItems().addListener((ListChangeListener<CommitLogEntity>) change -> {
+            List<? extends CommitLogEntity> commits = change.getList();
+            String id = commits.size() == 1 ? commits.getFirst().getCommitId() : null;
+            List<CommitLogFile> files = FileSelection.merge(commits.stream()
+                    .flatMap(commit -> commit.getLogFileList().stream()).toList(), List.of());
+            if (!commits.isEmpty()) {
+                DeployFileTransformer.fillDeployInfo(files);
+                fileTabs.getSelectionModel().select(commitTab);
             }
-            ArrayList<CommitLogFile> commitLogFileList = new ArrayList<>(commitLogFileSet);
-            DeployFileTransformer.fillDeployInfo(commitLogFileList);
-            commitFileTable.refreshData(commitLogFileList, commitId);
+            commitFileTable.refreshData(files, id);
         });
-    }
-
-    /**
-     * 显示加载覆盖层
-     */
-    private void showLoadingOverlay(StackPane loadingOverlay) {
-        Platform.runLater(() -> loadingOverlay.setVisible(true));
-    }
-
-    /**
-     * 隐藏加载覆盖层
-     */
-    private void hideLoadingOverlay(StackPane loadingOverlay) {
-        Platform.runLater(() -> loadingOverlay.setVisible(false));
     }
 
     private void refresh() {
-        showLoadingOverlay(loadingOverlay); // 显示加载覆盖层
-        TableView.TableViewSelectionModel<CommitLogEntity> selectionModel = revisionTable.getTableView().getSelectionModel();
-        int selectedIndex = selectionModel.getSelectedIndex();
-        if (selectedIndex >= 0) {
-            selectionModel.clearSelection(selectedIndex);
+        if (deploymentInProgress) return;
+        int request = ++refreshRevision;
+        serverHostPan.refresh();
+        revisionTable.displayCommits(List.of());
+        localFileTable.displayFiles(List.of());
+        MultiRepoManager manager = SpringContextUtil.getBean(MultiRepoManager.class);
+        if (manager.getCurrentRepo() == null) {
+            loadingOverlay.setVisible(false);
+            return;
         }
-        Task<Void> revisionRefreshTask = createRefreshTask(revisionTable::refresh);
-        Task<Void> localFileRefreshTask = createRefreshTask(localFileTable::refresh);
-
-        AtomicInteger counter = new AtomicInteger(2);
-        Platform.runLater(serverHostPan::refresh);
-        revisionRefreshTask.setOnSucceeded(e -> processAfterTaskComplete(counter)); // 隐藏覆盖层
-        revisionRefreshTask.setOnFailed(e -> processAfterTaskComplete(counter)); // 处理任何异常后隐藏覆盖层
-
-        localFileRefreshTask.setOnSucceeded(e -> processAfterTaskComplete(counter)); // 隐藏覆盖层
-        localFileRefreshTask.setOnFailed(e -> processAfterTaskComplete(counter)); // 处理任何异常后隐藏覆盖层
-
-        Platform.runLater(() -> {
-            new Thread(revisionRefreshTask).start();
-            new Thread(localFileRefreshTask).start();
-        });
+        loadingOverlay.setVisible(true);
+        AtomicInteger remaining = new AtomicInteger(2);
+        load(request, remaining, revisionTable::readCommits, revisionTable::displayCommits);
+        load(request, remaining, localFileTable::readFiles, localFileTable::displayFiles);
     }
 
-    private void processAfterTaskComplete(AtomicInteger counter) {
-        int i = counter.decrementAndGet();
-        if (i == 0) {
-            hideLoadingOverlay(loadingOverlay);
+    // Ignore late results from the previous repository, even if it finishes last.
+    private <T> void load(int request, AtomicInteger remaining, java.util.function.Supplier<List<T>> read,
+                          java.util.function.Consumer<List<T>> display) {
+        Task<List<T>> task = new Task<>() {
+            @Override protected List<T> call() { return read.get(); }
+        };
+        task.setOnSucceeded(event -> {
+            if (request == refreshRevision) {
+                try {
+                    display.accept(task.getValue());
+                } finally {
+                    finishRefresh(remaining);
+                }
+            }
+        });
+        task.setOnFailed(event -> {
+            if (request == refreshRevision) {
+                EasyDeployLogPan.getInstance().error(Messages.get("main.refreshFailed", task.getException().getMessage()));
+                finishRefresh(remaining);
+            }
+        });
+        Thread.ofPlatform().daemon().start(task);
+    }
+
+    private void finishRefresh(AtomicInteger remaining) {
+        if (remaining.decrementAndGet() == 0) {
+            loadingOverlay.setVisible(false);
             EasyDeployLogPan.getInstance().log(Messages.get("main.workspaceRefreshed",
                     revisionTable.getRowCount(), localFileTable.getTableView().getItems().size()));
         }
-    }
-
-    /**
-     * 创建一个后台任务，用于运行耗时刷新逻辑
-     */
-    private Task<Void> createRefreshTask(Runnable refreshLogic) {
-        return new Task<Void>() {
-            @Override
-            protected Void call() {
-            refreshLogic.run();
-            return null;
-            }
-        };
-    }
-
-    private static class Delta {
-        double x, y;
     }
 
     public void updateAlert() {

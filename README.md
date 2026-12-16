@@ -84,11 +84,13 @@ To add or change text, see [docs/i18n.md](docs/i18n.md).
 
 ### First use
 
-1. On first start, the app asks you to add a repository. Choose a local Git or SVN working copy. The type is detected for you.
+1. On first start, add a local Git or SVN working copy or import repository settings. EasyDeploy detects the repository type. Choose **Use for workspace after saving** to open it immediately.
 2. Open **Settings → Servers**. Create an environment, then add a server on the **Connection** and **Deployment & hooks** tabs. Browsing environments does not change the deployment target; click **Use for deploy** to switch it explicitly. You can test the connection before saving, or save a temporarily unreachable server.
 3. Optional: expand the advanced deployment options to set a pre-deploy hook, a post-deploy hook, the hook timeout, and the incremental sync switch for each server.
-4. In the main window, choose the target environment, select files and one or more servers, then click **Deploy**. The selection count is preserved across refreshes and environment switches.
-   Click **Package only** to build a zip without deploying.
+4. Use **Ctrl+F** (**Cmd+F** on macOS) to search commits by message, revision, author or path. Press **Esc** to clear the search. Select one or more commits to see their files.
+5. Check files in **Commit files** and **Local changes**. You can also highlight rows and press **Space** to toggle their checkboxes. A double-click opens the diff when comparing a single commit or a local change. The same path checked in both tabs is included once, from the working copy.
+6. Choose an environment and one or more servers. EasyDeploy remembers server selections per environment across refreshes. Review the deployment plan and click **Deploy** to check the actual files and destination directories before confirming. **Package only** builds a zip without connecting to a server.
+7. Drag the dividers to resize the file area or the activity log. Use the arrow at the right of the log header to collapse or expand it.
 
 ## How a deployment works
 

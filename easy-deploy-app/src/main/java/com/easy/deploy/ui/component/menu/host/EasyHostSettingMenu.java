@@ -169,7 +169,8 @@ public class EasyHostSettingMenu {
         detailsToggleButton.managedProperty().bind(detailsToggleButton.visibleProperty());
 
         Scene scene = EasyTheme.apply(new Scene(
-                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root), 1144, 704));
+                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root),
+                Math.min(1144, ownerStage.getWidth()), Math.min(704, ownerStage.getHeight())));
         scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
         settingsStage.setScene(scene);
         settingsStage.show();

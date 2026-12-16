@@ -6,12 +6,12 @@ public class UIConstant {
     /**
      * 窗口宽度
      */
-    public static int FRAME_WIDTH = 1500;
+    public static int FRAME_WIDTH = 1440;
 
     /**
      * 窗口高度
      */
-    public static int FRAME_HEIGHT = 1000;
+    public static int FRAME_HEIGHT = 920;
 
     /**
      * 左侧面板宽度比例

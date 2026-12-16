@@ -10,6 +10,18 @@ public final class EasyIcons {
     private EasyIcons() {
     }
 
+    public static SVGPath diff() {
+        return create("M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4 M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4 M12 2v20");
+    }
+
+    public static SVGPath terminal() {
+        return create("M4 5l7 7-7 7 M13 19h8");
+    }
+
+    public static SVGPath layers() {
+        return create("M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5");
+    }
+
     public static SVGPath search() {
         return create("M21 21l-4.34-4.34 M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z");
     }

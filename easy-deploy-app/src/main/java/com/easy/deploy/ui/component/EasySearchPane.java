@@ -1,47 +1,57 @@
 package com.easy.deploy.ui.component;
 
 import com.easy.deploy.core.i18n.Messages;
-
-import javafx.scene.control.DatePicker;
+import com.easy.deploy.ui.component.common.EasyIcons;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.HBox;
-import com.easy.deploy.ui.constant.UIConstant;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
+import javafx.scene.layout.StackPane;
 
-import java.time.LocalDate;
-
-public class EasySearchPane {
-
-    private TextField searchField;
+public class EasySearchPane extends StackPane {
+    private final TextField field = new TextField();
 
     public EasySearchPane() {
+        field.getStyleClass().add("search-field");
+        field.setPromptText(Messages.get("ui.searchPrompt"));
+        field.setAccessibleText(field.getPromptText());
+        field.setTooltip(new Tooltip(Messages.get("ui.searchHelp")));
+        var icon = EasyIcons.search();
+        icon.setMouseTransparent(true);
+        setAlignment(icon, Pos.CENTER_LEFT);
+        setMargin(icon, new Insets(0, 0, 0, 9));
 
-    }
+        Label shortcut = new Label(System.getProperty("os.name").startsWith("Mac") ? "⌘ F" : "Ctrl F");
+        shortcut.getStyleClass().add("key-hint");
+        shortcut.setMouseTransparent(true);
+        shortcut.visibleProperty().bind(field.textProperty().isEmpty());
+        setAlignment(shortcut, Pos.CENTER_RIGHT);
+        setMargin(shortcut, new Insets(0, 8, 0, 0));
 
-    public HBox show() {
-        this.searchField = new TextField();
-        this.searchField.setMinWidth(120);
-        this.searchField.setPromptText(Messages.get("ui.searchPrompt"));
-        this.searchField.focusedProperty().addListener((obs, oldValue, newValue) -> {
-//            if (newValue) {
-//                searchField.setStyle("-fx-border-color: transparent;-fx-border-insets: 0;");
-//            } else {
-//                searchField.setStyle("");
-//            }
+        Button clear = new Button("", EasyIcons.close());
+        clear.getStyleClass().add("icon-button");
+        clear.setAccessibleText(Messages.get("ui.clearSearch"));
+        clear.setTooltip(new Tooltip(clear.getAccessibleText()));
+        clear.visibleProperty().bind(field.textProperty().isNotEmpty());
+        clear.setOnAction(event -> {
+            field.clear();
+            field.requestFocus();
         });
-//        Label fromLabel = new Label("From:");
-//        Label toLabel = new Label("To:");
-//        DatePicker fromDatePicker = new DatePicker();
-//        fromDatePicker.setValue(LocalDate.now().minusMonths(1));
-//        DatePicker toDatePicker = new DatePicker();
-//        toDatePicker.setValue(LocalDate.now());
-//        HBox box = new HBox(this.searchField, fromLabel, fromDatePicker, toLabel, toDatePicker);
-        HBox box = new HBox(this.searchField);
-        box.setSpacing(10);
-        return box;
+        setAlignment(clear, Pos.CENTER_RIGHT);
+        field.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ESCAPE) {
+                field.clear();
+                event.consume();
+            }
+        });
+        getChildren().addAll(field, icon, shortcut, clear);
+        setMinWidth(210);
+        setPrefWidth(365);
+        setMaxWidth(420);
     }
 
-    public TextField getSearchField() {
-        return searchField;
-    }
+    public TextField getSearchField() { return field; }
 }
