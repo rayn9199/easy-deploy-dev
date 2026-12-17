@@ -32,7 +32,8 @@ class HostDAOTest {
                     "username TEXT, password TEXT, server_base_dir TEXT, backup_dir TEXT, auth_type TEXT, " +
                     "private_key_path TEXT, passphrase TEXT, channel_type TEXT, jump_host TEXT, jump_port TEXT, " +
                     "jump_username TEXT, jump_auth_type TEXT, jump_password TEXT, jump_private_key_path TEXT, " +
-                    "jump_passphrase TEXT, agent_relay_url TEXT, agent_id TEXT, agent_token TEXT)");
+                    "jump_passphrase TEXT, agent_relay_url TEXT, agent_id TEXT, agent_token TEXT, " +
+                    "allow_legacy_rsa_host_key INTEGER DEFAULT 0, jump_allow_legacy_rsa_host_key INTEGER DEFAULT 0)");
             statement.execute("CREATE TABLE easy_host_hook(" +
                     "id INTEGER PRIMARY KEY AUTOINCREMENT, host_id INTEGER, pre_hook TEXT, post_hook TEXT, " +
                     "hook_timeout_seconds INTEGER, incremental_sync_enabled INTEGER)");

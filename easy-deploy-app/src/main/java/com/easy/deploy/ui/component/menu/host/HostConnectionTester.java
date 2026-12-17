@@ -3,6 +3,7 @@ package com.easy.deploy.ui.component.menu.host;
 import com.easy.deploy.core.deploy.channel.RemoteSessionFactory;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.ssh.EasySshClient;
+import com.easy.deploy.core.ssh.HostKeyNegotiationException;
 import com.easy.deploy.util.SpringContextUtil;
 import com.jcraft.jsch.Session;
 import javafx.concurrent.Task;
@@ -11,6 +12,15 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 final class HostConnectionTester {
+    record Failure(String message, HostKeyNegotiationException hostKeyError) {
+        static Failure from(Exception error) {
+            if (error instanceof HostKeyNegotiationException mismatch) {
+                return new Failure(mismatch.getMessage(), mismatch);
+            }
+            return new Failure(rootMessage(error), null);
+        }
+    }
+
     private HostConnectionTester() {
     }
 
@@ -25,15 +35,16 @@ final class HostConnectionTester {
      * 启动连接测试，回调在 FX Application Thread 触发。
      * 取消后回调不会再触发；调用方需用测试代数保护过期结果。
      */
-    static Handle test(HostServerConfig config, Consumer<String> resultCallback) {
+    static Handle test(HostServerConfig config, Consumer<Failure> resultCallback) {
         AtomicReference<Session> currentSession = new AtomicReference<>();
-        Task<String> task = new Task<>() {
+        Task<Failure> task = new Task<>() {
             @Override
-            protected String call() {
+            protected Failure call() {
                 try {
                     if (config.isAgentChannel()) {
                         RemoteSessionFactory channelFactory = SpringContextUtil.getBean(RemoteSessionFactory.class);
-                        return channelFactory.testAgentChannel(config);
+                        String error = channelFactory.testAgentChannel(config);
+                        return error == null ? null : new Failure(error, null);
                     }
                     EasySshClient sshClient = SpringContextUtil.getBean(EasySshClient.class);
                     Session session = sshClient.openSession(config);
@@ -44,7 +55,7 @@ final class HostConnectionTester {
                     if (isCancelled()) {
                         return null;
                     }
-                    return rootMessage(e);
+                    return Failure.from(e);
                 }
             }
         };

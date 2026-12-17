@@ -7,6 +7,7 @@ import com.easy.deploy.core.util.AppPaths;
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.ChannelSftp;
 import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchAlgoNegoFailException;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
 import org.slf4j.Logger;
@@ -56,19 +57,19 @@ public class EasySshClient {
         if (host.hasJumpConfig()) {
             return openViaJump(host);
         }
-        return openDirect(host);
+        return openDirect(host, false);
     }
 
     /**
      * 直连建立会话
      */
-    private Session openDirect(HostServerConfig host) {
+    private Session openDirect(HostServerConfig host, boolean jumpHost) {
         try {
             JSch jsch = new JSch();
             Session session = jsch.getSession(host.getUsername(), host.getIp(),
                     Integer.parseInt(host.getPort()));
             EasyKnownHosts knownHosts = configure(jsch, session, host);
-            connectChecked(session, host, knownHosts);
+            connectChecked(session, host, knownHosts, jumpHost);
             return session;
         } catch (EasySshException e) {
             throw e;
@@ -90,7 +91,7 @@ public class EasySshClient {
         Session jumpSession = null;
         try {
             HostServerConfig jumpConfig = buildJumpConfig(host);
-            jumpSession = openDirect(jumpConfig);
+            jumpSession = openDirect(jumpConfig, true);
 
             JSch jsch = new JSch();
             int targetPort = Integer.parseInt(host.getPort());
@@ -99,7 +100,7 @@ public class EasySshClient {
             session.setJumpSession(jumpSession);
             session.setSocketFactory(new DirectTcpipSocketFactory(jumpSession, connectTimeoutMs));
             EasyKnownHosts knownHosts = configure(jsch, session, host);
-            connectChecked(session, host, knownHosts);
+            connectChecked(session, host, knownHosts, false);
             return session;
         } catch (EasySshException | JSchException | NumberFormatException | java.io.IOException e) {
             if (jumpSession != null && jumpSession.isConnected()) {
@@ -133,6 +134,7 @@ public class EasySshClient {
         jump.setPort(port == null || port.isBlank() ? "22" : port);
         jump.setUsername(host.getJumpUsername());
         jump.setAuthType(host.getJumpAuthType());
+        jump.setAllowLegacyRsaHostKey(host.isJumpAllowLegacyRsaHostKey());
         jump.setPassword(host.getJumpPassword());
         jump.setPrivateKeyPath(host.getJumpPrivateKeyPath());
         jump.setPassphrase(host.getJumpPassphrase());
@@ -162,6 +164,15 @@ public class EasySshClient {
         session.setHostKeyRepository(knownHosts);
         Properties config = new Properties();
         config.put("StrictHostKeyChecking", "yes");
+        if (host.isAllowLegacyRsaHostKey()) {
+            // Only this hop's host signature negotiation changes. Never relax user authentication.
+            String algorithms = session.getConfig("server_host_key");
+            if (!java.util.Arrays.asList(algorithms.split(",")).contains("ssh-rsa")) {
+                config.put("server_host_key", algorithms + ",ssh-rsa");
+            }
+            // A cached RSA key must not promote SHA-1 above a modern alternative.
+            config.put("prefer_known_host_key_types", "no");
+        }
         session.setConfig(config);
         return knownHosts;
     }
@@ -169,10 +180,16 @@ public class EasySshClient {
     /**
      * 连接并将主机密钥相关异常映射为可理解的信息
      */
-    private void connectChecked(Session session, HostServerConfig host, EasyKnownHosts knownHosts)
+    private void connectChecked(Session session, HostServerConfig host, EasyKnownHosts knownHosts, boolean jumpHost)
             throws JSchException {
         try {
             session.connect(connectTimeoutMs);
+        } catch (JSchAlgoNegoFailException e) {
+            if (!"server_host_key".equals(e.getAlgorithmName())) {
+                throw e;
+            }
+            log.warn(Messages.log("ssh.log.hostKeyNegotiation"), host.getIp(), host.getPort(), e.getMessage());
+            throw new HostKeyNegotiationException(host, jumpHost, e);
         } catch (JSchException e) {
             if (knownHosts.isRejected()) {
                 throw new EasySshException(Messages.get("ssh.hostKeyRejected",

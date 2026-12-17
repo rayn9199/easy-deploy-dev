@@ -8,6 +8,7 @@ import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.security.RSAUtils;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -16,6 +17,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Control;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
@@ -26,6 +28,7 @@ import javafx.scene.control.TabPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
+import javafx.scene.control.TitledPane;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
@@ -91,6 +94,12 @@ class HostEditDialog {
         form.show();
     }
 
+    void openSshSettings(HostServerConfig host, boolean jump) {
+        HostForm form = new HostForm(true, host, host.getEnv());
+        form.show();
+        form.focusSshSettings(jump);
+    }
+
     private final class HostForm {
         private final boolean isEdit;
         private final HostServerConfig selectedHost;
@@ -135,6 +144,11 @@ class HostEditDialog {
         private final Button saveButton = new Button();
         private final Button cancelButton = new Button(Messages.get("common.cancel"));
         private final TabPane tabPane = new TabPane();
+        private final ComboBox<String> targetPolicy = policyBox();
+        private final ComboBox<String> jumpPolicy = policyBox();
+        private final TitledPane sshSettings = new TitledPane();
+        private final VBox jumpContent = new VBox(6);
+        private final VBox testHelp = new VBox();
         private Tab connectionTab;
         private Tab deploymentTab;
         private final GridPane authGrid = new GridPane();
@@ -186,7 +200,8 @@ class HostEditDialog {
             formErrorLabel.setWrapText(true);
             formErrorLabel.getStyleClass().add("text-error");
             testStatusLabel.setWrapText(true);
-            testStatusLabel.setMaxWidth(330);
+            testStatusLabel.setMaxWidth(Double.MAX_VALUE);
+            testHelp.managedProperty().bind(Bindings.isNotEmpty(testHelp.getChildren()));
             saveButton.setText(Messages.get(isEdit ? "host.save.changes" : "host.save.server"));
             saveButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
             cancelButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
@@ -226,9 +241,10 @@ class HostEditDialog {
             root.getStyleClass().add("dialog-root");
             root.setTop(header);
             root.setCenter(tabPane);
-            VBox bottom = new VBox(4, formErrorLabel, testStatusLabel, actions, keyHint);
+            VBox bottom = new VBox(4, formErrorLabel, testStatusLabel, testHelp, actions, keyHint);
             VBox.setMargin(formErrorLabel, new Insets(8, 24, 0, 24));
             VBox.setMargin(testStatusLabel, new Insets(0, 24, 4, 24));
+            VBox.setMargin(testHelp, new Insets(0, 24, 4, 24));
             VBox.setMargin(keyHint, new Insets(0, 24, 8, 24));
             root.setBottom(bottom);
 
@@ -347,7 +363,7 @@ class HostEditDialog {
             Label jumpHint = new Label(Messages.get("host.form.jumpHint"));
             jumpHint.getStyleClass().add("field-hint");
             jumpHint.setWrapText(true);
-            VBox jumpContent = new VBox(6, jumpEnableCheck, jumpHint, jumpGrid, jumpAuthGrid);
+            jumpContent.getChildren().addAll(jumpEnableCheck, jumpHint, jumpGrid, jumpAuthGrid);
             jumpContent.getStyleClass().addAll("status-box", "neutral");
 
             int agentRow = 0;
@@ -357,9 +373,63 @@ class HostEditDialog {
             configureGrid(agentGrid);
 
             VBox page = new VBox(14, basicHeader, basic, channelGrid,
-                    authGrid, jumpContent, agentGrid);
+                    authGrid, jumpContent, sshSettingsPane(), agentGrid);
             page.setPadding(new Insets(24, 8, 24, 8));
             return page;
+        }
+
+        private ComboBox<String> policyBox() {
+            ComboBox<String> policy = new ComboBox<>();
+            policy.getItems().setAll(Messages.get("host.ssh.standard"), Messages.get("host.ssh.legacy"));
+            policy.getSelectionModel().selectFirst();
+            policy.setMaxWidth(Double.MAX_VALUE);
+            return policy;
+        }
+
+        private TitledPane sshSettingsPane() {
+            GridPane policies = grid();
+            Label targetLabel = new Label(Messages.get("host.ssh.target"));
+            targetLabel.setLabelFor(targetPolicy);
+            Label jumpLabel = new Label(Messages.get("host.ssh.jump"));
+            jumpLabel.setLabelFor(jumpPolicy);
+            policies.addRow(0, targetLabel, targetPolicy);
+            policies.addRow(1, jumpLabel, jumpPolicy);
+            for (Control control : new Control[]{jumpLabel, jumpPolicy}) {
+                control.visibleProperty().bind(jumpEnableCheck.selectedProperty());
+                control.managedProperty().bind(control.visibleProperty());
+            }
+            Label warning = new Label(Messages.get("host.ssh.warning"));
+            warning.getStyleClass().addAll("status-box", "warning");
+            warning.setWrapText(true);
+            warning.setMaxWidth(Double.MAX_VALUE);
+            sshSettings.setText(Messages.get("host.ssh.advanced"));
+            sshSettings.getStyleClass().add("ssh-settings");
+            sshSettings.setContent(new VBox(8, policies, warning));
+            sshSettings.setAnimated(false);
+            sshSettings.setExpanded(false);
+            sshSettings.expandedProperty().addListener((obs, wasExpanded, expanded) -> {
+                if (expanded && !initializing) {
+                    Platform.runLater(this::scrollToSshSettings);
+                }
+            });
+            return sshSettings;
+        }
+
+        private void focusSshSettings(boolean jump) {
+            tabPane.getSelectionModel().select(connectionTab);
+            sshSettings.setExpanded(true);
+            Platform.runLater(() -> {
+                (jump ? jumpPolicy : targetPolicy).requestFocus();
+                scrollToSshSettings();
+            });
+        }
+
+        private void scrollToSshSettings() {
+            // An expanded pane changes the scroll range on the next layout pass.
+            dialog.getScene().getRoot().applyCss();
+            dialog.getScene().getRoot().layout();
+            ScrollPane scroll = (ScrollPane) connectionTab.getContent();
+            scroll.setVvalue(scroll.getVmax());
         }
 
         private VBox createDeploymentPage() {
@@ -462,6 +532,13 @@ class HostEditDialog {
                 agentChannelRadio.setSelected(source.isAgentChannel());
                 sftpChannelRadio.setSelected(!source.isAgentChannel());
                 jumpEnableCheck.setSelected(source.hasJumpConfig());
+                // A copied server must explicitly opt in again for its new endpoint.
+                if (isEdit) {
+                    targetPolicy.getSelectionModel().select(source.isAllowLegacyRsaHostKey() ? 1 : 0);
+                    jumpPolicy.getSelectionModel().select(source.isJumpAllowLegacyRsaHostKey() ? 1 : 0);
+                    sshSettings.setExpanded(source.isAllowLegacyRsaHostKey()
+                            || (source.hasJumpConfig() && source.isJumpAllowLegacyRsaHostKey()));
+                }
                 jumpHostField.setText(nullToEmpty(source.getJumpHost()));
                 jumpPortField.setText(source.getJumpPort() == null || source.getJumpPort().isBlank()
                         ? "22" : source.getJumpPort());
@@ -501,6 +578,8 @@ class HostEditDialog {
         }
 
         private void configureValidationAndDirtyTracking() {
+            targetPolicy.valueProperty().addListener((obs, oldValue, newValue) -> markDirty(targetPolicy));
+            jumpPolicy.valueProperty().addListener((obs, oldValue, newValue) -> markDirty(jumpPolicy));
             addBlurValidation(ipField);
             addBlurValidation(portField);
             addBlurValidation(usernameField);
@@ -560,6 +639,11 @@ class HostEditDialog {
             if (initializing) {
                 return;
             }
+            if (control == ipField || control == portField) {
+                targetPolicy.getSelectionModel().selectFirst();
+            } else if (control == jumpHostField || control == jumpPortField) {
+                jumpPolicy.getSelectionModel().selectFirst();
+            }
             dirty = true;
             clearError(control);
             if (isConnectionControl(control)) {
@@ -598,7 +682,8 @@ class HostEditDialog {
             boolean keyAuth = keyAuthRadio.isSelected();
             setVisible(agentGrid, agent);
             setVisible(authGrid, !agent);
-            setVisible(jumpEnableCheck, !agent);
+            setVisible(jumpContent, !agent);
+            setVisible(sshSettings, !agent);
             setVisible(jumpGrid, !agent && jumpEnableCheck.isSelected());
             setVisible(jumpAuthGrid, !agent && jumpEnableCheck.isSelected());
             setGridRowVisible(authGrid, passwordField, !keyAuth);
@@ -636,6 +721,7 @@ class HostEditDialog {
             if (initializing) {
                 return;
             }
+            testHelp.getChildren().clear();
             testGeneration++;
             if (testing) {
                 cancelTest();
@@ -654,6 +740,7 @@ class HostEditDialog {
                 showFormError(error, ipField, 0);
                 return;
             }
+            testHelp.getChildren().clear();
             int generation = ++testGeneration;
             testing = true;
             testButton.setText(Messages.get("common.cancel"));
@@ -673,7 +760,11 @@ class HostEditDialog {
                             .format(DateTimeFormatter.ISO_LOCAL_TIME)));
                     setStatusClass(testStatusLabel, "text-success");
                 } else {
-                    testStatusLabel.setText(Messages.get("host.test.failedInline", result));
+                    testStatusLabel.setText(Messages.get("host.test.failedInline", result.message()));
+                    if (result.hostKeyError() != null) {
+                        testHelp.getChildren().setAll(HostKeyHelp.actions(dialog, result.hostKeyError(),
+                                () -> focusSshSettings(result.hostKeyError().isJumpHost())));
+                    }
                     setStatusClass(testStatusLabel, "text-error");
                 }
             });
@@ -806,6 +897,8 @@ class HostEditDialog {
             config.setAuthType(keyAuth ? HostServerConfig.AUTH_TYPE_KEY : HostServerConfig.AUTH_TYPE_PASSWORD);
             config.setPrivateKeyPath(trim(keyPathField.getText()));
             config.setChannelType(agent ? HostServerConfig.CHANNEL_TYPE_AGENT : HostServerConfig.CHANNEL_TYPE_SFTP);
+            config.setAllowLegacyRsaHostKey(!agent && targetPolicy.getSelectionModel().getSelectedIndex() == 1);
+            config.setJumpAllowLegacyRsaHostKey(jump && jumpPolicy.getSelectionModel().getSelectedIndex() == 1);
             if (isEdit || copyFrom != null) {
                 HostServerConfig source = secretSource();
                 config.setPassword(keyAuth ? null : secretForSave(passwordField, source.getPassword()));

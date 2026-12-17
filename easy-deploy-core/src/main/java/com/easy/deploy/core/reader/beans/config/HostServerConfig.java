@@ -30,6 +30,9 @@ public class HostServerConfig {
     private String passphrase;
     /** 部署通道：sftp / agent，缺省按 sftp */
     private String channelType;
+    // Explicit per-hop opt-ins for SSH host signatures, independent of user authentication.
+    private boolean allowLegacyRsaHostKey;
+    private boolean jumpAllowLegacyRsaHostKey;
     /** 跳板（堡垒机）地址，为空表示直连 */
     private String jumpHost;
     /** 跳板端口（SSH，通常22） */
@@ -50,6 +53,22 @@ public class HostServerConfig {
     private String agentId;
     /** agent 通道：relay 预共享令牌（密文存储） */
     private String agentToken;
+
+    public boolean isAllowLegacyRsaHostKey() {
+        return allowLegacyRsaHostKey;
+    }
+
+    public void setAllowLegacyRsaHostKey(boolean allow) {
+        this.allowLegacyRsaHostKey = allow;
+    }
+
+    public boolean isJumpAllowLegacyRsaHostKey() {
+        return jumpAllowLegacyRsaHostKey;
+    }
+
+    public void setJumpAllowLegacyRsaHostKey(boolean allow) {
+        this.jumpAllowLegacyRsaHostKey = allow;
+    }
 
     public boolean isKeyAuth() {
         return AUTH_TYPE_KEY.equals(authType);

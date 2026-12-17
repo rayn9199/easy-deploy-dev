@@ -243,6 +243,7 @@ public class EasyBackupManager {
         ensureDbManagerInitialized();
         String queryTaskSql = "select t.host_ip, t.host_port, t.host_username, h.display_name, h.password, " +
                 "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir, " +
+                "h.allow_legacy_rsa_host_key, h.jump_allow_legacy_rsa_host_key, " +
                 "h.channel_type, h.jump_host, h.jump_port, h.jump_username, h.jump_auth_type, h.jump_password, " +
                 "h.jump_private_key_path, h.jump_passphrase, h.agent_relay_url, h.agent_id, h.agent_token " +
                 "from easy_backup_task t left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username " +
@@ -357,6 +358,8 @@ public class EasyBackupManager {
             host.setPrivateKeyPath((String) row.get("private_key_path"));
             host.setPassphrase((String) row.get("passphrase"));
             host.setChannelType((String) row.get("channel_type"));
+            host.setAllowLegacyRsaHostKey(Integer.valueOf(1).equals(row.get("allow_legacy_rsa_host_key")));
+            host.setJumpAllowLegacyRsaHostKey(Integer.valueOf(1).equals(row.get("jump_allow_legacy_rsa_host_key")));
             host.setJumpHost((String) row.get("jump_host"));
             host.setJumpPort((String) row.get("jump_port"));
             host.setJumpUsername((String) row.get("jump_username"));
@@ -594,6 +597,7 @@ public class EasyBackupManager {
         HostServerConfig host = queryHostForTask(
                 "select t.host_ip, t.host_port, t.host_username, h.display_name, h.password, " +
                 "h.auth_type, h.private_key_path, h.passphrase, h.server_base_dir, h.backup_dir, " +
+                "h.allow_legacy_rsa_host_key, h.jump_allow_legacy_rsa_host_key, " +
                 "h.channel_type, h.jump_host, h.jump_port, h.jump_username, h.jump_auth_type, h.jump_password, " +
                 "h.jump_private_key_path, h.jump_passphrase, h.agent_relay_url, h.agent_id, h.agent_token " +
                 "from easy_backup_task t left join easy_host h on t.host_ip=h.ip and t.host_port=h.port and t.host_username=h.username " +
