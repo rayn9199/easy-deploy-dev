@@ -103,9 +103,13 @@ class DeploymentUiModelTest {
     void snapshotIsDefensiveCopy() {
         HostServerConfig original = host(7, "api");
         original.setPassword("encrypted");
+        original.setAllowLegacyRsaHostKey(true);
+        original.setJumpAllowLegacyRsaHostKey(true);
         HostServerConfig copy = DeploymentPlan.snapshot(original);
         assertEquals(original.getIp(), copy.getIp());
         assertEquals("encrypted", copy.getPassword());
+        assertTrue(copy.isAllowLegacyRsaHostKey());
+        assertTrue(copy.isJumpAllowLegacyRsaHostKey());
         original.setIp("1.1.1.1");
         assertNotEquals(original.getIp(), copy.getIp());
     }

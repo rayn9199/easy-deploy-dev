@@ -27,7 +27,8 @@ public class HostDAO extends BaseDAO {
     private static final String COLUMNS = "id, env, ip, port, display_name, username, password, " +
             "server_base_dir, backup_dir, auth_type, private_key_path, passphrase, channel_type, " +
             "jump_host, jump_port, jump_username, jump_auth_type, jump_password, " +
-            "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token";
+            "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token, " +
+            "allow_legacy_rsa_host_key, jump_allow_legacy_rsa_host_key";
 
     private static HostDAO INSTANCE;
 
@@ -128,6 +129,8 @@ public class HostDAO extends BaseDAO {
             config.setAgentRelayUrl(rs.getString("agent_relay_url"));
             config.setAgentId(rs.getString("agent_id"));
             config.setAgentToken(rs.getString("agent_token"));
+            config.setAllowLegacyRsaHostKey(rs.getInt("allow_legacy_rsa_host_key") == 1);
+            config.setJumpAllowLegacyRsaHostKey(rs.getInt("jump_allow_legacy_rsa_host_key") == 1);
             return config;
         } catch (Exception e) {
             throw new RuntimeException(e);
@@ -139,20 +142,35 @@ public class HostDAO extends BaseDAO {
      */
     public int insert(HostServerConfig config) {
         ensureEnv(config.getEnv());
-        return (int) insertAndGetId(HOST_INSERT_SQL, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
+        return (int) insertAndGetId(HOST_INSERT_SQL, insertParams(config));
+    }
+
+    private static Object[] insertParams(HostServerConfig config) {
+        return new Object[] {
+                config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
                 config.getUsername(), config.getPassword(), config.getBaseDir(), config.getBackupDir(),
                 config.getAuthType(), config.getPrivateKeyPath(), config.getPassphrase(),
                 config.getChannelType(), config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
                 config.getJumpAuthType(), config.getJumpPassword(), config.getJumpPrivateKeyPath(),
                 config.getJumpPassphrase(), config.getAgentRelayUrl(), config.getAgentId(),
-                config.getAgentToken());
+                config.getAgentToken(), config.isAllowLegacyRsaHostKey() ? 1 : 0,
+                config.isJumpAllowLegacyRsaHostKey() ? 1 : 0
+        };
+    }
+
+    private static Object[] updateParams(HostServerConfig config) {
+        Object[] values = insertParams(config);
+        Object[] params = java.util.Arrays.copyOf(values, values.length + 1);
+        params[values.length] = config.getId();
+        return params;
     }
 
     private static final String HOST_INSERT_SQL = "INSERT INTO easy_host(env, ip, port, display_name, username, " +
             "password, server_base_dir, backup_dir, auth_type, private_key_path, passphrase, " +
             "channel_type, jump_host, jump_port, jump_username, jump_auth_type, jump_password, " +
-            "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token) " +
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            "jump_private_key_path, jump_passphrase, agent_relay_url, agent_id, agent_token, " +
+            "allow_legacy_rsa_host_key, jump_allow_legacy_rsa_host_key) " +
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     public void ensureEnv(String env) {
         executeUpdate("INSERT OR IGNORE INTO easy_host_env(env) VALUES(?)", env);
@@ -191,20 +209,15 @@ public class HostDAO extends BaseDAO {
      */
     public void update(HostServerConfig config) {
         ensureEnv(config.getEnv());
-        executeUpdate(HOST_UPDATE_SQL, config.getEnv(), config.getIp(), config.getPort(), config.getDisplayName(),
-                config.getUsername(), config.getPassword(), config.getBaseDir(), config.getBackupDir(),
-                config.getAuthType(), config.getPrivateKeyPath(), config.getPassphrase(),
-                config.getChannelType(), config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
-                config.getJumpAuthType(), config.getJumpPassword(), config.getJumpPrivateKeyPath(),
-                config.getJumpPassphrase(), config.getAgentRelayUrl(), config.getAgentId(),
-                config.getAgentToken(), config.getId());
+        executeUpdate(HOST_UPDATE_SQL, updateParams(config));
     }
 
     private static final String HOST_UPDATE_SQL = "UPDATE easy_host SET env=?, ip=?, port=?, display_name=?, " +
             "username=?, password=?, server_base_dir=?, backup_dir=?, " +
             "auth_type=?, private_key_path=?, passphrase=?, channel_type=?, " +
             "jump_host=?, jump_port=?, jump_username=?, jump_auth_type=?, jump_password=?, " +
-            "jump_private_key_path=?, jump_passphrase=?, agent_relay_url=?, agent_id=?, agent_token=? " +
+            "jump_private_key_path=?, jump_passphrase=?, agent_relay_url=?, agent_id=?, agent_token=?, " +
+            "allow_legacy_rsa_host_key=?, jump_allow_legacy_rsa_host_key=? " +
             "WHERE id=?";
 
     /**
@@ -220,23 +233,10 @@ public class HostDAO extends BaseDAO {
             try {
                 int hostId;
                 if (isUpdate) {
-                    executeUpdate(conn, HOST_UPDATE_SQL, config.getEnv(), config.getIp(), config.getPort(),
-                            config.getDisplayName(), config.getUsername(), config.getPassword(), config.getBaseDir(),
-                            config.getBackupDir(), config.getAuthType(), config.getPrivateKeyPath(),
-                            config.getPassphrase(), config.getChannelType(), config.getJumpHost(),
-                            config.getJumpPort(), config.getJumpUsername(), config.getJumpAuthType(),
-                            config.getJumpPassword(), config.getJumpPrivateKeyPath(), config.getJumpPassphrase(),
-                            config.getAgentRelayUrl(), config.getAgentId(), config.getAgentToken(), config.getId());
+                    executeUpdate(conn, HOST_UPDATE_SQL, updateParams(config));
                     hostId = config.getId();
                 } else {
-                    hostId = (int) insertAndGetId(conn, HOST_INSERT_SQL, config.getEnv(), config.getIp(),
-                            config.getPort(), config.getDisplayName(), config.getUsername(), config.getPassword(),
-                            config.getBaseDir(), config.getBackupDir(), config.getAuthType(),
-                            config.getPrivateKeyPath(), config.getPassphrase(), config.getChannelType(),
-                            config.getJumpHost(), config.getJumpPort(), config.getJumpUsername(),
-                            config.getJumpAuthType(), config.getJumpPassword(), config.getJumpPrivateKeyPath(),
-                            config.getJumpPassphrase(), config.getAgentRelayUrl(), config.getAgentId(),
-                            config.getAgentToken());
+                    hostId = (int) insertAndGetId(conn, HOST_INSERT_SQL, insertParams(config));
                 }
                 saveOrUpdateHook(conn, hostId, hookConfig);
                 conn.commit();

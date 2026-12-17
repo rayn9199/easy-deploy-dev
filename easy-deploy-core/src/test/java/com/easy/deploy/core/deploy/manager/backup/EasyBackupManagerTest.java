@@ -9,6 +9,7 @@ import com.easy.deploy.core.reader.manager.db.DBManager;
 import com.easy.deploy.core.ssh.EasySshClient;
 import com.easy.deploy.core.support.EmbeddedSshServer;
 import com.easy.deploy.core.util.LocalUserResolver;
+import org.apache.sshd.common.signature.BuiltinSignatures;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,32 @@ class EasyBackupManagerTest {
 
     private void addFileRow(String taskId, String source, String backup, boolean isNew) {
         backupManager.saveBackupFileInfo(taskId, source, backup, isNew);
+    }
+
+    @Test
+    void restoreLoadsBothRsaPoliciesFromTheSavedHost() throws Exception {
+        try (var jump = new EmbeddedSshServer(tempDir.resolve("old-jump"), true, List.of(BuiltinSignatures.rsa));
+             var target = new EmbeddedSshServer(tempDir.resolve("old-target"), false, List.of(BuiltinSignatures.rsa))) {
+            HostServerConfig node = target.hostConfig("/remote", "/backup");
+            dbManager.updateWithParams("""
+                    INSERT INTO easy_host (env, ip, port, username, password, server_base_dir, backup_dir,
+                        jump_host, jump_port, jump_username, jump_password,
+                        allow_legacy_rsa_host_key, jump_allow_legacy_rsa_host_key)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)
+                    """, "dev", node.getIp(), node.getPort(), node.getUsername(), node.getPassword(),
+                    node.getBaseDir(), node.getBackupDir(), "127.0.0.1", String.valueOf(jump.getPort()),
+                    EmbeddedSshServer.USERNAME, EmbeddedSshServer.PASSWORD);
+            Path source = Files.createDirectories(target.getRoot().resolve("remote")).resolve("file.txt");
+            Path copy = Files.createDirectories(target.getRoot().resolve("backup")).resolve("file.txt");
+            Files.writeString(source, "current");
+            Files.writeString(copy, "old");
+            String taskId = backupManager.createBackupTask(node.getIp(), node.getPort(), node.getUsername());
+            addFileRow(taskId, target.sftpPath(source), target.sftpPath(copy), false);
+
+            EasyBackupManager.RestoreResult result = backupManager.restore(taskId);
+            assertTrue(result.isSuccess(), result.getMessage());
+            assertEquals("old", Files.readString(source));
+        }
     }
 
     @Test

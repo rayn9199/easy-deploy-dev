@@ -11,6 +11,7 @@ import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
+import com.easy.deploy.core.ssh.HostKeyNegotiationException;
 import com.easy.deploy.ui.component.common.EasyTableStyles;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -55,8 +56,14 @@ public class EasyHostSettingMenu {
     private final ObservableList<String> leftItems = FXCollections.observableArrayList();
     private final ObservableList<HostServerConfig> obsHostList = FXCollections.observableArrayList();
     private final List<HostServerConfig> currentHosts = new ArrayList<>();
-    private final Map<String, String> connectionStatuses = new java.util.HashMap<>();
-    private final Map<String, TestState> testStates = new java.util.HashMap<>();
+    private final Map<String, TestResult> testResults = new java.util.HashMap<>();
+
+    private record TestResult(TestState state, String message, HostKeyNegotiationException hostKeyError) {}
+
+    private TestResult testResult(HostServerConfig host) {
+        TestResult result = testResults.get(stableHostId(host));
+        return result != null ? result : new TestResult(TestState.NOT_TESTED, Messages.get("host.test.notTested"), null);
+    }
 
     /** 连接测试状态：仅来自用户主动测试，不表达持续在线状态 */
     private enum TestState {
@@ -76,7 +83,6 @@ public class EasyHostSettingMenu {
     private Button addHostButton;
     private Button editHostButton;
     private Button deleteHostButton;
-    private Button testHostButton;
     private Stage settingsStage;
     private HostEditDialog hostEditDialog;
     private HostImportExport hostImportExport;
@@ -90,7 +96,7 @@ public class EasyHostSettingMenu {
     private Label hostListTitle;
     private Label hostListCountLabel;
     private String pendingHostId;
-    private String testingHostId;
+    private final Map<String, HostConnectionTester.Handle> activeTests = new java.util.HashMap<>();
     private boolean refreshing;
 
     public EasyHostSettingMenu(Stage ownerStage, ConfigRegistry configRegistry, MultiEnvManager multiEnvManager) {
@@ -312,7 +318,7 @@ public class EasyHostSettingMenu {
         channelColumn.setPrefWidth(70);
         TableColumn<HostServerConfig, String> statusColumn = new TableColumn<>(Messages.get("host.column.status"));
         statusColumn.setCellValueFactory(cellData -> new SimpleStringProperty(
-                connectionStatuses.getOrDefault(stableHostId(cellData.getValue()), Messages.get("host.test.notTested"))));
+                testResult(cellData.getValue()).message()));
         statusColumn.setPrefWidth(128);
         statusColumn.setCellFactory(column -> new javafx.scene.control.TableCell<>() {
             @Override
@@ -324,7 +330,7 @@ public class EasyHostSettingMenu {
                     return;
                 }
                 HostServerConfig host = getTableView().getItems().get(getIndex());
-                TestState state = testStates.getOrDefault(stableHostId(host), TestState.NOT_TESTED);
+                TestState state = testResult(host).state();
                 String glyph = switch (state) {
                     case SUCCESS -> "✓ ";
                     case FAILED -> "✗ ";
@@ -451,9 +457,6 @@ public class EasyHostSettingMenu {
         if (deleteHostButton != null) {
             deleteHostButton.setDisable(!hasSelection);
         }
-        if (testHostButton != null) {
-            testHostButton.setDisable(!hasSelection || stableHostId(selected).equals(testingHostId));
-        }
         String selectedEnvironment = groupListView.getSelectionModel().getSelectedItem();
         useEnvironmentButton.setDisable(!hasEnvironment || isCurrentEnvironment(selectedEnvironment));
         useEnvironmentButton.setText(Messages.get("host.group.useNamed",
@@ -499,7 +502,9 @@ public class EasyHostSettingMenu {
         editHostButton.getStyleClass().add(EasyTheme.BTN_PRIMARY);
         editHostButton.setPrefWidth(104);
         editHostButton.setOnAction(event -> popupHostPan(true));
-        testHostButton = new Button(Messages.get("host.testConnection"));
+        TestResult test = testResult(host);
+        Button testHostButton = new Button(Messages.get("host.testConnection"));
+        testHostButton.setDisable(test.state() == TestState.TESTING);
         testHostButton.getStyleClass().add(EasyTheme.BTN_SECONDARY);
         testHostButton.setPrefWidth(96);
         testHostButton.setOnAction(event -> testSelectedHost());
@@ -512,7 +517,15 @@ public class EasyHostSettingMenu {
         HBox actions = new HBox(8, editHostButton, testHostButton, copyButton);
         Separator actionSeparator = new Separator();
         VBox.setMargin(actionSeparator, new Insets(6, 0, 6, 0));
-        detailsPane.getChildren().addAll(actions, actionSeparator);
+        detailsPane.getChildren().add(actions);
+        HostKeyNegotiationException failure = test.hostKeyError();
+        if (failure != null) {
+            // Keep the recovery actions next to the test button even on a short screen.
+            detailsPane.getChildren().addAll(testStatusBox(test), HostKeyHelp.actions(settingsStage, failure,
+                    () -> hostEditDialog.openSshSettings(host, failure.isJumpHost())));
+            detailsScrollPane.setVvalue(detailsScrollPane.getVmin());
+        }
+        detailsPane.getChildren().add(actionSeparator);
 
         // 连接区块
         Label connectionSection = new Label(Messages.get("host.details.connection"));
@@ -527,8 +540,14 @@ public class EasyHostSettingMenu {
                         : new java.io.File(host.getPrivateKeyPath()).getName())
                 : Messages.get("host.form.authPassword");
         row = addDetail(connectionGrid, row, Messages.get("host.form.authType"), authText);
+        if (!host.isAgentChannel() && host.isAllowLegacyRsaHostKey()) {
+            row = addDetail(connectionGrid, row, Messages.get("host.ssh.target"), Messages.get("host.ssh.legacy"));
+        }
         if (host.hasJumpConfig()) {
-            addDetail(connectionGrid, row, Messages.get("host.form.jumpHost"), host.getJumpHost() + ":" + host.getJumpPort());
+            row = addDetail(connectionGrid, row, Messages.get("host.form.jumpHost"), host.getJumpHost() + ":" + host.getJumpPort());
+            if (host.isJumpAllowLegacyRsaHostKey()) {
+                addDetail(connectionGrid, row, Messages.get("host.ssh.jump"), Messages.get("host.ssh.legacy"));
+            }
         }
         Separator connectionSeparator = new Separator();
         VBox.setMargin(connectionSeparator, new Insets(6, 0, 6, 0));
@@ -553,21 +572,9 @@ public class EasyHostSettingMenu {
         VBox.setVgrow(detailSpacer, Priority.ALWAYS);
         detailsPane.getChildren().add(detailSpacer);
 
-        // 状态盒：仅表示本次主动测试结果
-        TestState state = testStates.getOrDefault(stableHostId(host), TestState.NOT_TESTED);
-        Label statusBox = new Label(connectionStatuses.getOrDefault(stableHostId(host),
-                Messages.get("host.test.notTested")) + "\n" + Messages.get("host.details.statusNote"));
-        statusBox.setWrapText(true);
-        String boxStyle = switch (state) {
-            case SUCCESS -> "success";
-            case FAILED -> "error";
-            case TESTING -> "info";
-            default -> "";
-        };
-        statusBox.getStyleClass().add("status-box");
-        statusBox.getStyleClass().add(boxStyle.isEmpty() ? "neutral" : boxStyle);
-        statusBox.setMaxWidth(Double.MAX_VALUE);
-        detailsPane.getChildren().add(statusBox);
+        if (failure == null) {
+            detailsPane.getChildren().add(testStatusBox(test));
+        }
 
         // 删除服务器（危险文字按钮） + 不影响远程文件说明
         deleteHostButton.getStyleClass().add("danger-link");
@@ -581,6 +588,20 @@ public class EasyHostSettingMenu {
         HBox deleteRow = new HBox(8, deleteHostButton, deleteSpacer, safeNote);
         deleteRow.setAlignment(Pos.CENTER_LEFT);
         detailsPane.getChildren().add(deleteRow);
+    }
+
+    private Label testStatusBox(TestResult test) {
+        Label statusBox = new Label(test.message() + "\n" + Messages.get("host.details.statusNote"));
+        statusBox.setWrapText(true);
+        statusBox.setMaxWidth(Double.MAX_VALUE);
+        String boxStyle = switch (test.state()) {
+            case SUCCESS -> "success";
+            case FAILED -> "error";
+            case TESTING -> "info";
+            case NOT_TESTED -> "neutral";
+        };
+        statusBox.getStyleClass().addAll("status-box", boxStyle);
+        return statusBox;
     }
 
     private int addDetail(GridPane grid, int row, String labelText, String value) {
@@ -651,6 +672,7 @@ public class EasyHostSettingMenu {
 
     private void onHostSaved(int hostId) {
         pendingHostId = "id:" + hostId;
+        clearTestResult(pendingHostId);
         refreshHost();
         fireHostChangedListener();
         statusLabel.setText(Messages.get("host.save.success"));
@@ -714,7 +736,7 @@ public class EasyHostSettingMenu {
         try {
             multiEnvManager.deleteHost(String.valueOf(host.getId()));
             hookConfigStore.deleteHookConfig(host.getId());
-            connectionStatuses.remove(stableHostId(host));
+            clearTestResult(stableHostId(host));
             refreshHost();
             fireHostChangedListener();
             statusLabel.setText(Messages.get("host.delete.deleted", name));
@@ -725,30 +747,38 @@ public class EasyHostSettingMenu {
         }
     }
 
+    private void clearTestResult(String hostId) {
+        HostConnectionTester.Handle active = activeTests.remove(hostId);
+        if (active != null) active.cancel();
+        testResults.remove(hostId);
+    }
+
     private void testSelectedHost() {
         HostServerConfig host = tableView.getSelectionModel().getSelectedItem();
         if (host == null) {
             return;
         }
         String hostId = stableHostId(host);
-        testingHostId = hostId;
-        testStates.put(hostId, TestState.TESTING);
-        connectionStatuses.put(hostId, Messages.get("host.test.testing"));
+        clearTestResult(hostId);
+        TestResult pending = new TestResult(TestState.TESTING, Messages.get("host.test.testing"), null);
+        testResults.put(hostId, pending);
+        statusLabel.setText("");
         tableView.refresh();
         updateSelectionState();
-        HostConnectionTester.test(host, error -> {
-            testingHostId = null;
-            testStates.put(hostId, error == null ? TestState.SUCCESS : TestState.FAILED);
+        activeTests.put(hostId, HostConnectionTester.test(host, error -> {
+            if (testResults.get(hostId) != pending) return;
+            activeTests.remove(hostId);
             String result = error == null ? Messages.get("host.test.successAt", java.time.LocalTime.now()
                     .withNano(0).format(java.time.format.DateTimeFormatter.ISO_LOCAL_TIME))
-                    : Messages.get("host.test.failedInline", error);
-            connectionStatuses.put(hostId, result);
+                    : Messages.get("host.test.failedInline", error.message());
+            testResults.put(hostId, new TestResult(error == null ? TestState.SUCCESS : TestState.FAILED,
+                    result, error == null ? null : error.hostKeyError()));
             tableView.refresh();
             updateSelectionState();
-            if (error != null) {
+            if (error != null && (error.hostKeyError() == null || !detailsScrollPane.isVisible())) {
                 statusLabel.setText(result);
             }
-        });
+        }));
     }
 
     private boolean confirm(String title, String message, String confirmText) {

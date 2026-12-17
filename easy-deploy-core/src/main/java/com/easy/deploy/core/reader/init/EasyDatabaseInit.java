@@ -109,6 +109,8 @@ public class EasyDatabaseInit {
         ensureColumn("easy_host", "passphrase", "TEXT");
         // 部署通道与跳板（堡垒机）/agent 配置
         ensureColumn("easy_host", "channel_type", "TEXT DEFAULT 'sftp'");
+        ensureColumn("easy_host", "allow_legacy_rsa_host_key", "INTEGER NOT NULL DEFAULT 0");
+        ensureColumn("easy_host", "jump_allow_legacy_rsa_host_key", "INTEGER NOT NULL DEFAULT 0");
         ensureColumn("easy_host", "jump_host", "TEXT");
         ensureColumn("easy_host", "jump_port", "TEXT");
         ensureColumn("easy_host", "jump_username", "TEXT");

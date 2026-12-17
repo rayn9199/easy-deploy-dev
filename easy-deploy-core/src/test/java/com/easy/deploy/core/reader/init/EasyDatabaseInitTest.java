@@ -16,6 +16,24 @@ class EasyDatabaseInitTest {
     Path tempDir;
 
     @Test
+    void legacyHostsStartInStandardModeAndKeepExplicitChoicesOnRestart() {
+        SQLiteDataSource dataSource = new SQLiteDataSource();
+        dataSource.setUrl("jdbc:sqlite:" + tempDir.resolve("legacy.db"));
+        DBManager db = new DBManager();
+        db.setDataSource(dataSource);
+        db.update("CREATE TABLE easy_host(id INTEGER PRIMARY KEY, env TEXT, ip TEXT, port TEXT, username TEXT)");
+        db.update("INSERT INTO easy_host VALUES(1, 'dev', 'server', '22', 'user')");
+        EasyDatabaseInit init = new EasyDatabaseInit(db);
+        init.init();
+        assertEquals(0, db.getJdbcTemplate().queryForObject(
+                "SELECT allow_legacy_rsa_host_key + jump_allow_legacy_rsa_host_key FROM easy_host", Integer.class));
+        db.update("UPDATE easy_host SET jump_allow_legacy_rsa_host_key=1");
+        init.init();
+        assertEquals(1, db.getJdbcTemplate().queryForObject(
+                "SELECT jump_allow_legacy_rsa_host_key FROM easy_host", Integer.class));
+    }
+
+    @Test
     void initAddsOperatorAndBackfillsLegacyBackupTasks() {
         SQLiteDataSource dataSource = new SQLiteDataSource();
         dataSource.setUrl("jdbc:sqlite:" + tempDir.resolve("setting.db"));

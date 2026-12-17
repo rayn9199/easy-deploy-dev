@@ -7,6 +7,11 @@ import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.reader.beans.config.MultiEnvHostServerConfig;
 import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -27,12 +32,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 服务器配置的导出/导入
  */
 class HostImportExport {
     private static final Logger log = LoggerFactory.getLogger(HostImportExport.class);
+
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private final Stage ownerStage;
     private final ConfigRegistry configRegistry;
@@ -93,62 +103,43 @@ class HostImportExport {
     /**
      * 构建导出的JSON字符串
      */
-    private String buildExportJson(Map<String, MultiEnvHostServerConfig> configMap) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("{\n  \"environments\": [\n");
-
-        List<String> envs = new ArrayList<>(configMap.keySet());
-        for (int i = 0; i < envs.size(); i++) {
-            String env = envs.get(i);
-            MultiEnvHostServerConfig multiConfig = configMap.get(env);
-            sb.append("    {\n");
-            sb.append("      \"env\": \"").append(escapeJson(env)).append("\",\n");
-            sb.append("      \"hosts\": [\n");
-
-            List<HostServerConfig> hosts = multiConfig.getHostServerConfigList();
-            if (hosts != null) {
-                for (int j = 0; j < hosts.size(); j++) {
-                    HostServerConfig host = hosts.get(j);
-                    sb.append("        {\n");
-                    sb.append("          \"displayName\": \"").append(escapeJson(host.getDisplayName())).append("\",\n");
-                    sb.append("          \"ip\": \"").append(escapeJson(host.getIp())).append("\",\n");
-                    sb.append("          \"port\": \"").append(escapeJson(host.getPort())).append("\",\n");
-                    sb.append("          \"username\": \"").append(escapeJson(host.getUsername())).append("\",\n");
-                    sb.append("          \"password\": \"").append(escapeJson(host.getPassword())).append("\",\n");
-                    sb.append("          \"baseDir\": \"").append(escapeJson(host.getBaseDir())).append("\",\n");
-                    sb.append("          \"backupDir\": \"").append(escapeJson(host.getBackupDir())).append("\",\n");
-                    sb.append("          \"authType\": \"").append(escapeJson(host.getAuthType())).append("\",\n");
-                    sb.append("          \"privateKeyPath\": \"").append(escapeJson(host.getPrivateKeyPath())).append("\",\n");
-                    sb.append("          \"passphrase\": \"").append(escapeJson(host.getPassphrase())).append("\",\n");
-                    sb.append("          \"channelType\": \"").append(escapeJson(host.getChannelType())).append("\",\n");
-                    sb.append("          \"jumpHost\": \"").append(escapeJson(host.getJumpHost())).append("\",\n");
-                    sb.append("          \"jumpPort\": \"").append(escapeJson(host.getJumpPort())).append("\",\n");
-                    sb.append("          \"jumpUsername\": \"").append(escapeJson(host.getJumpUsername())).append("\",\n");
-                    sb.append("          \"jumpAuthType\": \"").append(escapeJson(host.getJumpAuthType())).append("\",\n");
-                    sb.append("          \"jumpPassword\": \"").append(escapeJson(host.getJumpPassword())).append("\",\n");
-                    sb.append("          \"jumpPrivateKeyPath\": \"").append(escapeJson(host.getJumpPrivateKeyPath())).append("\",\n");
-                    sb.append("          \"jumpPassphrase\": \"").append(escapeJson(host.getJumpPassphrase())).append("\",\n");
-                    sb.append("          \"agentRelayUrl\": \"").append(escapeJson(host.getAgentRelayUrl())).append("\",\n");
-                    sb.append("          \"agentId\": \"").append(escapeJson(host.getAgentId())).append("\",\n");
-                    sb.append("          \"agentToken\": \"").append(escapeJson(host.getAgentToken())).append("\"\n");
-                    sb.append("        }").append(j < hosts.size() - 1 ? ",\n" : "\n");
-                }
+    static String buildExportJson(Map<String, MultiEnvHostServerConfig> configMap) throws IOException {
+        ObjectNode root = JSON.createObjectNode();
+        ArrayNode environments = root.putArray("environments");
+        for (var entry : configMap.entrySet()) {
+            ObjectNode environment = environments.addObject();
+            environment.put("env", entry.getKey());
+            ArrayNode hosts = environment.putArray("hosts");
+            List<HostServerConfig> configs = entry.getValue().getHostServerConfigList();
+            if (configs == null) continue;
+            for (HostServerConfig host : configs) {
+                ObjectNode item = hosts.addObject();
+                item.put("displayName", Objects.toString(host.getDisplayName(), ""));
+                item.put("ip", Objects.toString(host.getIp(), ""));
+                item.put("port", Objects.toString(host.getPort(), ""));
+                item.put("username", Objects.toString(host.getUsername(), ""));
+                item.put("password", Objects.toString(host.getPassword(), ""));
+                item.put("baseDir", Objects.toString(host.getBaseDir(), ""));
+                item.put("backupDir", Objects.toString(host.getBackupDir(), ""));
+                item.put("authType", Objects.toString(host.getAuthType(), ""));
+                item.put("privateKeyPath", Objects.toString(host.getPrivateKeyPath(), ""));
+                item.put("passphrase", Objects.toString(host.getPassphrase(), ""));
+                item.put("channelType", Objects.toString(host.getChannelType(), ""));
+                item.put("jumpHost", Objects.toString(host.getJumpHost(), ""));
+                item.put("jumpPort", Objects.toString(host.getJumpPort(), ""));
+                item.put("jumpUsername", Objects.toString(host.getJumpUsername(), ""));
+                item.put("jumpAuthType", Objects.toString(host.getJumpAuthType(), ""));
+                item.put("jumpPassword", Objects.toString(host.getJumpPassword(), ""));
+                item.put("jumpPrivateKeyPath", Objects.toString(host.getJumpPrivateKeyPath(), ""));
+                item.put("jumpPassphrase", Objects.toString(host.getJumpPassphrase(), ""));
+                item.put("agentRelayUrl", Objects.toString(host.getAgentRelayUrl(), ""));
+                item.put("agentId", Objects.toString(host.getAgentId(), ""));
+                item.put("agentToken", Objects.toString(host.getAgentToken(), ""));
+                item.put("allowLegacyRsaHostKey", host.isAllowLegacyRsaHostKey());
+                item.put("jumpAllowLegacyRsaHostKey", host.isJumpAllowLegacyRsaHostKey());
             }
-            sb.append("      ]\n");
-            sb.append("    }").append(i < envs.size() - 1 ? ",\n" : "\n");
         }
-
-        sb.append("  ]\n}");
-        return sb.toString();
-    }
-
-    private String escapeJson(String value) {
-        if (value == null) return "";
-        return value.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t");
+        return JSON.writerWithDefaultPrettyPrinter().writeValueAsString(root);
     }
 
     /**
@@ -199,126 +190,44 @@ class HostImportExport {
     /**
      * 解析导入的JSON
      */
-    private List<HostImportData> parseImportJson(String json) {
+    static List<HostImportData> parseImportJson(String json) throws IOException {
         List<HostImportData> result = new ArrayList<>();
-
-        // 简单的JSON解析
-        int envStart = json.indexOf("\"environments\"");
-        if (envStart == -1) return result;
-
-        String envArrayStr = json.substring(envStart);
-        int arrayStart = envArrayStr.indexOf("[");
-        int arrayEnd = envArrayStr.lastIndexOf("]");
-        if (arrayStart == -1 || arrayEnd == -1) return result;
-
-        String envArray = envArrayStr.substring(arrayStart + 1, arrayEnd);
-
-        // 按环境分割
-        int depth = 0;
-        int start = 0;
-        List<String> envBlocks = new ArrayList<>();
-        for (int i = 0; i < envArray.length(); i++) {
-            char c = envArray.charAt(i);
-            if (c == '{') depth++;
-            else if (c == '}') {
-                depth--;
-                if (depth == 0) {
-                    envBlocks.add(envArray.substring(start, i + 1).trim());
-                    start = i + 1;
-                }
+        JsonNode environments = JSON.readTree(json).path("environments");
+        if (!environments.isArray()) return result;
+        for (JsonNode environment : environments) {
+            String env = environment.path("env").asText(null);
+            if (env == null || env.isEmpty() || !environment.path("hosts").isArray()) continue;
+            for (JsonNode host : environment.path("hosts")) {
+                HostImportData data = new HostImportData();
+                data.env = env;
+                data.displayName = host.path("displayName").asText(null);
+                data.ip = host.path("ip").asText(null);
+                data.port = host.path("port").asText(null);
+                data.username = host.path("username").asText(null);
+                data.password = host.path("password").asText(null);
+                data.baseDir = host.path("baseDir").asText(null);
+                data.backupDir = host.path("backupDir").asText(null);
+                data.authType = host.path("authType").asText(null);
+                data.privateKeyPath = host.path("privateKeyPath").asText(null);
+                data.passphrase = host.path("passphrase").asText(null);
+                data.channelType = host.path("channelType").asText(null);
+                data.jumpHost = host.path("jumpHost").asText(null);
+                data.jumpPort = host.path("jumpPort").asText(null);
+                data.jumpUsername = host.path("jumpUsername").asText(null);
+                data.jumpAuthType = host.path("jumpAuthType").asText(null);
+                data.jumpPassword = host.path("jumpPassword").asText(null);
+                data.jumpPrivateKeyPath = host.path("jumpPrivateKeyPath").asText(null);
+                data.jumpPassphrase = host.path("jumpPassphrase").asText(null);
+                data.agentRelayUrl = host.path("agentRelayUrl").asText(null);
+                data.agentId = host.path("agentId").asText(null);
+                data.agentToken = host.path("agentToken").asText(null);
+                // Only JSON true opts in. Missing fields and strings must keep standard mode.
+                data.allowLegacyRsaHostKey = host.path("allowLegacyRsaHostKey").booleanValue();
+                data.jumpAllowLegacyRsaHostKey = host.path("jumpAllowLegacyRsaHostKey").booleanValue();
+                if (data.ip != null && !data.ip.isEmpty()) result.add(data);
             }
         }
-
-        for (String envBlock : envBlocks) {
-            String env = extractJsonValue(envBlock, "env");
-            if (env == null || env.isEmpty()) continue;
-
-            int hostsStart = envBlock.indexOf("\"hosts\"");
-            if (hostsStart == -1) continue;
-
-            String hostsSection = envBlock.substring(hostsStart);
-            int hostArrayStart = hostsSection.indexOf("[");
-            int hostArrayEnd = hostsSection.lastIndexOf("]");
-            if (hostArrayStart == -1 || hostArrayEnd == -1) continue;
-
-            String hostArray = hostsSection.substring(hostArrayStart + 1, hostArrayEnd);
-
-            // 解析每个host
-            depth = 0;
-            start = 0;
-            for (int i = 0; i < hostArray.length(); i++) {
-                char c = hostArray.charAt(i);
-                if (c == '{') depth++;
-                else if (c == '}') {
-                    depth--;
-                    if (depth == 0) {
-                        String hostBlock = hostArray.substring(start, i + 1).trim();
-                        HostImportData data = new HostImportData();
-                        data.env = env;
-                        data.displayName = extractJsonValue(hostBlock, "displayName");
-                        data.ip = extractJsonValue(hostBlock, "ip");
-                        data.port = extractJsonValue(hostBlock, "port");
-                        data.username = extractJsonValue(hostBlock, "username");
-                        data.password = extractJsonValue(hostBlock, "password");
-                        data.baseDir = extractJsonValue(hostBlock, "baseDir");
-                        data.backupDir = extractJsonValue(hostBlock, "backupDir");
-                        data.authType = extractJsonValue(hostBlock, "authType");
-                        data.privateKeyPath = extractJsonValue(hostBlock, "privateKeyPath");
-                        data.passphrase = extractJsonValue(hostBlock, "passphrase");
-                        data.channelType = extractJsonValue(hostBlock, "channelType");
-                        data.jumpHost = extractJsonValue(hostBlock, "jumpHost");
-                        data.jumpPort = extractJsonValue(hostBlock, "jumpPort");
-                        data.jumpUsername = extractJsonValue(hostBlock, "jumpUsername");
-                        data.jumpAuthType = extractJsonValue(hostBlock, "jumpAuthType");
-                        data.jumpPassword = extractJsonValue(hostBlock, "jumpPassword");
-                        data.jumpPrivateKeyPath = extractJsonValue(hostBlock, "jumpPrivateKeyPath");
-                        data.jumpPassphrase = extractJsonValue(hostBlock, "jumpPassphrase");
-                        data.agentRelayUrl = extractJsonValue(hostBlock, "agentRelayUrl");
-                        data.agentId = extractJsonValue(hostBlock, "agentId");
-                        data.agentToken = extractJsonValue(hostBlock, "agentToken");
-
-                        if (data.ip != null && !data.ip.isEmpty()) {
-                            result.add(data);
-                        }
-                        start = i + 1;
-                    }
-                }
-            }
-        }
-
         return result;
-    }
-
-    private String extractJsonValue(String json, String key) {
-        String searchKey = "\"" + key + "\"";
-        int keyIndex = json.indexOf(searchKey);
-        if (keyIndex == -1) return null;
-
-        int colonIndex = json.indexOf(":", keyIndex);
-        if (colonIndex == -1) return null;
-
-        int valueStart = json.indexOf("\"", colonIndex);
-        if (valueStart == -1) return null;
-
-        int valueEnd = valueStart + 1;
-        while (valueEnd < json.length()) {
-            char c = json.charAt(valueEnd);
-            if (c == '"' && json.charAt(valueEnd - 1) != '\\') {
-                break;
-            }
-            valueEnd++;
-        }
-
-        String value = json.substring(valueStart + 1, valueEnd);
-        return unescapeJson(value);
-    }
-
-    private String unescapeJson(String value) {
-        return value.replace("\\n", "\n")
-                .replace("\\r", "\r")
-                .replace("\\t", "\t")
-                .replace("\\\"", "\"")
-                .replace("\\\\", "\\");
     }
 
     /**
@@ -360,6 +269,13 @@ class HostImportExport {
         statusCol.setPrefWidth(210);
 
         previewTable.getColumns().addAll(envCol, nameCol, ipCol, userCol, statusCol);
+        boolean showLegacy = importDataList.stream().anyMatch(item -> !legacyScope(item).isEmpty());
+        if (showLegacy) {
+            TableColumn<HostImportData, String> legacy = new TableColumn<>(Messages.get("host.import.column.legacyRsa"));
+            legacy.setCellValueFactory(c -> new SimpleStringProperty(legacyScope(c.getValue())));
+            legacy.setPrefWidth(160);
+            previewTable.getColumns().add(4, legacy);
+        }
         previewTable.setItems(FXCollections.observableArrayList(importDataList));
 
         CheckBox skipExisting = new CheckBox(Messages.get("host.import.skipExisting"));
@@ -383,9 +299,16 @@ class HostImportExport {
 
         buttonBox.getChildren().addAll(confirmButton, cancelButton);
 
-        content.getChildren().addAll(infoLabel, previewTable, skipExisting, buttonBox);
+        content.getChildren().addAll(infoLabel, previewTable);
+        if (showLegacy) {
+            Label warning = new Label(Messages.get("host.ssh.warning"));
+            warning.getStyleClass().addAll("status-box", "warning");
+            warning.setWrapText(true);
+            content.getChildren().add(warning);
+        }
+        content.getChildren().addAll(skipExisting, buttonBox);
 
-        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(previewStage, content, 850, 440);
+        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(previewStage, content, 850, showLegacy ? 520 : 440);
         previewStage.show();
     }
 
@@ -484,7 +407,7 @@ class HostImportExport {
                 && host.getPort().equals(port) && host.getUsername().equals(data.username));
     }
 
-    private HostServerConfig toHostConfig(HostImportData data) {
+    static HostServerConfig toHostConfig(HostImportData data) {
         HostServerConfig config = new HostServerConfig();
         config.setEnv(data.env);
         config.setDisplayName(data.displayName);
@@ -508,7 +431,20 @@ class HostImportExport {
         config.setAgentRelayUrl(data.agentRelayUrl);
         config.setAgentId(data.agentId);
         config.setAgentToken(data.agentToken);
+        config.setAllowLegacyRsaHostKey(!config.isAgentChannel() && data.allowLegacyRsaHostKey);
+        config.setJumpAllowLegacyRsaHostKey(!config.isAgentChannel() && config.hasJumpConfig()
+                && data.jumpAllowLegacyRsaHostKey);
         return config;
+    }
+
+    static String legacyScope(HostImportData data) {
+        HostServerConfig host = toHostConfig(data);
+        if (host.isAllowLegacyRsaHostKey() && host.isJumpAllowLegacyRsaHostKey()) {
+            return Messages.get("host.import.legacyBoth");
+        }
+        if (host.isAllowLegacyRsaHostKey()) return Messages.get("host.ssh.target");
+        if (host.isJumpAllowLegacyRsaHostKey()) return Messages.get("host.ssh.jump");
+        return "";
     }
 
     private String validateImport(HostImportData data) {
@@ -537,7 +473,7 @@ class HostImportExport {
     /**
      * 导入数据临时类
      */
-    private static class HostImportData {
+    static class HostImportData {
         String env;
         String displayName;
         String ip;
@@ -550,6 +486,8 @@ class HostImportExport {
         String privateKeyPath;
         String passphrase;
         String channelType;
+        boolean allowLegacyRsaHostKey;
+        boolean jumpAllowLegacyRsaHostKey;
         String jumpHost;
         String jumpPort;
         String jumpUsername;

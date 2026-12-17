@@ -111,6 +111,8 @@ public final class DeploymentPlan {
         copy.setPrivateKeyPath(source.getPrivateKeyPath());
         copy.setPassphrase(source.getPassphrase());
         copy.setChannelType(source.getChannelType());
+        copy.setAllowLegacyRsaHostKey(source.isAllowLegacyRsaHostKey());
+        copy.setJumpAllowLegacyRsaHostKey(source.isJumpAllowLegacyRsaHostKey());
         copy.setJumpHost(source.getJumpHost());
         copy.setJumpPort(source.getJumpPort());
         copy.setJumpUsername(source.getJumpUsername());

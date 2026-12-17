@@ -114,7 +114,11 @@ public class EasyMcpHostService {
         node.put("baseDir", host.getBaseDir());
         node.put("backupDir", host.getBackupDir());
         node.put("channelType", host.getChannelType());
+        if (!host.isAgentChannel()) {
+            node.put("allowLegacyRsaHostKey", host.isAllowLegacyRsaHostKey());
+        }
         if (host.hasJumpConfig()) {
+            node.put("jumpAllowLegacyRsaHostKey", host.isJumpAllowLegacyRsaHostKey());
             node.put("jumpHost", host.getJumpHost());
             node.put("jumpPort", host.getJumpPort());
             node.put("jumpUsername", host.getJumpUsername());

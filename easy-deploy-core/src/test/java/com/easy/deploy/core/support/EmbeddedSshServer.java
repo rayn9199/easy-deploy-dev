@@ -2,6 +2,7 @@ package com.easy.deploy.core.support;
 
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import org.apache.sshd.common.channel.ChannelFactory;
+import org.apache.sshd.common.signature.BuiltinSignatures;
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.server.Environment;
 import org.apache.sshd.server.channel.ChannelSession;
@@ -54,6 +55,11 @@ public class EmbeddedSshServer implements AutoCloseable {
      * @param enableForwarding 是否允许 direct-tcpip 转发（模拟堡垒机时开启）
      */
     public EmbeddedSshServer(Path hostKeyDir, boolean enableForwarding) throws IOException {
+        this(hostKeyDir, enableForwarding, List.of());
+    }
+
+    public EmbeddedSshServer(Path hostKeyDir, boolean enableForwarding,
+                             List<BuiltinSignatures> rsaSignatures) throws IOException {
         sshd = SshServer.setUpDefaultServer();
         sshd.setHost("127.0.0.1");
         sshd.setPort(0);
@@ -61,7 +67,13 @@ public class EmbeddedSshServer implements AutoCloseable {
             enableDirectTcpipForwarding(sshd);
         }
         Files.createDirectories(hostKeyDir);
-        sshd.setKeyPairProvider(new SimpleGeneratorHostKeyProvider(hostKeyDir.resolve("hostkey.pem")));
+        SimpleGeneratorHostKeyProvider keys = new SimpleGeneratorHostKeyProvider(hostKeyDir.resolve("hostkey.pem"));
+        if (!rsaSignatures.isEmpty()) {
+            keys.setAlgorithm("RSA");
+            keys.setKeySize(2048);
+            sshd.setSignatureFactories(new ArrayList<>(rsaSignatures));
+        }
+        sshd.setKeyPairProvider(keys);
         sshd.setPasswordAuthenticator((username, password, session) ->
                 PASSWORD.equals(password));
         this.rootDir = Files.createDirectories(hostKeyDir.resolve("fsroot"));

@@ -608,6 +608,23 @@
     -fx-border-width: 1px;
 }
 
+.ssh-settings > .title {
+    -fx-background-color: -ed-surface-secondary;
+    -fx-background-radius: 6px;
+    -fx-padding: 10px 12px;
+    -fx-cursor: hand;
+}
+
+.ssh-settings > .title > .arrow-button > .arrow {
+    -fx-background-color: -ed-accent;
+}
+
+.ssh-settings > .content {
+    -fx-background-color: -ed-surface;
+    -fx-border-color: transparent;
+    -fx-padding: 10px 0 0 0;
+}
+
 .status-box.success {
     -fx-background-color: #EAF6EF;
     -fx-border-color: #D4EDDE;
