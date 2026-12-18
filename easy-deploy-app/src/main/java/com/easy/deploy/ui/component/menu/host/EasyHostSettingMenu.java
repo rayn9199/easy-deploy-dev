@@ -305,18 +305,22 @@ public class EasyHostSettingMenu {
         tableView.getStyleClass().add("host-table");
         tableView.setItems(obsHostList);
         tableView.setRowFactory(EasyTableStyles.createHoverRowFactory());
-        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        EasyTableStyles.fitScrollableColumns(tableView);
         TableColumn<HostServerConfig, String> nameColumn = new TableColumn<>(Messages.get("host.column.name"));
+        nameColumn.setMinWidth(110);
         nameColumn.setCellValueFactory(cellData -> new SimpleStringProperty(displayName(cellData.getValue())));
         nameColumn.setPrefWidth(160);
         TableColumn<HostServerConfig, String> addressColumn = new TableColumn<>(Messages.get("main.serverAddress"));
+        addressColumn.setMinWidth(128);
         addressColumn.setCellValueFactory(cellData -> new SimpleStringProperty(address(cellData.getValue())));
         addressColumn.setPrefWidth(150);
         addressColumn.setCellFactory(EasyTableStyles.createEllipsisCellFactory(true));
         TableColumn<HostServerConfig, String> channelColumn = new TableColumn<>(Messages.get("host.column.channel"));
+        channelColumn.setMinWidth(70);
         channelColumn.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().isAgentChannel() ? "Agent" : "SFTP"));
         channelColumn.setPrefWidth(70);
         TableColumn<HostServerConfig, String> statusColumn = new TableColumn<>(Messages.get("host.column.status"));
+        statusColumn.setMinWidth(112);
         statusColumn.setCellValueFactory(cellData -> new SimpleStringProperty(
                 testResult(cellData.getValue()).message()));
         statusColumn.setPrefWidth(128);
