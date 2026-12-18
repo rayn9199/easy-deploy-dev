@@ -6,6 +6,8 @@ import org.springframework.context.ApplicationListener;
 import org.springframework.stereotype.Component;
 import com.easy.deploy.ui.component.common.HostKeyTrustDialog;
 import com.easy.deploy.ui.main.MainFrame;
+import com.easy.deploy.ui.mcp.DesktopMcpService;
+import com.easy.deploy.ui.mcp.McpDialog;
 import com.easy.deploy.update.UpdateManager;
 
 /**
@@ -17,6 +19,9 @@ public class StageInitializer implements ApplicationListener<JavaFxApplication.S
 
     @Autowired
     private UpdateManager updateManager;
+
+    @Autowired
+    private DesktopMcpService mcp;
 
     @Override
     public void onApplicationEvent(JavaFxApplication.StageReadyEvent event) {
@@ -33,5 +38,7 @@ public class StageInitializer implements ApplicationListener<JavaFxApplication.S
         Stage stage = event.getStage();
         MainFrame mainFrame = new MainFrame();
         mainFrame.start(stage);
+        mcp.setApprover(request -> McpDialog.approve(stage, request));
+        mcp.autoStart();
     }
 }

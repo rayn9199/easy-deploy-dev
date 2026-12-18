@@ -47,6 +47,27 @@ public class SftpRemoteOperations implements RemoteOperations {
     }
 
     @Override
+    public boolean verifyPath(String path, boolean directory) {
+        String current = "";
+        for (String part : path.substring(1).split("/")) {
+            current += "/" + part;
+            try {
+                SftpATTRS attrs = sftp.lstat(current);
+                boolean expectDirectory = directory || !current.equals(path);
+                if (attrs.isLink() || !(expectDirectory ? attrs.isDir() : attrs.isReg())) {
+                    throw new RemoteChannelException("Unsafe remote path");
+                }
+            } catch (SftpException e) {
+                if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+                    return false;
+                }
+                throw new RemoteChannelException("Unable to verify remote path", e);
+            }
+        }
+        return true;
+    }
+
+    @Override
     public void mkdirs(String dirPath) {
         try {
             SftpUtils.mkdirIfNotExists(sftp, dirPath);

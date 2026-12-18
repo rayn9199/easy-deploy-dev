@@ -71,7 +71,7 @@ public class EasyRemoteReadTool {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("host", host);
         params.put("path", path);
-        return auditService.audited("list_remote_dir", params, () -> doListRemoteDir(host, path));
+        return auditService.audited("list_remote_dir", params, () -> listRemoteDir(hostService.resolveHost(host), path, false));
     }
 
     @Tool(name = "read_remote_file",
@@ -84,7 +84,7 @@ public class EasyRemoteReadTool {
         params.put("host", host);
         params.put("path", path);
         params.put("maxBytes", maxBytes);
-        return auditService.audited("read_remote_file", params, () -> doReadRemoteFile(host, path, maxBytes));
+        return auditService.audited("read_remote_file", params, () -> readRemoteFile(hostService.resolveHost(host), path, maxBytes, false));
     }
 
     @Tool(name = "tail_log",
@@ -97,16 +97,18 @@ public class EasyRemoteReadTool {
         params.put("host", host);
         params.put("path", path);
         params.put("lines", lines);
-        return auditService.audited("tail_log", params, () -> doTailLog(host, path, lines));
+        return auditService.audited("tail_log", params, () -> tailLog(hostService.resolveHost(host), path, lines, false));
     }
 
-    private Map<String, Object> doListRemoteDir(String host, String path) {
-        HostServerConfig hostConfig = hostService.resolveHost(host);
+    public Map<String, Object> listRemoteDir(HostServerConfig hostConfig, String path, boolean verifyPath) {
         String remotePath = securityGuard.normalizeRemotePath(path);
         RemoteSession session = channelFactory.open(hostConfig);
         RemoteOperations ops = null;
         try {
             ops = session.newChannel();
+            if (verifyPath) {
+                ops.verifyPath(remotePath, true);
+            }
             List<RemoteDirEntry> entries = ops.list(remotePath);
             List<Map<String, Object>> files = new ArrayList<>();
             boolean truncated = false;
@@ -144,14 +146,16 @@ public class EasyRemoteReadTool {
         }
     }
 
-    private Map<String, Object> doReadRemoteFile(String host, String path, Integer maxBytes) {
-        HostServerConfig hostConfig = hostService.resolveHost(host);
+    public Map<String, Object> readRemoteFile(HostServerConfig hostConfig, String path, Integer maxBytes, boolean verifyPath) {
         String remotePath = securityGuard.normalizeRemotePath(path);
         int limit = securityGuard.capMaxBytes(maxBytes);
         RemoteSession session = channelFactory.open(hostConfig);
         RemoteOperations ops = null;
         try {
             ops = session.newChannel();
+            if (verifyPath) {
+                ops.verifyPath(remotePath, false);
+            }
             RemoteFileStat stat = ops.stat(remotePath);
             if (!stat.exists()) {
                 throw new EasyMcpException(Messages.get("mcp.remote.fileNotFound", remotePath));
@@ -190,12 +194,16 @@ public class EasyRemoteReadTool {
         }
     }
 
-    private Map<String, Object> doTailLog(String host, String path, Integer lines) {
-        HostServerConfig hostConfig = hostService.resolveHost(host);
+    public Map<String, Object> tailLog(HostServerConfig hostConfig, String path, Integer lines, boolean verifyPath) {
         String remotePath = securityGuard.normalizeRemotePath(path);
         int lineCount = securityGuard.capLines(lines);
         RemoteSession session = channelFactory.open(hostConfig);
         try {
+            if (verifyPath) {
+                try (RemoteOperations ops = session.newChannel()) {
+                    ops.verifyPath(remotePath, false);
+                }
+            }
             String command = "tail -n " + lineCount + " " + EasySshClient.escapeShellArg(remotePath);
             EasySshExecResult execResult =
                     session.exec(command, properties.getSshReadTimeoutMs());

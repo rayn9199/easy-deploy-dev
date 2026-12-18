@@ -4,10 +4,10 @@
 
 EasyDeploy 是一个轻量级的部署工具，主要用于管理代码仓库、服务器配置和部署流程。项目包含两种形态：
 
-- **EasyDeploy 桌面端**：基于 Spring Boot + JavaFX 的图形化应用，选文件→选服务器→一键发布，自动备份、可回滚
-- **EasyDeploy MCP Server**：把部署能力通过 MCP 协议暴露给 Claude Code 等 AI Agent，带安全带设计（预演、备份、回滚、审计）
+- **EasyDeploy 桌面端**：基于 Spring Boot 和 JavaFX 的图形化应用，内置可选的 Streamable HTTP MCP 服务，可接入 Claude Code 等客户端
+- **独立 MCP Server**：通过 stdio 运行，供已有的本机客户端继续使用
 
-两种形态共享同一个本地配置库（`setting.db`）：桌面端配好服务器，AI Agent 立即可用。
+两种形态均使用 `setting.db` 中的服务器配置和备份记录。
 
 ## 功能特性
 
@@ -19,11 +19,11 @@ EasyDeploy 是一个轻量级的部署工具，主要用于管理代码仓库、
 - **部署钩子**：支持部署前置（本地执行）/后置（远程执行）命令，超时可控
 - **备份管理**：自动创建备份，支持整任务或按文件回滚；该次部署新增的文件回滚时会删除；过期备份自动清理（默认保留 30 天且每台服务器至少保留最近 10 次，可配）
 - **凭证管理**：AES/GCM 加密存储，密钥为每台机器首次启动时独立生成，旧格式密文自动迁移
-- **MCP Server**：7 个 MCP 工具，支持 dry-run 预演、路径黑名单、全量操作审计
+- **MCP Server**：提供部署预演、路径黑名单和操作审计，桌面服务还支持客户端授权和逐次审批
 - **导入导出**：支持仓库配置和服务器配置的导入导出
 - **编译变更的 Java 文件**：右键文件选择“编译”。支持 Maven 多模块项目、只有 IDEA 配置的项目和 `src` + `lib` 结构的普通项目，见[支持的项目结构](#支持的项目结构)
 - **Windows 和 macOS**：桌面端、编译、钩子和打包脚本在两个系统上都可以使用。Linux 也能用，但测试较少
-- **简体中文和英文**：界面、发布和编译消息、日志文件和 MCP Server 都使用选定的语言，见[界面语言](#界面语言)
+- **简体中文和英文**：桌面界面、发布和编译消息、日志文件及独立 MCP 工具文本使用选定的语言，见[界面语言](#界面语言)
 
 ## 系统要求
 
@@ -73,26 +73,16 @@ macOS 下刷新快捷键是 **Cmd+R**，**F5** 在两个系统上都可以用。
 
 默认跟随系统语言：中文系统显示中文，其他系统显示英文。
 要指定语言，打开 **设置 → 语言**，选择“跟随系统”、“简体中文”或“English”。保存后桌面界面立即刷新，无需重启。
-选择保存在 `setting.db` 中，MCP Server 会在下次启动时读取相同设置。
+选择保存在 `setting.db` 中，独立的 stdio 服务会在下次启动时读取相同设置。
 
-语言设置作用于界面、发布和编译日志面板中的消息、日志文件，以及 MCP 工具说明和返回结果。
+语言设置作用于桌面界面（含 MCP 设置和审批）、发布和编译消息、日志文件，以及 stdio 工具说明和返回结果。Streamable HTTP 协议消息和工具说明使用英文。
 数据不翻译：分组和服务器名称、文件路径，以及 `javac`、`mvn` 和服务器返回的输出。
 
 新增或修改文字的方法见 [docs/i18n.md](docs/i18n.md)。
 
-### 4. 运行 MCP Server（可选）
+### 4. 启用 MCP（可选）
 
-```bash
-java -jar easy-deploy-mcp/target/easy-deploy-mcp-0.1.jar
-```
-
-在 Claude Code 中接入：
-
-```bash
-claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
-```
-
-其他 MCP 客户端（Claude Desktop、Cursor 等）参考各自的 stdio server 配置方式，命令同上。
+在桌面端打开 **设置 → MCP 服务**，启动服务并授权客户端。内置 HTTP 服务和独立 stdio 进程的接入步骤见 [MCP Server](#mcp-server)。
 
 ## 支持的项目结构
 
@@ -184,7 +174,82 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 
 ### MCP Server
 
-向 AI Agent 暴露 7 个工具：
+#### 桌面服务（Streamable HTTP）
+
+1. 打开 **设置 → MCP 服务**，也可以点击工具栏中的 **MCP**。服务默认关闭。选择 **仅此计算机**，点击 **启动服务**，默认地址为 `http://127.0.0.1:17890/mcp`。本机模式可设置为随 EasyDeploy 启动。退出 EasyDeploy 时服务随之停止。
+2. 在 **客户端** 中为每个应用单独授权，选择角色和允许访问的主机。填写绝对路径作为远程根目录，读取、部署和备份查询均受该目录约束。远程根目录留空时，只能查询主机列表。
+3. 生成令牌后复制客户端 JSON，在支持自定义请求标头的 Streamable HTTP 客户端中使用。客户端通过 `Authorization: Bearer <令牌>` 发送令牌。令牌只显示一次，服务只保存其哈希。请妥善保管复制的配置。更换令牌或权限时，先撤销旧授权，再重新授权。
+
+| 角色 | 权限 |
+|---|---|
+| 只读 | 查看已授权的主机，以及范围内的远程文件、日志和备份。 |
+| 开发者 | 在只读权限之外，允许上传文件、预览部署和申请部署。 |
+| 运维人员 | 在开发者权限之外，允许申请回滚。 |
+
+使用 SSH 时，请先在桌面端核实并信任目标机和跳板机的主机密钥。使用 Relay 接入时，请同步升级远端 EasyDeploy Agent。旧版 Agent 无法验证路径，桌面 MCP 会拒绝相关文件操作。请限制其他账户对授权目录及其父目录的写权限，防止路径在校验后被替换。
+
+对于使用 `mcpServers` 配置的客户端，可粘贴 EasyDeploy 生成的 JSON。默认本机配置如下。
+
+```json
+{
+  "mcpServers": {
+    "easy-deploy": {
+      "type": "http",
+      "url": "http://127.0.0.1:17890/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+##### 局域网接入
+
+在 **连接设置** 中选择 **局域网（TLS）**，填写 EasyDeploy 所在计算机的私有 IPv4 地址和端口，并选择含服务端证书与私钥的加密 PKCS#12 文件（`.p12` 或 `.pfx`）。证书必须适用于所选 IP 地址，并且受到客户端信任。客户端须使用界面显示的准确地址，例如 `https://192.168.1.10:17890/mcp`。服务会根据该地址检查请求的 Host 和客户端发送的 Origin。
+
+每次使用局域网模式都需手动启动并输入密钥库密码，密码不会保存。所有有效令牌均可通过局域网监听地址使用。请将端口限制在私有网络内，并妥善保管令牌。
+
+##### 上传部署文件
+
+本机客户端在设置了本地根目录后，可通过 `localFiles` 传入该目录内的绝对文件路径。局域网客户端需先上传文件。本机客户端也可以使用上传接口。以下示例中，`lan-ca.pem` 是局域网服务的 CA 证书，`EASY_DEPLOY_MCP_TOKEN` 保存已签发的令牌。
+
+```bash
+curl --fail-with-body --cacert ./lan-ca.pem \
+  -H "Authorization: Bearer ${EASY_DEPLOY_MCP_TOKEN}" \
+  -H 'Content-Type: application/octet-stream' \
+  --data-binary @./app.jar \
+  'https://192.168.1.10:17890/upload?filename=app.jar'
+```
+
+上传和 MCP 调用使用同一个令牌。必要时对文件名进行 URL 编码。每次上传返回一个 `fileId`，有效期为 30 分钟，停止服务后立即失效。单个文件上限为 64 MiB，单次部署最多 16 个文件，合计上限为 128 MiB。部署和回滚步骤见 [MCP 部署流程](#mcp-部署流程ai-agent)。
+
+使用已上传文件预览部署时，可向 `deploy_files` 传入以下参数。
+
+```json
+{
+  "host": 7,
+  "remoteDir": "/srv/my-app",
+  "fileIds": ["<fileId from upload>"],
+  "dryRun": true
+}
+```
+
+#### 独立服务（stdio）
+
+在本机运行独立 JAR。
+
+```bash
+java -jar easy-deploy-mcp/target/easy-deploy-mcp-0.1.jar
+```
+
+在 Claude Code 中接入。
+
+```bash
+claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
+```
+
+其他 MCP 客户端可在各自的 stdio 服务设置中填写相同的启动命令。stdio 进程使用启动账户可访问的本机配置和部署文件，请仅用于可信的本机客户端。桌面服务的令牌、客户端权限范围、上传接口和审批弹窗适用于 Streamable HTTP。
+
+#### 工具
 
 | 工具 | 说明 |
 |---|---|
@@ -198,13 +263,13 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 
 安全设计：
 
-- **预演优先**：`deploy_files` 默认 dry-run，AI 确认计划后才真正执行
+- **预演优先**：`deploy_files` 默认 dry-run。通过 Streamable HTTP 执行写操作还需在桌面端审批
 - **路径黑名单**：`/etc`、`/usr`、`/bin`、`/sbin`、`/boot`、`/` 禁止写入，在建立 SSH 连接前拦截
 - **无任意命令执行**：不提供 exec 类工具，Agent 无法在生产服务器上执行任意命令
-- **操作审计**：每次工具调用（工具名、参数摘要、结果、耗时）写入 `easy_mcp_audit_log` 表
+- **操作审计**：桌面服务的脱敏活动记录可在 **审计日志** 中查看。独立服务的工具调用写入 `easy_mcp_audit_log` 表
 - **共享备份账本**：MCP 部署产生的备份与桌面端同账，任一端均可回滚
 
-日志文件位于 `logs/easy-deploy-mcp.log`（stdio 模式下 stdout 为协议通道，日志只写文件）。
+独立服务将日志写入 `logs/easy-deploy-mcp.log`，并通过标准输出传输 MCP 协议消息。
 
 ## 配置说明
 
@@ -218,7 +283,7 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 - 否则，工作目录可写时使用工作目录（与旧版本一致，已有的 `setting.db` 不受影响）
 - 否则（例如在 macOS 访达中打开 `.app`），使用用户数据目录：macOS 为 `~/Library/Application Support/EasyDeploy`，Windows 为 `%APPDATA%\EasyDeploy`，Linux 为 `~/.local/share/EasyDeploy`
 
-桌面端和 MCP Server 使用同一套规则。要让两者共用一个 `setting.db`，请在同一个目录下启动，或为两者指定相同的 `-Deasy.deploy.home`。
+桌面端和独立 MCP Server 使用同一套规则。要让两者共用一个 `setting.db`，请在同一个目录下启动，或为两者指定相同的 `-Deasy.deploy.home`。桌面 MCP 服务的监听设置、令牌哈希和审计记录保存在数据目录下的 `desktop-mcp.db` 中。
 
 ### 主要配置表
 
@@ -244,7 +309,7 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 ## 安全特性
 
 - **密码加密**：所有密码使用 AES/GCM 加密存储，密钥为每台机器首次启动时随机生成（数据目录下的 `.easy-deploy.key`，仅当前用户可读），启动时自动迁移旧格式密文。注意：能同时读到密钥文件和 `setting.db` 的人仍可解密，请不要分享数据目录，也不要存储高权限账号
-- **主机密钥校验**：SSH 连接启用 known_hosts 校验（数据目录下的 `.easy-deploy-known_hosts`）。首次连接新服务器时桌面端弹窗确认指纹（TOFU）；指纹变更会被拒绝（可能中间人攻击或服务器重装）。MCP 端无交互能力，对未知主机默认拒绝，请先在桌面端确认过该主机
+- **主机密钥校验**：SSH 连接使用数据目录下的 `.easy-deploy-known_hosts`。首次连接新服务器时，请先在桌面端核对指纹，再使用 MCP。指纹变更会被拒绝（可能是中间人攻击或服务器重装）。
 - **私钥登录**：支持密码或 SSH 私钥（可带口令）登录服务器
 - **SSH 连接**：使用维护中的 mwiede JSch 分支，远程命令带超时控制与参数转义。默认禁用 `ssh-rsa`（SHA-1）。目标服务器与堡垒机可分别开启兼容模式，仍校验主机密钥。兼容模式不启用 `ssh-dss`，也不改变用户认证算法。
 - **SQL 注入防护**：使用参数化查询防止 SQL 注入
@@ -277,10 +342,10 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 
 ### MCP 部署流程（AI Agent）
 
-1. Agent 调用 `list_servers` 查看可用服务器
-2. Agent 调用 `deploy_files`（dryRun=true）生成变更计划并向你确认
-3. 确认后 Agent 以 `dryRun=false` 重新调用：自动备份→上传→返回结果（含 backupTaskId）
-4. 如需回滚，Agent 调用 `list_backups` 查询历史，再调用 `rollback` 恢复
+1. 调用 `list_servers` 获取已授权主机的 ID。
+2. 调用 `deploy_files`，传入 `host`、`remoteDir`、一种文件来源（`fileIds` 或 `localFiles`），并使用 `dryRun: true` 查看变更计划。
+3. 使用 `dryRun: false` 申请执行。桌面弹窗会显示目标和文件快照的 SHA-256 哈希。每次审批仅对当前请求有效，拒绝或 90 秒内未批准都会取消请求。批准后，服务先备份再部署，并返回 `backupTaskId`。
+4. 如需恢复，运维人员可用 `list_backups` 查找备份，再以 `backupTaskId` 调用 `rollback`。可通过 `files` 指定需要恢复的准确路径。每次回滚都需桌面审批。在 **MCP 服务 → 审计日志** 中可查看近期操作和审批结果。
 
 ## 故障排除
 
@@ -357,20 +422,17 @@ easy-deploy-dev/                  # 多模块 Maven 工程
 │       │   ├── ui/               # 用户界面
 │       │   └── ...               # 应用入口（EasyDeployApplication）
 │       └── resources/            # 配置文件和资源
-├── easy-deploy-mcp/              # MCP Server（向 AI Agent 暴露部署能力）
-│   └── src/main/java/com/easy/deploy/mcp/
+├── easy-deploy-mcp-core/         # 共享 MCP 工具、安全策略、审计和 HTTP 传输
+├── easy-deploy-mcp/              # 独立 stdio MCP Server
 └── easy-deploy-agent/            # 独立 relay + 部署 agent（零依赖，JRE 8+）
-        ├── tool/                 # MCP 工具定义
-        ├── service/              # 主机解析等
-        ├── security/             # 安全护栏（路径黑名单、限额）
-        └── audit/                # 操作审计
 ```
 
 ### 模块说明
 
 - **easy-deploy-core**：部署执行、增量检测、钩子、备份回滚、统一 SSH 客户端、仓库读取、配置存储、凭证加密等核心能力，不含 UI 依赖
-- **easy-deploy-app**：JavaFX 桌面界面与应用入口
-- **easy-deploy-mcp**：MCP Server，与桌面端共享 `setting.db` 配置与备份账本
+- **easy-deploy-app**：JavaFX 桌面界面、应用入口和 MCP 服务管理
+- **easy-deploy-mcp-core**：共享的 MCP 工具、授权策略、审计和 Streamable HTTP 传输
+- **easy-deploy-mcp**：独立 stdio MCP Server，与桌面端共享 `setting.db` 配置与备份账本
 - **easy-deploy-agent**：独立 relay 与部署 agent（零依赖，JRE 8+），用于堡垒机禁止转发或网段隔离时的拉取式部署
 
 ## 许可证

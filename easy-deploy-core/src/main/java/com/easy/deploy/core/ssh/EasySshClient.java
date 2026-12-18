@@ -38,6 +38,20 @@ public class EasySshClient {
      */
     private static volatile HostKeyTrustCallback unknownHostKeyCallback;
 
+    private static final ThreadLocal<Boolean> KNOWN_HOSTS_ONLY = new ThreadLocal<>();
+
+    /** A network tool must never initiate a desktop prompt to trust an unknown SSH host. */
+    public static <T> T withKnownHostsOnly(java.util.concurrent.Callable<T> action) throws Exception {
+        Boolean previous = KNOWN_HOSTS_ONLY.get();
+        KNOWN_HOSTS_ONLY.set(true);
+        try {
+            return action.call();
+        } finally {
+            if (previous == null) KNOWN_HOSTS_ONLY.remove();
+            else KNOWN_HOSTS_ONLY.set(previous);
+        }
+    }
+
     public static void setUnknownHostKeyCallback(HostKeyTrustCallback callback) {
         unknownHostKeyCallback = callback;
     }
@@ -160,7 +174,8 @@ public class EasySshClient {
         if (!host.isKeyAuth()) {
             session.setPassword(decryptPassword(host.getPassword()));
         }
-        EasyKnownHosts knownHosts = new EasyKnownHosts(jsch.getHostKeyRepository(), unknownHostKeyCallback);
+        EasyKnownHosts knownHosts = new EasyKnownHosts(jsch.getHostKeyRepository(),
+                Boolean.TRUE.equals(KNOWN_HOSTS_ONLY.get()) ? null : unknownHostKeyCallback);
         session.setHostKeyRepository(knownHosts);
         Properties config = new Properties();
         config.put("StrictHostKeyChecking", "yes");

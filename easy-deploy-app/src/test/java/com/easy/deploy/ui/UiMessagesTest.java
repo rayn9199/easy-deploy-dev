@@ -12,7 +12,7 @@ class UiMessagesTest {
 
     @Test
     void uiResourcesAreConsistentAndCodeHasNoChineseLiterals() throws Exception {
-        List<String> problems = MessageKeyVerifier.verify(Path.of("src/main/java"), List.of("ui", "ui-repo", "ui-host"));
+        List<String> problems = MessageKeyVerifier.verify(Path.of("src/main/java"), List.of("ui", "ui-repo", "ui-host", "ui-mcp"));
         assertTrue(problems.isEmpty(), String.join("\n", problems));
     }
 }

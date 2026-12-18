@@ -8,11 +8,10 @@ EasyDeploy backs up the files it will overwrite, uploads only what changed, and 
 
 It comes in two forms:
 
-- **Desktop app**: a JavaFX app on Spring Boot. Select files, select a server, deploy.
-- **MCP server**: exposes the same deployment features to AI agents such as Claude Code, with safety guards (dry run, backup, rollback, audit log).
+- **Desktop app**: a JavaFX app on Spring Boot with an optional Streamable HTTP MCP service for clients such as Claude Code.
+- **Standalone MCP server**: a stdio process for existing local integrations.
 
-Both forms share one local config database (`setting.db`).
-Set up your servers in the desktop app, and an AI agent can use them right away.
+Both forms use the server configuration and backup records in `setting.db`.
 
 > Version 0.1.
 
@@ -30,7 +29,7 @@ Set up your servers in the desktop app, and an AI agent can use them right away.
 - **Import and export**: export and import repository and server settings.
 - **Compile changed Java files**: right-click a file and choose **Compile**. Works with Maven multi-module projects, IDEA-only projects and plain `src` + `lib` projects. See [Supported project layouts](#supported-project-layouts).
 - **Windows and macOS**: the desktop app, compile step, hooks and packaging script work on both. Linux works too but is not tested as much.
-- **English and Simplified Chinese**: the UI, deploy and compile messages, log files and the MCP server follow the selected language. See [Language](#language).
+- **English and Simplified Chinese**: the UI, deploy and compile messages, logs and standalone MCP tool text follow the selected language. See [Language](#language).
 
 ## Requirements
 
@@ -75,9 +74,9 @@ On macOS, press **Cmd+R** to refresh. **F5** still works on both systems.
 
 EasyDeploy follows the system language by default: Chinese on a Chinese system, English everywhere else.
 To choose one, open **Settings → Language** and pick Follow system, 简体中文 or English. The desktop interface refreshes immediately after saving; no restart is needed.
-The choice is saved in `setting.db`. The MCP server reads the same setting when it next starts.
+The choice is saved in `setting.db`. The standalone stdio server reads the same setting when it next starts.
 
-The language applies to the UI, messages in the deploy and compile log panels, log files, and MCP tool descriptions and results.
+The language applies to the desktop UI, including MCP settings and approvals, deploy and compile messages, log files, and stdio tool descriptions and results. Streamable HTTP protocol messages and tool descriptions use English.
 It does not apply to data: group and server names, file paths, and output from `javac`, `mvn` or the server.
 
 To add or change text, see [docs/i18n.md](docs/i18n.md).
@@ -167,10 +166,72 @@ This layout fits a deployment where the server's project root is an exploded `WE
 
 ## MCP server
 
-The MCP server lets an AI agent deploy to the servers you set up in the desktop app.
-It runs over stdio.
+### Desktop service (Streamable HTTP)
 
-Run it:
+1. Open **Settings → MCP service** or click **MCP** in the toolbar. The service starts disabled. Choose **This computer only** and click **Start service** to listen at `http://127.0.0.1:17890/mcp` by default. Loopback can optionally start with EasyDeploy. Closing EasyDeploy stops the listener.
+2. Under **Clients**, authorize each application separately. Choose a role and the specific hosts it can access. Set an absolute remote root for reads, deploys and backups within that directory. Leaving the remote root blank allows server discovery only.
+3. Copy the client JSON when issuing the token and use it in a Streamable HTTP client that supports custom headers. The endpoint expects `Authorization: Bearer <token>`. The token is shown once and stored as a hash. Keep the copied configuration private. To replace a token or change permissions, revoke it and authorize a new client.
+
+| Role | Access |
+|---|---|
+| Read only | List authorized servers, read remote files and logs, and list backups within scope. |
+| Developer | Read access plus uploads, deployment previews, and deployment approval requests. |
+| Operator | Developer access plus rollback approval requests. |
+
+For a client with an `mcpServers` configuration, paste the JSON from EasyDeploy. The default loopback entry looks like this:
+
+```json
+{
+  "mcpServers": {
+    "easy-deploy": {
+      "type": "http",
+      "url": "http://127.0.0.1:17890/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+For SSH, verify and trust the host keys of the destination and any jump host in the desktop app first. For Relay, upgrade the remote EasyDeploy Agent alongside the desktop. Desktop MCP rejects file operations when an older agent cannot verify the path. Restrict write access to authorized directories and their parents to prevent other users from replacing paths after validation.
+
+#### Private network access
+
+In **Connection**, select **Private network (TLS)** and enter a specific private IPv4 address assigned to the EasyDeploy computer, the port, and a password-protected PKCS#12 file (`.p12` or `.pfx`) containing the server certificate and private key. The certificate must cover the selected IP address and be trusted by the client. Use the exact URL the app shows, such as `https://192.168.1.10:17890/mcp`. The service checks the request's host and any supplied origin against that URL.
+
+LAN mode requires a manual start and the keystore password each time. The password is kept out of saved settings. All active tokens also work through the LAN listener. Keep the port on the private network and protect tokens as credentials.
+
+#### Deploy files through the desktop service
+
+With an authorized local root, a loopback client can pass absolute paths in `localFiles`. For LAN access, upload each file first. Uploads also work over loopback. In this example, `lan-ca.pem` is the CA certificate for the LAN service and `EASY_DEPLOY_MCP_TOKEN` holds the issued token.
+
+```bash
+curl --fail-with-body --cacert ./lan-ca.pem \
+  -H "Authorization: Bearer ${EASY_DEPLOY_MCP_TOKEN}" \
+  -H 'Content-Type: application/octet-stream' \
+  --data-binary @./app.jar \
+  'https://192.168.1.10:17890/upload?filename=app.jar'
+```
+
+Use the same token for the upload and MCP call. URL-encode the filename when needed. Each upload returns a `fileId` valid for 30 minutes or until the service stops. Each file can be up to 64 MiB. One deployment can include up to 16 files and 128 MiB total.
+
+Call `list_servers` to find the host ID, then pass `host`, `remoteDir`, and one file source to `deploy_files`. For uploads, supply the returned IDs in `fileIds`. Start with `dryRun: true` to view the plan. For example, these are the arguments for a preview using an uploaded file:
+
+```json
+{
+  "host": 7,
+  "remoteDir": "/srv/my-app",
+  "fileIds": ["<fileId from upload>"],
+  "dryRun": true
+}
+```
+
+A call with `dryRun: false` opens a desktop approval dialog with the target and the file snapshot's SHA-256 hashes. Approval applies to that request only. If declined or left unanswered for 90 seconds, the request is denied.
+
+To roll back, an Operator uses `list_backups` and calls `rollback` with the `backupTaskId` and optional exact file paths in `files`. Every rollback needs desktop approval. Check recent requests and approval decisions in **MCP service → Audit log**.
+
+### Standalone server (stdio)
+
+Run the standalone JAR locally:
 
 ```bash
 java -jar easy-deploy-mcp/target/easy-deploy-mcp-0.1.jar
@@ -183,6 +244,8 @@ claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
 ```
 
 Other MCP clients (Claude Desktop, Cursor, and so on) accept the same command in their stdio server settings.
+
+The stdio process has access to the local EasyDeploy configuration and local deployment files under the account that starts it. Use it with a trusted local client. The desktop service's tokens, per-client scopes, upload endpoint and approval dialog apply to Streamable HTTP.
 
 ### Tools
 
@@ -198,13 +261,13 @@ Other MCP clients (Claude Desktop, Cursor, and so on) accept the same command in
 
 ### Safety design
 
-- **Dry run first**: `deploy_files` makes no change unless the agent passes `dryRun=false` after the plan is confirmed.
+- **Dry run first**: `deploy_files` defaults to a preview. Over Streamable HTTP, a write request also requires desktop approval.
 - **Path blocklist**: writes to `/etc`, `/usr`, `/bin`, `/sbin`, `/boot` (and everything under them) and to the root directory `/` itself are refused.
 - **No arbitrary commands**: there is no tool that runs a shell command on a server.
-- **Audit log**: each tool call (tool name, argument summary, result, duration) is written to the `easy_mcp_audit_log` table.
+- **Audit log**: the desktop service records redacted activity in the **Audit log** tab. The standalone server records tool calls in the `easy_mcp_audit_log` table.
 - **Shared backups**: deployments made through MCP use the same backup records as the desktop app. Either side can roll back.
 
-Logs go to `logs/easy-deploy-mcp.log`. In stdio mode, standard output carries the MCP protocol, so logs are written to a file only.
+The standalone server writes logs to `logs/easy-deploy-mcp.log` and uses standard output for the MCP protocol.
 
 ## Configuration
 
@@ -216,7 +279,7 @@ EasyDeploy keeps its settings in a local SQLite database, `setting.db`.
 - Otherwise the working directory, if it can be written to. This is how earlier versions worked, so an existing `setting.db` keeps working.
 - Otherwise, for example when you start the macOS `.app` from Finder, the user data directory: `~/Library/Application Support/EasyDeploy` on macOS, `%APPDATA%\EasyDeploy` on Windows, `~/.local/share/EasyDeploy` on Linux.
 
-The desktop app and the MCP server follow the same rule. To make them share one `setting.db`, start both from the same directory, or give both the same `-Deasy.deploy.home`.
+The desktop app and the standalone MCP server follow the same rule. To make them share one `setting.db`, start both from the same directory, or give both the same `-Deasy.deploy.home`. The desktop MCP service keeps its listener settings, client token hashes and audit history in `desktop-mcp.db` in the app's data directory.
 
 | Table | Content |
 |---|---|
@@ -249,7 +312,7 @@ Please read this before you use EasyDeploy on important servers.
 - **SSH host key mismatch.** Use **View technical details** to compare the client and server algorithms. Upgrade the affected SSH server to support Ed25519 or RSA-SHA2 whenever possible.
 - **Temporary compatibility for trusted hosts.** If an upgrade must wait and the server offers `ssh-rsa`, choose **Go to connection settings** or open **Edit server → Connection → Advanced connection settings · SSH host keys**. Enable compatibility only for the affected target or jump host. Test again, verify its fingerprint and save. Return to standard mode after upgrading.
 - Compatibility adds `ssh-rsa` (SHA-1) as a last resort for host signatures only. Host key verification stays on, user authentication algorithms stay unchanged and `ssh-dss` remains disabled. New and copied hosts start in standard mode. Changing an address or port resets that endpoint. Review the compatibility column when importing saved configurations.
-- **The MCP server cannot confirm unknown host keys.** There is no UI in stdio mode, so the first connection to a new server must be made (and the key confirmed) from the desktop app. Both share the same `.easy-deploy-known_hosts` when they share a data directory.
+- **SSH host keys must be trusted before using MCP.** Connect to a new SSH server in the desktop app and verify its fingerprint there. Both MCP transports use the trusted `.easy-deploy-known_hosts` in their data directory.
 - **The compile step builds one file at a time.** It does not compile the files that depend on the changed file. When you change a class that other modules use, compile those modules too, or run a full build.
 - **Maven profiles are not evaluated.** Modules from every profile are included, and settings inside profiles are ignored. Build extensions that rewrite the project model are not supported.
 - **Hooks** run with `cmd /c` on Windows, with your login shell (`$SHELL -l -c`) on macOS so that tools installed with Homebrew are on the `PATH`, and with `sh -c` on Linux.
@@ -263,8 +326,9 @@ easy-deploy-dev/                  Maven multi-module project
 │   └── deploy, hooks, incremental sync, backup and rollback,
 │       deploy channels (SFTP/jump/agent), repository readers, config storage,
 │       credential encryption
-├── easy-deploy-app/              JavaFX desktop app
-├── easy-deploy-mcp/              MCP server (tools, security guard, audit)
+├── easy-deploy-app/              JavaFX desktop app and MCP listener lifecycle
+├── easy-deploy-mcp-core/         Shared MCP tools, policy, audit and HTTP transport
+├── easy-deploy-mcp/              Standalone stdio MCP server
 └── easy-deploy-agent/            Standalone relay + deploy agent (zero deps, JRE 8+)
 ```
 

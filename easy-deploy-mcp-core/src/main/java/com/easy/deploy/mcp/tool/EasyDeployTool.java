@@ -1,6 +1,7 @@
 package com.easy.deploy.mcp.tool;
 
 import com.easy.deploy.core.deploy.sync.EasySyncDeployService;
+import com.easy.deploy.core.deploy.sync.EasySyncDeployResult;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.mcp.audit.EasyMcpAuditService;
 import com.easy.deploy.mcp.security.EasyMcpSecurityGuard;
@@ -49,6 +50,11 @@ public class EasyDeployTool {
         params.put("dryRun", dryRun);
         return auditService.audited("deploy_files", params,
                 () -> doDeployFiles(host, localFiles, remoteDir, dryRun));
+    }
+
+    /** Use the already authorized host, without resolving a display name again. */
+    public EasySyncDeployResult deployScoped(HostServerConfig host, List<String> files, String dir, boolean dryRun) {
+        return deployService.deploy(host, files, securityGuard.checkWritePathAllowed(dir), dryRun, true);
     }
 
     private Map<String, Object> doDeployFiles(String host, List<String> localFiles, String remoteDir, Boolean dryRun) {

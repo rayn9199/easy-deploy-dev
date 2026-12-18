@@ -1,0 +1,38 @@
+.mcp .tab-pane {
+    -fx-tab-min-height: 40;
+    -fx-tab-max-height: 40;
+}
+.mcp .tab-pane .tab-content-area { -fx-padding: 18 24 22; }
+.mcp .tab-pane .tab:selected SVGPath { -fx-stroke: -ed-accent; }
+.mcp .tag { -fx-font-size: 12; -fx-padding: 4 10; -fx-background-radius: 6; }
+.mcp .mcp-summary {
+    -fx-padding: 16 20;
+    -fx-background-color: -ed-surface-secondary;
+    -fx-border-color: transparent transparent -ed-border-light;
+}
+.mcp .mcp-summary .mono, .mcp .field-hint { -fx-font-size: 12; }
+.mcp .mcp-hosts {
+    -fx-padding: 10 12;
+    -fx-background-color: -ed-surface-secondary;
+    -fx-border-color: -ed-border;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+}
+.mcp .mcp-form { -fx-padding: 3 5 6 3; }
+.mcp .mcp-form .radio-button { -fx-padding: 4 12 4 0; }
+.mcp .mcp-panel { -fx-padding: 20 24; }
+.mcp .mcp-note {
+    -fx-background-color: -ed-accent-selected;
+    -fx-text-fill: -ed-info;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12;
+}
+
+/* Keep current listener settings readable while editing is locked. */
+.mcp .mcp-form .label:disabled { -fx-opacity: 1; }
+.mcp .mcp-form .radio-button:disabled,
+.mcp .mcp-form .check-box:disabled,
+.mcp .mcp-form .text-field:disabled {
+    -fx-opacity: 0.84;
+    -fx-text-fill: -ed-text-secondary;
+}

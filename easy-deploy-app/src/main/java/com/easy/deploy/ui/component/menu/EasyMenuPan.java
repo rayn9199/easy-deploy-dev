@@ -34,6 +34,9 @@ import com.easy.deploy.ui.event.EasyMenuClickedEvent;
 import com.easy.deploy.ui.event.EasyMenuClickedListener;
 import com.easy.deploy.ui.event.EasyRepoChangedEvent;
 import com.easy.deploy.ui.main.MainFrame;
+import com.easy.deploy.ui.mcp.DesktopMcpService;
+import com.easy.deploy.ui.mcp.McpDialog;
+import com.easy.deploy.util.SpringContextUtil;
 import com.easy.deploy.ui.component.common.EasyIcons;
 
 import java.util.*;
@@ -163,7 +166,26 @@ public class EasyMenuPan {
         credentialSettingItem.setOnAction(e -> popupRepoCredentialSettingMenu());
         MenuItem languageItem = new MenuItem(Messages.get("menu.settings.language"), EasyIcons.globe());
         languageItem.setOnAction(e -> showLanguageDialog());
-        settingsMenu.getItems().addAll(preferencesItem, hostSettingItem, ideaSettingItem, credentialSettingItem, languageItem);
+        DesktopMcpService mcp = SpringContextUtil.getBean(DesktopMcpService.class);
+        MenuItem mcpItem = new MenuItem(Messages.get("ui.mcp.title"), EasyIcons.terminal());
+        mcpItem.setOnAction(event -> McpDialog.show(ownerStage, mcp));
+        settingsMenu.getItems().addAll(preferencesItem, hostSettingItem, ideaSettingItem,
+                credentialSettingItem, mcpItem, languageItem);
+
+        Button mcpStatus = new Button("MCP");
+        mcpStatus.getStyleClass().add("icon-button");
+        mcpStatus.setMinWidth(Region.USE_PREF_SIZE);
+        mcpStatus.setOnAction(event -> mcpItem.fire());
+        mcp.setStatusListener(() -> Platform.runLater(() -> {
+            boolean running = mcp.running();
+            boolean failed = !running && mcp.startupError() != null && !mcp.startupError().isBlank();
+            String state = Messages.get(running ? "ui.mcp.running" : failed ? "ui.mcp.failed" : "ui.mcp.stopped");
+            String description = mcpItem.getText() + " · " + state;
+            mcpStatus.setAccessibleText(description);
+            mcpStatus.setTooltip(new Tooltip(description));
+            mcpStatus.setGraphic(EasyIcons.dot(Color.web(running ? "#18794E" : failed ? "#B42318" : "#8796AD")));
+        }));
+        HBox.setMargin(mcpStatus, new Insets(0, 6, 0, 0));
 
         this.hostSettingMenu = new EasyHostSettingMenu(ownerStage);
 
@@ -257,7 +279,7 @@ public class EasyMenuPan {
         HBox.setMargin(refreshButton, new Insets(0, 8, 0, 0));
         customTitleBar.getChildren().addAll(logo, titleLabel, menuBar, titleSeparator,
                 repoSwitcher.getComboBox(), branch, repoLabel, spacer,
-                backups, refreshButton, this.minimizeButton, maximizeButton, closeButton);
+                mcpStatus, backups, refreshButton, this.minimizeButton, maximizeButton, closeButton);
         return customTitleBar;
     }
 

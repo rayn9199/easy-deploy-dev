@@ -6,6 +6,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -75,7 +78,13 @@ public class TaskExecutor {
                     readFile(params.get("path"), result);
                     return result;
                 case Protocol.TYPE_STAT:
-                    stat(params.get("path"), result);
+                    if (params.containsKey("verifyPath")) {
+                        boolean exists = verifyPath(requirePath(params.get("path")), "directory".equals(params.get("verifyPath")));
+                        result.fields.put("exists", String.valueOf(exists));
+                        result.fields.put("pathVerified", "true");
+                    } else {
+                        stat(params.get("path"), result);
+                    }
                     return result;
                 case Protocol.TYPE_LIST:
                     list(params.get("path"), result);
@@ -124,6 +133,24 @@ public class TaskExecutor {
         }
         result.stdout = Files.readAllBytes(target);
         result.exitCode = 0;
+    }
+
+    private boolean verifyPath(Path target, boolean directory) throws IOException {
+        Path current = target.getRoot();
+        for (Path component : target) {
+            current = current.resolve(component);
+            try {
+                BasicFileAttributes attrs = Files.readAttributes(current, BasicFileAttributes.class,
+                        LinkOption.NOFOLLOW_LINKS);
+                boolean expectDirectory = directory || !current.equals(target);
+                if (!(expectDirectory ? attrs.isDirectory() : attrs.isRegularFile())) {
+                    throw new IOException("Unsafe remote path");
+                }
+            } catch (NoSuchFileException missing) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void stat(String path, Result result) throws IOException {

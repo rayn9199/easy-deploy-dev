@@ -3,6 +3,7 @@ package com.easy.deploy.mcp.tool;
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.deploy.bean.EasyBackupFile;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
+import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
 import com.easy.deploy.mcp.audit.EasyMcpAuditService;
 import com.easy.deploy.mcp.support.EasyMcpException;
@@ -52,6 +53,15 @@ public class EasyBackupTool {
         params.put("backupTaskId", backupTaskId);
         params.put("files", files);
         return auditService.audited("rollback", params, () -> doRollback(backupTaskId, files));
+    }
+
+    /** Internal ledger for filtering by authorized endpoint and deployment root. */
+    public List<EasyBackupTask> tasks() {
+        return backupManager.queryAllTaskInfo();
+    }
+
+    public EasyBackupManager.RestoreResult rollbackScoped(HostServerConfig host, List<EasyBackupFile> files) {
+        return backupManager.fileRestore(host, files, null, true);
     }
 
     private Map<String, Object> doListBackups() {
