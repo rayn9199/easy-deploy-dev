@@ -12,3 +12,7 @@ setting.db*
 /.easy-deploy-cache
 /easy-deploy-package
 .easy-deploy.key
+
+# Desktop MCP credentials, audit database and transient uploads
+desktop-mcp.db*
+.mcp-*/

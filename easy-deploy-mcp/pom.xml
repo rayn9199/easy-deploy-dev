@@ -20,7 +20,7 @@
         <!-- 公共内核 -->
         <dependency>
             <groupId>com.easy</groupId>
-            <artifactId>easy-deploy-core</artifactId>
+            <artifactId>easy-deploy-mcp-core</artifactId>
         </dependency>
 
         <!-- Spring AI MCP Server (stdio) -->

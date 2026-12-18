@@ -20,6 +20,15 @@ public interface RemoteOperations extends AutoCloseable {
     RemoteFileStat stat(String path);
 
     /**
+     * Scoped operations only. Check existing components without following links,
+     * returning false for absent targets. The caller supplies a literal absolute
+     * path. This cannot prevent concurrent changes by another remote user.
+     */
+    default boolean verifyPath(String path, boolean directory) {
+        throw new RemoteChannelException("Remote path verification unsupported");
+    }
+
+    /**
      * 递归创建远程目录（并发安全：目录已被他人建好不报错）
      */
     void mkdirs(String dirPath);

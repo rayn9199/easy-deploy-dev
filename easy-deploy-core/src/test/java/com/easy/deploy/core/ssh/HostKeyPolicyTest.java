@@ -35,6 +35,17 @@ class HostKeyPolicyTest {
     }
 
     @Test
+    void networkCallsRequireAnAlreadyTrustedKey() throws Exception {
+        try (var server = new EmbeddedSshServer(temp)) {
+            var config = server.hostConfig("/app", "/backup");
+            assertThrows(EasySshException.class, () -> EasySshClient.withKnownHostsOnly(() -> client.openSession(config)));
+            // Ordinary desktop connections still use the callback after a failed network call.
+            client.openSession(config).disconnect();
+            EasySshClient.withKnownHostsOnly(() -> client.openSession(config)).disconnect();
+        }
+    }
+
+    @Test
     void suggestCompatibilityOnlyWhenTheServerOffersTheExactRsaAlgorithm() {
         HostServerConfig config = new HostServerConfig();
         assertFalse(HostKeyNegotiationException.canOfferCompatibility(config, "ssh-dss"));

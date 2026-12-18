@@ -139,15 +139,20 @@ public class EasyBackupManager {
      * @param isNew 部署时远端本不存在的文件：无现场可备份，回滚时应删除该文件
      */
     public void saveBackupFileInfo(String taskId, String sourcePath, String backupPath, boolean isNew) {
-        ensureDbManagerInitialized();
-        Calendar calendar = Calendar.getInstance();
-        long time = calendar.getTime().getTime();
         try {
-            String sql = "INSERT INTO easy_backup_file_list(abs_source_path, abs_backup_path, task_id, backup_time, is_new) VALUES (?, ?, ?, ?, ?)";
-            dbManager.updateWithParams(sql, sourcePath, backupPath, taskId, String.valueOf(time), isNew ? 1 : 0);
+            recordBackupFile(taskId, sourcePath, backupPath, isNew);
         } catch (Exception e) {
             log.error(Messages.log("core.backup.log.saveFilesFailed"), e);
         }
+    }
+
+    /** Scoped deployments must stop before overwriting a file if its ledger entry failed. */
+    public void recordBackupFile(String taskId, String sourcePath, String backupPath, boolean isNew) {
+        ensureDbManagerInitialized();
+        String sql = "INSERT INTO easy_backup_file_list(abs_source_path, abs_backup_path, task_id, backup_time, is_new) VALUES (?, ?, ?, ?, ?)";
+        int rows = dbManager.updateWithParams(sql, sourcePath, backupPath, taskId,
+                String.valueOf(System.currentTimeMillis()), isNew ? 1 : 0);
+        if (rows != 1) throw new IllegalStateException("Backup record unavailable");
     }
 
     /**
@@ -433,6 +438,11 @@ public class EasyBackupManager {
      */
     public RestoreResult fileRestore(HostServerConfig host, List<EasyBackupFile> easyBackupFileList,
                                      java.util.function.Consumer<String> progress) {
+        return fileRestore(host, easyBackupFileList, progress, false);
+    }
+
+    public RestoreResult fileRestore(HostServerConfig host, List<EasyBackupFile> easyBackupFileList,
+                                     java.util.function.Consumer<String> progress, boolean verifyPaths) {
         String displayName = host.getDisplayName() != null ? host.getDisplayName() : host.getIp();
         log.info(Messages.log("core.backup.log.restoreStart"), displayName, host.getIp());
 
@@ -465,6 +475,12 @@ public class EasyBackupManager {
                     continue;
                 }
 
+                if (verifyPaths) {
+                    ops.verifyPath(sourcePath, false);
+                    if (!backupFile.isNew()) {
+                        ops.verifyPath(backupPath, false);
+                    }
+                }
                 if (backupFile.isNew()) {
                     // 部署时新增的文件：回滚即删除
                     EasySshExecResult rm = session.exec(
@@ -490,7 +506,8 @@ public class EasyBackupManager {
                 }
 
                 // 确保目标目录存在
-                ops.ensureParentDir(sourcePath);
+                if (verifyPaths) ops.mkdirs(sourcePath.substring(0, sourcePath.lastIndexOf('/')));
+                else ops.ensureParentDir(sourcePath);
 
                 // 执行文件复制操作：将备份文件复制到原位置（等待结束并检查退出码）
                 String command = "cp -p " + EasySshClient.escapeShellArg(backupPath)

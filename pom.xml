@@ -21,6 +21,7 @@
 
     <modules>
         <module>easy-deploy-core</module>
+        <module>easy-deploy-mcp-core</module>
         <module>easy-deploy-app</module>
         <module>easy-deploy-mcp</module>
         <module>easy-deploy-agent</module>
@@ -44,6 +45,12 @@
             <dependency>
                 <groupId>com.easy</groupId>
                 <artifactId>easy-deploy-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.easy</groupId>
+                <artifactId>easy-deploy-mcp-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

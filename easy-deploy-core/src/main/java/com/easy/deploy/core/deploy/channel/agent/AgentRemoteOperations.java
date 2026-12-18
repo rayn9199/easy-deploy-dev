@@ -49,6 +49,18 @@ public class AgentRemoteOperations implements RemoteOperations {
     }
 
     @Override
+    public boolean verifyPath(String path, boolean directory) {
+        Map<String, String> request = params("path", path);
+        request.put("verifyPath", directory ? "directory" : "file");
+        RelayClient.TaskResult result = runTask("STAT", request, null);
+        // Old agents ignore unknown parameters. Require explicit verification.
+        if (!"true".equals(result.fields.get("pathVerified")) || !result.fields.containsKey("exists")) {
+            throw new RemoteChannelException("Agent does not support path verification");
+        }
+        return "true".equals(result.fields.get("exists"));
+    }
+
+    @Override
     public void mkdirs(String dirPath) {
         runTask("MKDIRS", params("path", dirPath), null);
     }

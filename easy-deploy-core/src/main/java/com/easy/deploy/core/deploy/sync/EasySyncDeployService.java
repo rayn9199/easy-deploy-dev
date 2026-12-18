@@ -57,6 +57,11 @@ public class EasySyncDeployService {
      */
     public EasySyncDeployResult deploy(HostServerConfig host, List<String> localFiles,
                                        String remoteDir, boolean dryRun) {
+        return deploy(host, localFiles, remoteDir, dryRun, false);
+    }
+
+    public EasySyncDeployResult deploy(HostServerConfig host, List<String> localFiles,
+                                       String remoteDir, boolean dryRun, boolean verifyPaths) {
         if (localFiles == null || localFiles.isEmpty()) {
             throw new EasySshException(Messages.get("sync.localFilesRequired"));
         }
@@ -98,14 +103,14 @@ public class EasySyncDeployService {
             throw new EasySshException(Messages.get("sync.backupDirMissing", host.getIp()));
         }
 
-        return doDeploy(host, targetDir, result);
+        return doDeploy(host, targetDir, result, verifyPaths);
     }
 
     /**
      * 正式部署：建备份任务 → 逐文件备份已存在的远程文件 → 上传
      */
     private EasySyncDeployResult doDeploy(HostServerConfig host, String targetDir,
-                                          EasySyncDeployResult result) {
+                                          EasySyncDeployResult result, boolean verifyPaths) {
         RemoteSession session = null;
         RemoteOperations ops = null;
         try {
@@ -117,7 +122,7 @@ public class EasySyncDeployService {
             if (taskId == null) {
                 throw new EasySshException(Messages.get("sync.backupTaskFailed"));
             }
-            String backupRoot = buildBackupRoot(host);
+            String backupRoot = buildBackupRoot(host, verifyPaths ? taskId : null);
 
             int successCount = 0;
             List<EasySyncDeployFileItem> items = result.getFiles();
@@ -126,8 +131,14 @@ public class EasySyncDeployService {
                     String remotePath = item.getRemotePath();
                     String backupPath = backupRoot + "/" + remotePath.substring(targetDir.length() + 1);
                     // 已存在的远程文件先备份（cp -p 保留属性），并落库备份记录
-                    if (ops.stat(remotePath).exists()) {
-                        ops.ensureParentDir(backupPath);
+                    boolean exists = verifyPaths ? ops.verifyPath(remotePath, false) : ops.stat(remotePath).exists();
+                    if (exists) {
+                        if (verifyPaths) {
+                            if (ops.verifyPath(backupPath, false)) throw new IllegalStateException("Backup already exists");
+                            ops.mkdirs(backupRoot);
+                        } else {
+                            ops.ensureParentDir(backupPath);
+                        }
                         EasySshExecResult cpResult = session.exec(
                                 "cp -p " + EasySshClient.escapeShellArg(remotePath)
                                         + " " + EasySshClient.escapeShellArg(backupPath),
@@ -136,15 +147,20 @@ public class EasySyncDeployService {
                             throw new EasySshException(Messages.get("sync.backupCommandFailed",
                                     cpResult.getExitCode(), cpResult.getStderr()));
                         }
-                        backupManager.saveBackupFileInfo(taskId, remotePath, backupPath);
+                        if (!verifyPaths) backupManager.saveBackupFileInfo(taskId, remotePath, backupPath);
                         item.setBackedUpTo(backupPath);
-                    } else {
+                    } else if (!verifyPaths) {
                         // 远端本不存在的文件记为新增（is_new=1），回滚时应删除
                         backupManager.saveBackupFileInfo(taskId, remotePath, backupPath, true);
                     }
 
                     // 上传
-                    ops.ensureParentDir(remotePath);
+                    if (verifyPaths) {
+                        backupManager.recordBackupFile(taskId, remotePath, backupPath, !exists);
+                        ops.mkdirs(targetDir);
+                    } else {
+                        ops.ensureParentDir(remotePath);
+                    }
                     ops.upload(Paths.get(item.getLocalFile()), remotePath);
                     item.setRemoteSize(ops.stat(remotePath).getSize());
                     item.setUploaded(true);
@@ -175,14 +191,14 @@ public class EasySyncDeployService {
      * 构造远程备份根目录，与 EasyFileDeployer 保持同一格式：
      * {backupDir}/{操作系统用户}/{yyyy-MM-dd}/{HHmmssSSS}
      */
-    private String buildBackupRoot(HostServerConfig host) {
-        String user = LocalUserResolver.resolve("unknown");
+    private String buildBackupRoot(HostServerConfig host, String scopedTaskId) {
+        String user = scopedTaskId == null ? LocalUserResolver.resolve("unknown") : "mcp";
         String time = new SimpleDateFormat("yyyy-MM-dd/HHmmssSSS").format(new Date());
         String backupDir = host.getBackupDir();
         while (backupDir.endsWith("/")) {
             backupDir = backupDir.substring(0, backupDir.length() - 1);
         }
-        return backupDir + "/" + user + "/" + time;
+        return backupDir + "/" + user + "/" + time + (scopedTaskId == null ? "" : "-" + scopedTaskId);
     }
 
     private EasySyncDeployResult baseResult(HostServerConfig host, String targetDir, boolean dryRun) {
