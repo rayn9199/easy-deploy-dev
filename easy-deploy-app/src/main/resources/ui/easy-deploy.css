@@ -1079,12 +1079,9 @@
 
 .window-shell {
     -fx-background-color: transparent;
-    -fx-padding: 12px;
 }
 
 .window-frame {
-    -fx-border-color: -ed-border;
-    -fx-border-width: 1px;
     -fx-effect: dropshadow(gaussian, rgba(17, 32, 70, 0.18), 16px, 0, 0, 4px);
 }
 

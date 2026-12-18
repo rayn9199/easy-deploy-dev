@@ -3,7 +3,6 @@ package com.easy.deploy.ui.component.common;
 import com.easy.deploy.core.reader.beans.CommitLogEntity;
 import com.easy.deploy.ui.component.EasyCommitLogPan;
 import com.easy.deploy.ui.theme.EasyTheme;
-import javafx.application.Platform;
 import javafx.geometry.Orientation;
 import javafx.scene.Scene;
 import javafx.scene.control.ScrollBar;
@@ -12,22 +11,17 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import org.junit.jupiter.api.Test;
 
-import java.awt.GraphicsEnvironment;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class EasyTableStylesTest {
     @Test
     void scrollbarsFollowContentAndHaveVisibleThumbs() throws Exception {
-        assumeTrue(System.getenv("DISPLAY") != null || !GraphicsEnvironment.isHeadless(), "JavaFX needs a display or Xvfb");
-        FutureTask<Void> check = new FutureTask<>(() -> {
+        FxTestSupport.run(() -> {
             EasyCommitLogPan pane = new EasyCommitLogPan();
             pane.show();
             var commit = new CommitLogEntity("abcd1234", Set.of(), "Author", "Message", new Date(), List.of());
@@ -58,14 +52,7 @@ class EasyTableStylesTest {
             table.resizeColumn(table.getColumns().get(1), 150);
             layout(root, 720);
             assertVisibleThumb(horizontal);
-            return null;
         });
-        try {
-            Platform.runLater(check);
-        } catch (IllegalStateException toolkitNotStarted) {
-            Platform.startup(check);
-        }
-        check.get(15, TimeUnit.SECONDS);
     }
 
     private static void layout(StackPane root, double width) {

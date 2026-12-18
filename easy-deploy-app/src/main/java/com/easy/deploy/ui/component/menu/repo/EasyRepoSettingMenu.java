@@ -21,7 +21,6 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
@@ -30,7 +29,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
-import javafx.stage.StageStyle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -102,7 +100,6 @@ public class EasyRepoSettingMenu {
         settingsStage.setTitle(Messages.get("repo.manager.title"));
         settingsStage.initModality(Modality.WINDOW_MODAL);
         settingsStage.initOwner(ownerStage);
-        settingsStage.initStyle(StageStyle.UNDECORATED);
         welcoming = configRegistry.getRepoConfigMap().isEmpty();
 
         this.repoEditDialog = new RepoEditDialog(repoCredentialDAO, configRegistry, multiRepoManager,
@@ -135,7 +132,6 @@ public class EasyRepoSettingMenu {
 
         javafx.scene.layout.BorderPane root = new javafx.scene.layout.BorderPane();
         root.getStyleClass().add("dialog-root");
-        com.easy.deploy.ui.component.common.WindowChrome.enableDrag(settingsStage, header);
         root.setTop(header);
         root.setLeft(createCategoryPane());
         root.setCenter(createRepoListPane());
@@ -147,11 +143,7 @@ public class EasyRepoSettingMenu {
 
         refreshRepoData();
 
-        Scene scene = EasyTheme.apply(new Scene(
-                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root),
-                Math.min(1144, ownerStage.getWidth()), Math.min(704, ownerStage.getHeight())));
-        scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
-        settingsStage.setScene(scene);
+        WindowChrome.installWithinOwner(settingsStage, root, header, 1120, 680);
         settingsStage.show();
     }
 

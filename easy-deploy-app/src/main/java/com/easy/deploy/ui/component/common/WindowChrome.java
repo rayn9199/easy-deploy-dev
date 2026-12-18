@@ -1,14 +1,20 @@
 package com.easy.deploy.ui.component.common;
 
+import com.easy.deploy.ui.theme.EasyTheme;
+import javafx.application.ConditionalFeature;
+import javafx.application.Platform;
+import javafx.geometry.Insets;
 import javafx.scene.Cursor;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Dialog;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
-import com.easy.deploy.ui.theme.EasyTheme;
 
 /**
  * 无边框窗口的窗口化行为：标题栏拖动、边缘缩放与双击最大化/还原。
@@ -18,32 +24,48 @@ public final class WindowChrome {
     /** 边缘缩放感应区宽度 */
     private static final double RESIZE_MARGIN = 6;
 
+    // 与 .window-frame 的阴影半径 16、垂直偏移 4 对齐，避免底部阴影被截断。
+    private static final Insets SHADOW_INSETS = new Insets(12, 16, 20, 16);
+
     private WindowChrome() {
     }
 
-    public static javafx.scene.layout.StackPane createShadowShell(Parent content) {
+    private static Insets shadowInsets() {
+        // 不支持透明窗口的桌面会退回不透明窗口，不能在四周预留实色空白。
+        return Platform.isSupported(ConditionalFeature.TRANSPARENT_WINDOW) ? SHADOW_INSETS : Insets.EMPTY;
+    }
+
+    public static StackPane createShadowShell(Parent content) {
         content.getStyleClass().add("window-frame");
-        javafx.scene.layout.StackPane shell = new javafx.scene.layout.StackPane(content);
+        StackPane shell = new StackPane(content);
         shell.getStyleClass().add("window-shell");
+        shell.setPadding(shadowInsets());
         return shell;
     }
 
     public static Scene createShadowScene(Parent content, double width, double height) {
-        Scene scene = new Scene(createShadowShell(content), width + 24, height + 24);
-        scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
-        return scene;
+        StackPane shell = createShadowShell(content);
+        Insets padding = shell.getPadding();
+        return new Scene(shell, width + padding.getLeft() + padding.getRight(),
+                height + padding.getTop() + padding.getBottom(), Color.TRANSPARENT);
     }
 
-    public static void install(Stage stage, Parent content, javafx.scene.Node dragArea,
-                               double width, double height) {
+    public static void install(Stage stage, Parent content, Node dragArea, double width, double height) {
         if (!stage.isShowing()) {
-            stage.initStyle(StageStyle.UNDECORATED);
+            stage.initStyle(StageStyle.TRANSPARENT);
         }
-        Scene scene = EasyTheme.apply(createShadowScene(content, width, height));
-        stage.setScene(scene);
+        stage.setScene(EasyTheme.apply(createShadowScene(content, width, height)));
         if (dragArea != null) {
             enableDrag(stage, dragArea);
         }
+    }
+
+    /** 管理窗口的尺寸上限包含阴影，避免超出主窗口。 */
+    public static void installWithinOwner(Stage stage, Parent content, Node dragArea, double width, double height) {
+        Insets padding = shadowInsets();
+        install(stage, content, dragArea,
+                Math.min(width, stage.getOwner().getWidth() - padding.getLeft() - padding.getRight()),
+                Math.min(height, stage.getOwner().getHeight() - padding.getTop() - padding.getBottom()));
     }
 
     public static void installWithHeader(Stage stage, Parent content, double width, double height) {
@@ -65,7 +87,7 @@ public final class WindowChrome {
         root.setTop(header);
         root.setCenter(scene.getRoot());
         scene.setRoot(createShadowShell(root));
-        scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
+        scene.setFill(Color.TRANSPARENT);
         EasyTheme.apply(scene);
         enableDrag(stage, header);
         stage.sizeToScene();
