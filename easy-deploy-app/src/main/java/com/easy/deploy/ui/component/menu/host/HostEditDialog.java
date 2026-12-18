@@ -11,7 +11,6 @@ import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
-import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
@@ -182,7 +181,6 @@ class HostEditDialog {
             dialog.setTitle(Messages.get(isEdit ? "host.edit.title" : "host.add.title", environment));
             dialog.initModality(Modality.WINDOW_MODAL);
             dialog.initOwner(parentStage);
-            dialog.initStyle(javafx.stage.StageStyle.UNDECORATED);
             dialog.setMinWidth(680);
             dialog.setMinHeight(560);
 

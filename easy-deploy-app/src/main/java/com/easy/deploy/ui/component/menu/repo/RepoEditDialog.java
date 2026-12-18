@@ -17,7 +17,6 @@ import com.easy.deploy.core.reader.util.EasyRepoUtils;
 import com.easy.deploy.core.repo.ILocalRepositoryReader;
 import com.easy.deploy.core.repo.bean.LocalRepoInfo;
 import javafx.geometry.Insets;
-import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
@@ -67,7 +66,6 @@ class RepoEditDialog {
         dialogStage.setTitle(repo == null ? Messages.get("repo.dialog.addTitle") : Messages.get("repo.dialog.editTitle"));
         dialogStage.initModality(Modality.WINDOW_MODAL);
         dialogStage.initOwner(parentStage);
-        dialogStage.initStyle(javafx.stage.StageStyle.UNDECORATED);
 
         VBox dialogLayout = new VBox(16);
         dialogLayout.setPadding(new Insets(24));

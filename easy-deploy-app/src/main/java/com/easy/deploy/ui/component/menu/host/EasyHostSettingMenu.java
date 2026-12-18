@@ -13,13 +13,13 @@ import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
 import com.easy.deploy.core.ssh.HostKeyNegotiationException;
 import com.easy.deploy.ui.component.common.EasyTableStyles;
+import com.easy.deploy.ui.component.common.WindowChrome;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
-import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -39,7 +39,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
-import javafx.stage.StageStyle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -119,7 +118,6 @@ public class EasyHostSettingMenu {
         settingsStage.setTitle(Messages.get("host.title"));
         settingsStage.initModality(Modality.WINDOW_MODAL);
         settingsStage.initOwner(ownerStage);
-        settingsStage.initStyle(StageStyle.UNDECORATED);
         settingsStage.setMinWidth(900);
         settingsStage.setMinHeight(560);
 
@@ -147,7 +145,6 @@ public class EasyHostSettingMenu {
 
         BorderPane root = new BorderPane();
         root.getStyleClass().add("dialog-root");
-        com.easy.deploy.ui.component.common.WindowChrome.enableDrag(settingsStage, header);
         root.setTop(header);
         root.setLeft(createGroupPane());
         root.setCenter(createHostListPane());
@@ -174,11 +171,7 @@ public class EasyHostSettingMenu {
                 settingsStage.widthProperty().lessThan(1040));
         detailsToggleButton.managedProperty().bind(detailsToggleButton.visibleProperty());
 
-        Scene scene = EasyTheme.apply(new Scene(
-                com.easy.deploy.ui.component.common.WindowChrome.createShadowShell(root),
-                Math.min(1144, ownerStage.getWidth()), Math.min(704, ownerStage.getHeight())));
-        scene.setFill(javafx.scene.paint.Color.TRANSPARENT);
-        settingsStage.setScene(scene);
+        WindowChrome.installWithinOwner(settingsStage, root, header, 1120, 680);
         settingsStage.show();
     }
 
@@ -664,7 +657,7 @@ public class EasyHostSettingMenu {
         buttons.setAlignment(Pos.CENTER_RIGHT);
         VBox content = new VBox(10, nameLabel, nameField, errorLabel, buttons);
         content.setPadding(new Insets(20));
-        com.easy.deploy.ui.component.common.WindowChrome.installWithHeader(dialog, content, 380, 180);
+        WindowChrome.installWithHeader(dialog, content, 380, 180);
         dialog.showAndWait();
     }
 

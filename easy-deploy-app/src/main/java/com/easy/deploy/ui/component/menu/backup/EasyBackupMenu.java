@@ -11,7 +11,6 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Modality;
@@ -59,7 +58,6 @@ public class EasyBackupMenu {
         backupStage.setTitle(Messages.get("backup.ui.title"));
         backupStage.initModality(Modality.WINDOW_MODAL);
         backupStage.initOwner(ownerStage);
-        backupStage.initStyle(javafx.stage.StageStyle.UNDECORATED);
         backupStage.setMinWidth(900);
         backupStage.setMinHeight(560);
 
