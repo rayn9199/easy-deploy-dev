@@ -1008,6 +1008,57 @@
     -fx-background-color: transparent;
 }
 
+/* Keep the full lane draggable. Inset only the painted thumb, not its hit area. */
+.table-view > .virtual-flow > .scroll-bar,
+.table-view > .virtual-flow > .corner {
+    -fx-background-color: -ed-surface-secondary;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.table-view > .virtual-flow > .scroll-bar:vertical {
+    -fx-pref-width: 14px;
+}
+
+.table-view > .virtual-flow > .scroll-bar:horizontal {
+    -fx-pref-height: 14px;
+}
+
+/* JavaFX uses the end buttons' cross-axis size to calculate minimum thumb length. */
+.table-view > .virtual-flow > .scroll-bar:vertical > .increment-button,
+.table-view > .virtual-flow > .scroll-bar:vertical > .decrement-button {
+    -fx-pref-width: 20px;
+    -fx-pref-height: 0;
+}
+
+.table-view > .virtual-flow > .scroll-bar:horizontal > .increment-button,
+.table-view > .virtual-flow > .scroll-bar:horizontal > .decrement-button {
+    -fx-pref-height: 20px;
+    -fx-pref-width: 0;
+}
+
+.table-view > .virtual-flow > .scroll-bar > .track,
+.table-view > .virtual-flow > .scroll-bar > .track-background {
+    -fx-background-color: transparent;
+}
+
+.table-view > .virtual-flow > .scroll-bar > .thumb {
+    -fx-background-color: #7C8FAB;
+    -fx-background-insets: 3px;
+    -fx-background-radius: 8px;
+    -fx-cursor: hand;
+}
+
+.table-view > .virtual-flow > .scroll-bar > .thumb:hover {
+    -fx-background-color: #5876BD;
+    -fx-background-insets: 2px;
+}
+
+.table-view > .virtual-flow > .scroll-bar > .thumb:pressed {
+    -fx-background-color: -ed-accent;
+    -fx-background-insets: 2px;
+}
+
 .separator .line {
     -fx-background-color: -ed-border;
     -fx-border-color: transparent;
@@ -1291,8 +1342,10 @@
     -fx-background-color: -ed-accent-selected;
 }
 .workspace-root .commit-table .table-row-cell:filled:selected {
-    -fx-border-width: 0 0 1 3;
-    -fx-border-color: transparent transparent #dce7ff -ed-accent;
+    /* Paint the selection marker without increasing row width on selection. */
+    -fx-background-color: -ed-accent, -ed-accent-selected;
+    -fx-background-insets: 0, 0 0 0 3px;
+    -fx-border-color: transparent transparent #dce7ff transparent;
 }
 .workspace-root .commit-table .table-cell.revision, .workspace-root .commit-table .column-header.revision .label {
     -fx-padding: 0 6 0 16;

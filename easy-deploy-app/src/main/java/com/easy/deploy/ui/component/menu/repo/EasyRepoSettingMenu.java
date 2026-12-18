@@ -16,6 +16,7 @@ import com.easy.deploy.ui.event.EasyRepoChangedListener;
 import com.easy.deploy.ui.theme.EasyTheme;
 import com.easy.deploy.ui.component.common.EasyIcons;
 import com.easy.deploy.ui.component.common.WindowChrome;
+import com.easy.deploy.ui.component.common.EasyTableStyles;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
@@ -300,18 +301,21 @@ public class EasyRepoSettingMenu {
         tableView = new TableView<>();
         tableView.getStyleClass().add("host-table");
         TableColumn<MultiRepositoryConfig, String> nameCol = new TableColumn<>(Messages.get("repo.column.name"));
+        nameCol.setMinWidth(118);
         nameCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getRepo()));
         TableColumn<MultiRepositoryConfig, String> typeCol = new TableColumn<>(Messages.get("repo.column.type"));
+        typeCol.setMinWidth(70);
         typeCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(typeText(cellData.getValue())));
         typeCol.setPrefWidth(80);
         TableColumn<MultiRepositoryConfig, String> dirCol = new TableColumn<>(Messages.get("repo.column.localDir"));
+        dirCol.setMinWidth(162);
         dirCol.setCellValueFactory(cellData -> {
             RepositoryConfig repoConfig = cellData.getValue().getRepositoryConfig();
             return new javafx.beans.property.SimpleStringProperty(repoConfig != null ? repoConfig.getLocalRepoRoot() : "");
         });
-        dirCol.setCellFactory(com.easy.deploy.ui.component.common.EasyTableStyles.createEllipsisCellFactory(true));
+        dirCol.setCellFactory(EasyTableStyles.createEllipsisCellFactory(true));
         tableView.getColumns().addAll(nameCol, typeCol, dirCol);
-        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        EasyTableStyles.fitScrollableColumns(tableView);
         tableView.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> updateDetails(newValue));
         tableView.setRowFactory(tv -> {
             TableRow<MultiRepositoryConfig> row = new TableRow<>();

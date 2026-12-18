@@ -10,6 +10,7 @@ import com.easy.deploy.core.reader.manager.MultiEnvManager;
 import com.easy.deploy.core.reader.registry.ConfigRegistry;
 import com.easy.deploy.util.SpringContextUtil;
 import com.easy.deploy.ui.component.common.CheckedRow;
+import com.easy.deploy.ui.component.common.EasyTableStyles;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
@@ -101,7 +102,7 @@ public class EasyServerHostPan {
                 event.consume();
             }
         });
-        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        EasyTableStyles.fitScrollableColumns(tableView);
 
         TableColumn<HostServerConfig, Boolean> selectColumn = new TableColumn<>("");
         selectColumn.setCellValueFactory(cellData -> selectionProperties.get(stableHostId(cellData.getValue())));
@@ -118,6 +119,7 @@ public class EasyServerHostPan {
         selectColumn.setReorderable(false);
 
         TableColumn<HostServerConfig, String> displayNameColumn = new TableColumn<>(Messages.get("main.serverNameAddress"));
+        displayNameColumn.setMinWidth(160);
         displayNameColumn.setCellValueFactory(new PropertyValueFactory<>("displayName"));
         displayNameColumn.setPrefWidth(340);
         displayNameColumn.setCellFactory(column -> new javafx.scene.control.TableCell<>() {

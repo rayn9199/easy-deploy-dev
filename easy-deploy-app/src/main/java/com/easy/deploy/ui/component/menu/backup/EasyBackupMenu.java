@@ -6,6 +6,7 @@ import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.util.LocalUserResolver;
 import com.easy.deploy.core.deploy.bean.EasyBackupTask;
 import com.easy.deploy.core.deploy.manager.backup.EasyBackupManager;
+import com.easy.deploy.ui.component.common.EasyTableStyles;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
@@ -155,17 +156,20 @@ public class EasyBackupMenu {
         tableView.getStyleClass().add("host-table");
         tableView.setPlaceholder(new Label(Messages.get("backup.ui.list.empty")));
         TableColumn<EasyBackupTask, String> taskIdCol = new TableColumn<>(Messages.get("backup.ui.column.taskId"));
+        taskIdCol.setMinWidth(100);
         taskIdCol.setCellValueFactory(cellData ->
             new javafx.beans.property.SimpleStringProperty(cellData.getValue().getTaskId()));
-        taskIdCol.setCellFactory(com.easy.deploy.ui.component.common.EasyTableStyles.createEllipsisCellFactory(true));
+        taskIdCol.setCellFactory(EasyTableStyles.createEllipsisCellFactory(true));
 
         TableColumn<EasyBackupTask, String> backupTimeCol = new TableColumn<>(Messages.get("backup.ui.column.backupTime"));
+        backupTimeCol.setMinWidth(144);
         backupTimeCol.setCellValueFactory(cellData -> {
             String backupTime = cellData.getValue().getBackupTime();
             return new javafx.beans.property.SimpleStringProperty(formatBackupTime(backupTime));
         });
 
         TableColumn<EasyBackupTask, String> hostInfoCol = new TableColumn<>(Messages.get("backup.ui.column.host"));
+        hostInfoCol.setMinWidth(110);
         hostInfoCol.setCellValueFactory(cellData -> {
             if (cellData.getValue().getHostInfo() != null) {
                 String displayName = cellData.getValue().getHostInfo().getDisplayName();
@@ -178,15 +182,16 @@ public class EasyBackupMenu {
         });
 
         TableColumn<EasyBackupTask, String> fileCountCol = new TableColumn<>(Messages.get("backup.ui.column.fileCount"));
+        fileCountCol.setMinWidth(70);
         fileCountCol.setCellValueFactory(cellData -> {
             int count = cellData.getValue().getBackupFileList() != null ?
                 cellData.getValue().getBackupFileList().size() : 0;
             return new javafx.beans.property.SimpleStringProperty(String.valueOf(count));
         });
-        fileCountCol.setPrefWidth(60);
+        fileCountCol.setPrefWidth(76);
 
         tableView.getColumns().addAll(taskIdCol, backupTimeCol, hostInfoCol, fileCountCol);
-        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        EasyTableStyles.fitScrollableColumns(tableView);
         tableView.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> updateDetails(newValue));
         tableView.setRowFactory(tv -> {
             TableRow<EasyBackupTask> row = new TableRow<>();
@@ -449,16 +454,19 @@ public class EasyBackupMenu {
         TableView<FileSelection> table = new TableView<>(selections);
         table.setPrefHeight(300);
         TableColumn<FileSelection, Boolean> checkCol = new TableColumn<>(Messages.get("backup.ui.column.select"));
+        checkCol.setMinWidth(66);
         checkCol.setCellValueFactory(c -> c.getValue().selected);
         checkCol.setCellFactory(javafx.scene.control.cell.CheckBoxTableCell.forTableColumn(checkCol));
         checkCol.setEditable(true);
         TableColumn<FileSelection, String> pathCol = new TableColumn<>(Messages.get("backup.ui.column.sourcePath"));
+        pathCol.setMinWidth(220);
         pathCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().path));
         TableColumn<FileSelection, String> typeCol = new TableColumn<>(Messages.get("backup.ui.column.impact"));
+        typeCol.setMinWidth(110);
         typeCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().typeText()));
         table.getColumns().addAll(checkCol, pathCol, typeCol);
         table.setEditable(true);
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        EasyTableStyles.fitScrollableColumns(table);
 
         // 零选择时禁用确认按钮，并实时显示覆盖/删除影响统计
         Label impactLabel = new Label();
@@ -604,15 +612,18 @@ public class EasyBackupMenu {
         TableView<FileResult> resultTable = new TableView<>();
         resultTable.setPrefHeight(260);
         TableColumn<FileResult, String> fileCol = new TableColumn<>(Messages.get("backup.ui.column.sourcePath"));
+        fileCol.setMinWidth(180);
         fileCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(c.getValue().path));
         TableColumn<FileResult, String> stateCol = new TableColumn<>(Messages.get("backup.ui.column.result"));
+        stateCol.setMinWidth(76);
         stateCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(
                 Messages.get(c.getValue().success ? "backup.ui.resultState.success" : "backup.ui.resultState.failed")));
         TableColumn<FileResult, String> reasonCol = new TableColumn<>(Messages.get("backup.ui.column.reason"));
+        reasonCol.setMinWidth(150);
         reasonCol.setCellValueFactory(c -> new javafx.beans.property.SimpleStringProperty(
                 c.getValue().reason != null ? c.getValue().reason : ""));
         resultTable.getColumns().addAll(fileCol, stateCol, reasonCol);
-        resultTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        EasyTableStyles.fitScrollableColumns(resultTable);
 
         ObservableList<FileResult> rows = FXCollections.observableArrayList();
         for (String file : resultObj.getSuccessFiles()) {

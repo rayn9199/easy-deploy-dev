@@ -29,6 +29,20 @@ public final class EasyTableStyles {
     private EasyTableStyles() {}
 
     /**
+     * 沿用 JavaFX 的弹性列宽计算。直接安装约束策略会禁用横向滚动条，
+     * 即使各列的最小宽度之和已经超出表格。通过普通回调保留原生的溢出滚动。
+     */
+    public static void fitScrollableColumns(TableView<?> table) {
+        table.setColumnResizePolicy(change -> {
+            // 手动拉宽列时允许超出视口，便于查看长路径或提交说明。
+            if (change.getColumn() != null) {
+                return TableView.UNCONSTRAINED_RESIZE_POLICY.call(change);
+            }
+            return TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN.call(change);
+        });
+    }
+
+    /**
      * 创建TableRow工厂。悬停与选中效果统一由 CSS :hover / :selected 呈现。
      */
     public static <T> Callback<TableView<T>, TableRow<T>> createHoverRowFactory() {

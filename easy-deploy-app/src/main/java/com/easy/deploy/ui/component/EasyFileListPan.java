@@ -50,7 +50,7 @@ public abstract class EasyFileListPan {
         table.getStyleClass().add("file-table");
         table.setPlaceholder(EasyEmptyState.create(emptyTitle, emptyHint));
         table.setEditable(true);
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        EasyTableStyles.fitScrollableColumns(table);
         table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         table.setRowFactory(view -> {
             var row = new CheckedRow<CommitLogFile>(selection::checked);

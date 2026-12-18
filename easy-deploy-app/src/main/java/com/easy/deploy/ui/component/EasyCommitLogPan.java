@@ -22,7 +22,7 @@ public class EasyCommitLogPan {
     public void show() {
         table.getStyleClass().add("commit-table");
         table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        EasyTableStyles.fitScrollableColumns(table);
         TableColumn<CommitLogEntity, String> revision = new TableColumn<>(Messages.get("commit.column.revision"));
         revision.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().getCommitId()));
         revision.setCellFactory(EasyTableStyles.createRevisionCellFactory());
