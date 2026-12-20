@@ -6,6 +6,7 @@ import com.easy.deploy.mcp.network.McpApi.*;
 import com.easy.deploy.mcp.network.McpHttpServer;
 import com.easy.deploy.mcp.network.McpStore;
 import com.easy.deploy.mcp.network.NetworkGateway;
+import com.easy.deploy.mcp.network.WorkflowTasks;
 import com.easy.deploy.mcp.security.EasyMcpSecurityGuard;
 import com.easy.deploy.mcp.service.EasyMcpHostService;
 import com.easy.deploy.mcp.support.EasyMcpJson;
@@ -57,6 +58,11 @@ public final class DesktopMcpService {
     public synchronized McpStore store() {
         if (store == null) store = new McpStore(directory);
         return store;
+    }
+
+    public WorkflowTasks tasks() {
+        Instance current = instance;
+        return current == null ? null : current.gateway.tasks();
     }
 
     public List<HostServerConfig> hosts() { return hosts.findAll(); }
@@ -161,6 +167,7 @@ public final class DesktopMcpService {
             }
         }
 
+        @Override public List<Profile> profiles() { return enabled ? registry.profiles() : List.of(); }
         @Override public Client authenticate(String token) { return enabled ? registry.authenticate(token) : null; }
         @Override public boolean active(Client client) { return enabled && registry.active(client); }
         @Override public void audit(String client, String operation, String result, long durationMs) {

@@ -3,6 +3,7 @@ package com.easy.deploy.mcp.network;
 import com.easy.deploy.mcp.network.McpApi.Audit;
 import com.easy.deploy.mcp.network.McpApi.Client;
 import com.easy.deploy.mcp.network.McpApi.Issued;
+import com.easy.deploy.mcp.network.McpApi.Profile;
 import com.easy.deploy.mcp.network.McpApi.Role;
 import com.easy.deploy.mcp.network.McpApi.Settings;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -77,6 +79,112 @@ class McpStoreTest {
         assertNull(reopened.authenticate(developer.token()));
         assertEquals(observer.client(), reopened.authenticate(observer.token()));
         assertEquals(List.of(observer.client()), reopened.clients());
+    }
+
+    @Test
+    void migrationKeepsOldTokensAndOnlyTheOriginalTools() {
+        McpStore original = new McpStore(directory);
+        var tokens = List.of(
+                original.issue("Read", Role.READ_ONLY, Set.of(7), "", "/srv"),
+                original.issue("Dev", Role.DEVELOPER, Set.of(7), "", "/srv"),
+                original.issue("Ops", Role.OPERATOR, Set.of(7), "", "/srv"));
+        // Recreate the previous schema, retaining the exact salts and token hashes.
+        original.withConnection(connection -> {
+            try (var statement = connection.createStatement()) {
+                statement.executeUpdate("ALTER TABLE clients DROP COLUMN grants");
+            }
+            return null;
+        });
+
+        McpStore migrated = new McpStore(directory);
+        var expected = new HashSet<>(Set.of("list_servers", "list_remote_dir", "read_remote_file",
+                "tail_log", "list_backups"));
+        for (Issued token : tokens) {
+            Client client = migrated.authenticate(token.token());
+            assertEquals(token.client(), client);
+            assertEquals(new Client(client.id(), client.name(), client.role(), Set.of(7), "", "/srv"), client);
+            if (client.role() == Role.DEVELOPER) expected.add("deploy_files");
+            if (client.role() == Role.OPERATOR) expected.add("rollback");
+            assertEquals(expected, client.permissions());
+            assertTrue(client.repositories().isEmpty());
+            assertTrue(client.environments().isEmpty());
+        }
+        assertEquals(3, new McpStore(directory).clients().size());
+    }
+
+    @Test
+    void grantsAreExactImmutableAndBoundedByRole() {
+        McpStore store = new McpStore(directory);
+        var permissions = new HashSet<>(Set.of("search_logs", "list_servers"));
+        var environments = new HashSet<>(Set.of("运营", "QA, east"));
+        var issued = store.issue("Dev", Role.DEVELOPER, Set.of(7), "", "/srv",
+                permissions, Set.of(), environments);
+        permissions.add("deploy_files");
+        environments.clear();
+        var empty = store.issue("Empty", Role.OPERATOR, Set.of(7), "", "/srv",
+                Set.of(), Set.of(), Set.of());
+
+        McpStore reopened = new McpStore(directory);
+        assertTrue(reopened.authenticate(empty.token()).permissions().isEmpty());
+        Client client = reopened.authenticate(issued.token());
+        assertEquals(issued.client(), client);
+        assertEquals(Set.of("search_logs", "list_servers"), client.permissions());
+        assertEquals(Set.of("运营", "QA, east"), client.environments());
+        assertFalse(reopened.active(new Client(client.id(), client.name(), client.role(), client.hostIds(),
+                "", "/srv", client.permissions(), Set.of(), Set.of())));
+        assertThrows(IllegalArgumentException.class, () -> store.issue("Dev", Role.DEVELOPER, Set.of(7),
+                "", "/srv", Set.of("restart_service"), Set.of(), Set.of()));
+        assertThrows(IllegalArgumentException.class, () -> store.issue("Dev", Role.OPERATOR, Set.of(7),
+                "", "/srv", Set.of("unknown_tool"), Set.of(), Set.of()));
+        assertThrows(IllegalArgumentException.class, () -> store.issue("Dev", Role.READ_ONLY, Set.of(7),
+                "", "/srv", Set.of("deploy_files"), Set.of(), Set.of()));
+        assertThrows(IllegalArgumentException.class, () -> store.issue("Dev", Role.READ_ONLY, Set.of(7),
+                "", "/srv", Set.of("list_servers"), Set.of(), Set.of(" ")));
+    }
+
+    @Test
+    void repositoryGrantsAreLimitedToConfiguredRealPaths() throws Exception {
+        Path checkout = Files.createDirectory(directory.resolve("repo, 1"));
+        String canonical = checkout.toRealPath().toString();
+        McpStore store = new McpStore(directory, () -> List.of(canonical));
+        Issued issued = store.issue("Reader", Role.READ_ONLY, Set.of(), "", "",
+                Set.of("list_commits"), Set.of(checkout.resolve(".").toString()), Set.of());
+        assertThrows(IllegalArgumentException.class, () -> store.issue("Reader", Role.READ_ONLY, Set.of(),
+                "", "", Set.of("list_commits"), Set.of(directory.toString()), Set.of()));
+        Files.delete(checkout);
+        assertEquals(Set.of(canonical), new McpStore(directory).authenticate(issued.token()).repositories());
+    }
+
+    @Test
+    void profilesPersistAndRejectUnpinnedOrUnsafeTargets() {
+        McpStore store = new McpStore(directory);
+        var app = new Profile("Demo", 9, "/srv/app/", "https://app:8080/health",
+                "app@blue.service", "/opt/ops/retransform.sh");
+        assertEquals("/srv/app", app.remoteDir());
+        store.saveProfile(app);
+        McpStore reopened = new McpStore(directory);
+        assertEquals(List.of(app), reopened.profiles());
+        var updated = new Profile("Demo", 10, "", "", "app", "");
+        reopened.saveProfile(updated);
+        assertEquals(List.of(updated), store.profiles());
+        store.deleteProfile("Demo");
+        assertTrue(reopened.profiles().isEmpty());
+
+        assertThrows(IllegalArgumentException.class, () -> new Profile("App", 0, "", "", "app", ""));
+        assertThrows(IllegalArgumentException.class, () -> new Profile(" ", 1, "", "", "app", ""));
+        for (String dir : List.of("/", "./app", "/srv/../etc", "/srv/*", "/app;cmd")) {
+            assertThrows(IllegalArgumentException.class, () -> new Profile("App", 1, dir, "", "", ""));
+        }
+        for (String url : List.of("file:///etc/passwd", "http://user:pass@host/", "https://app/?token=abc",
+                "https://app:70000/", "http://", "https://app/#fragment")) {
+            assertThrows(IllegalArgumentException.class, () -> new Profile("App", 1, "", url, "", ""));
+        }
+        for (String service : List.of("--all", "app;stop", "app.service other", "*")) {
+            assertThrows(IllegalArgumentException.class, () -> new Profile("App", 1, "", "", service, ""));
+        }
+        for (String path : List.of("/ops/run.sh", "/app/retransform.sh", "retransform.sh", "/../retransform.sh")) {
+            assertThrows(IllegalArgumentException.class, () -> new Profile("App", 1, "/app", "", "", path));
+        }
     }
 
     @Test

@@ -177,14 +177,16 @@ JDK 使用 IDEA 中为模块配置的 SDK；IDEA 中没有配置时，macOS 上�
 #### 桌面服务（Streamable HTTP）
 
 1. 打开 **设置 → MCP 服务**，也可以点击工具栏中的 **MCP**。服务默认关闭。选择 **仅此计算机**，点击 **启动服务**，默认地址为 `http://127.0.0.1:17890/mcp`。本机模式可设置为随 EasyDeploy 启动。退出 EasyDeploy 时服务随之停止。
-2. 在 **客户端** 中为每个应用单独授权，选择角色和允许访问的主机。填写绝对路径作为远程根目录，读取、部署和备份查询均受该目录约束。远程根目录留空时，只能查询主机列表。
+2. 在 **客户端** 中为每个应用单独授权，选择角色，再勾选所需的**工具权限**、主机、可选的**环境**和可信的 **Git 仓库**。填写绝对路径作为远程根目录，即可授权该范围内的远程操作。环境留空时，所选主机的环境不受额外限制。
 3. 生成令牌后复制客户端 JSON，在支持自定义请求标头的 Streamable HTTP 客户端中使用。客户端通过 `Authorization: Bearer <令牌>` 发送令牌。令牌只显示一次，服务只保存其哈希。请妥善保管复制的配置。更换令牌或权限时，先撤销旧授权，再重新授权。
 
-| 角色 | 权限 |
+| 角色 | 可授予的工具权限 |
 |---|---|
-| 只读 | 查看已授权的主机，以及范围内的远程文件、日志和备份。 |
-| 开发者 | 在只读权限之外，允许上传文件、预览部署和申请部署。 |
-| 运维人员 | 在开发者权限之外，允许申请回滚。 |
+| 只读 | 查询主机、仓库、备份、操作模板、任务和部署历史。 |
+| 开发者 | 只读权限，以及文件比对、Java 编译、部署、热重载和任务取消。 |
+| 运维人员 | 开发者权限，以及回滚、创建备份和 systemd 服务重启。 |
+
+角色决定可勾选的工具上限。`tools/list` 根据当前令牌的工具权限和访问范围返回可用工具及参数。仓库操作需要勾选仓库，远程操作需要配置远程根目录并勾选主机。获得接受 `fileIds` 的工具权限后即可上传文件。旧令牌保留原有授权，使用新增工具时请重新授权。
 
 使用 SSH 时，请先在桌面端核实并信任目标机和跳板机的主机密钥。使用 Relay 接入时，请同步升级远端 EasyDeploy Agent。旧版 Agent 无法验证路径，桌面 MCP 会拒绝相关文件操作。请限制其他账户对授权目录及其父目录的写权限，防止路径在校验后被替换。
 
@@ -233,6 +235,24 @@ curl --fail-with-body --cacert ./lan-ca.pem \
 }
 ```
 
+##### 操作模板和后台任务
+
+在 **MCP 服务 → 操作模板** 中设置名称和主机，再填写部署目录、健康检查 URL、systemd 单元或热重载脚本。留空的字段对应操作不可用。例如，可将 `staging-api` 的部署目录设为 `/srv/my-app`，服务设为 `my-app.service`。具有对应工具权限和主机访问权限的客户端可通过 `list_deploy_templates` 查看模板，并向 `deploy_template` 传入以下参数预演。
+
+```json
+{"template":"staging-api","fileIds":["<上传返回的 fileId>"],"dryRun":true}
+```
+
+调用 `list_repositories` 获取仓库 ID，再用 `list_commits` 获取完整提交 ID。将以下参数传给 `deploy_changes`，可预演向主机 7 部署该提交。预演会在本地准备产物，远端文件保持原样。
+
+```json
+{"repository":"<仓库 ID>","commit":"<完整提交 ID>","host":7,"remoteDir":"/srv/my-app","dryRun":true}
+```
+
+以上两个调用均返回 `taskId`。将 `{"taskId":"<任务 ID>"}` 传给 `get_task_status`，可查询进度和最终 `result`。`get_task_logs` 返回近期任务事件。部署工具默认预演。确认后用 `dryRun: false` 发起新的调用，等待桌面审批。批量部署会在写入前逐台取得审批，后续写入失败时可能返回部分成功的结果。
+
+编译、按提交部署、批量部署、按模板部署、热重载、重启和创建备份在后台执行，需要授予 `get_task_status`。`deploy_files` 和 `rollback` 默认同步返回结果，有此权限时也可传 `async: true`。可在**任务中心**查看近期工作并申请取消。任务会在安全节点停止，已经完成的写入会保留。可根据结果中的备份 ID 核查或回滚这些写入。服务运行期间保留有限数量的近期任务和日志。脱敏后的部署历史会持久保存，可用 `list_deployments` 和 `generate_deploy_report` 查询。MCP 客户端只能访问由自身授权生成的任务和报告。
+
 #### 独立服务（stdio）
 
 在本机运行独立 JAR。
@@ -251,6 +271,8 @@ claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
 
 #### 工具
 
+桌面服务提供 30 个工具。下列 7 个工具也支持 stdio。新增工作流工具以及相应的授权、审批和任务功能通过 Streamable HTTP 提供。
+
 | 工具 | 说明 |
 |---|---|
 | `list_servers` | 列出环境分组和服务器（密码脱敏） |
@@ -260,6 +282,24 @@ claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
 | `deploy_files` | 部署文件。默认 `dryRun=true` 只返回变更计划；显式传 `false` 时先自动备份再上传 |
 | `list_backups` | 查询备份记录 |
 | `rollback` | 按备份任务回滚 |
+
+##### 桌面服务新增工具
+
+| 工具 | 说明 |
+|---|---|
+| `list_repositories`、`list_commits`、`get_commit_changes` | 查看授权的本地 Git 仓库、近期提交和变更路径 |
+| `compile_files` | 申请编译 HEAD 中已提交的 Java 源码，返回暂存产物的文件 ID |
+| `compare_files`、`deploy_changes`、`deploy_batch` | 比对待部署文件、按提交增量部署，或将同一批文件部署到最多 16 台主机 |
+| `list_deploy_templates`、`deploy_template`、`hot_reload` | 查看操作模板、部署到固定目标，或部署 Java 类文件并调用预设脚本 |
+| `check_connection`、`get_server_status`、`search_logs` | 测试连接、读取 Linux 指标，以及在近期日志中按字面文本搜索 |
+| `health_check`、`get_service_status`、`restart_service` | 检查预设 HTTP 端点、查询 systemd 服务，或申请重启该服务 |
+| `create_backup`、`compare_backup` | 申请备份指定文件，或比对备份和远端当前文件 |
+| `get_task_status`、`get_task_logs`、`cancel_task` | 查询进度与结果、查看任务事件，或申请取消任务 |
+| `list_deployments`、`generate_deploy_report` | 查询已完成的部署历史或查看指定任务的摘要 |
+
+Git 工作流使用配置好的本地检出目录。提交选择范围为 HEAD 可达的最近 100 个提交。`deploy_changes` 支持最多 16 个新增或修改的普通文件，含删除的提交会被拒绝。服务会逐个比对产物和远端文件，跳过内容相同的文件。包含 Java 源码的提交即使预演也需要单独授予 `compile_files` 并在桌面批准编译。Java 编译使用桌面端 JDK、已有的本地类文件和依赖。构建脚本、依赖下载和注解处理均不执行。
+
+Linux 指标、systemd 和热重载需要 SSH。热重载脚本须使用以 `/retransform.sh` 结尾的可信绝对路径，且位于客户端可写范围之外。健康检查通过桌面端访问配置的 HTTP 或 HTTPS 地址，不跟随跳转。日志搜索仅扫描文件末尾的有限内容，可传入 `yyyy-MM-dd HH:mm:ss` 格式的本地时间进行筛选。
 
 安全设计：
 
@@ -283,7 +323,7 @@ claude mcp add easy-deploy -- java -jar /path/to/easy-deploy-mcp-0.1.jar
 - 否则，工作目录可写时使用工作目录（与旧版本一致，已有的 `setting.db` 不受影响）
 - 否则（例如在 macOS 访达中打开 `.app`），使用用户数据目录：macOS 为 `~/Library/Application Support/EasyDeploy`，Windows 为 `%APPDATA%\EasyDeploy`，Linux 为 `~/.local/share/EasyDeploy`
 
-桌面端和独立 MCP Server 使用同一套规则。要让两者共用一个 `setting.db`，请在同一个目录下启动，或为两者指定相同的 `-Deasy.deploy.home`。桌面 MCP 服务的监听设置、令牌哈希和审计记录保存在数据目录下的 `desktop-mcp.db` 中。
+桌面端和独立 MCP Server 使用同一套规则。要让两者共用一个 `setting.db`，请在同一个目录下启动，或为两者指定相同的 `-Deasy.deploy.home`。桌面 MCP 服务的监听设置、令牌哈希、客户端授权、操作模板、审计和部署历史保存在数据目录下的 `desktop-mcp.db` 中。
 
 ### 主要配置表
 

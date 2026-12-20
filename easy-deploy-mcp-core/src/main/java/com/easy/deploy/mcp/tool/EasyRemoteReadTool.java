@@ -63,6 +63,11 @@ public class EasyRemoteReadTool {
         this.auditService = auditService;
     }
 
+    /** Shared desktop transport, including jump hosts and relay configuration. */
+    public RemoteSessionFactory sessions() {
+        return channelFactory;
+    }
+
     @Tool(name = "list_remote_dir",
             description = "mcp.tool.listRemoteDir.description")
     public Map<String, Object> listRemoteDir(

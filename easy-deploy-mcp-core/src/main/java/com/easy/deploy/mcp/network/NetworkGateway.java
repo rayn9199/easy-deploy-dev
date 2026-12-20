@@ -24,16 +24,22 @@ import java.util.stream.Collectors;
 
 /** Network policy boundary. Never invoke a tool by reflection or re-resolve a checked host by name. */
 public final class NetworkGateway implements Gateway, AutoCloseable {
-    private final Access access;
-    private final Approver approver;
-    private final boolean local;
-    private final McpFiles files;
-    private final EasyMcpHostService hosts;
-    private final EasyRemoteReadTool reads;
-    private final EasyDeployTool deploys;
-    private final EasyBackupTool backups;
-    private final EasyMcpSecurityGuard guard;
+    final Access access;
+    final Approver approver;
+    final boolean local;
+    final McpFiles files;
+    final EasyMcpHostService hosts;
+    final EasyRemoteReadTool reads;
+    final EasyDeployTool deploys;
+    final EasyBackupTool backups;
+    final EasyMcpSecurityGuard guard;
+    final WorkflowTasks tasks;
+    final RepositoryTools repositories;
+    final OperationTools operations;
+    final ReleaseTools releases;
     private volatile boolean closed;
+
+    public WorkflowTasks tasks() { return tasks; }
 
     public NetworkGateway(Access access, Approver approver, boolean local, Path dataDir,
                           EasyMcpHostService hosts, EasyRemoteReadTool reads, EasyDeployTool deploys,
@@ -41,20 +47,25 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         this.access = access;
         this.approver = approver;
         this.local = local;
+        this.tasks = new WorkflowTasks(access, dataDir);
         this.files = new McpFiles(dataDir);
         this.hosts = hosts;
         this.reads = reads;
         this.deploys = deploys;
         this.backups = backups;
         this.guard = guard;
+        this.repositories = new RepositoryTools(this);
+        this.operations = new OperationTools(this);
+        this.releases = new ReleaseTools(this, repositories);
     }
 
     @Override public void close() {
         closed = true;
-        files.close();
+        try { tasks.close(); } finally { files.close(); }
     }
 
-    private void active(Client client) {
+    void active(Client client) {
+        WorkflowTasks.checkpoint();
         if (closed || client == null || !access.active(client) || Thread.currentThread().isInterrupted()) {
             throw new SecurityException("Client inactive");
         }
@@ -65,34 +76,80 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         return NetworkTools.allowed(client, local).stream().map(NetworkTools.Tool::schema).toList();
     }
 
-    private NetworkTools.Tool require(Client client, String name) {
+    NetworkTools.Tool require(Client client, String name) {
         active(client);
         return NetworkTools.allowed(client, local).stream().filter(t -> t.name().equals(name)).findFirst()
                 .orElseThrow(() -> new SecurityException("Tool unavailable"));
     }
 
     @Override public Map<String, Object> upload(Client client, String filename, InputStream body) throws Exception {
-        require(client, "deploy_files");
+        active(client);
+        if (NetworkTools.allowed(client, local).stream().noneMatch(t -> t.properties().containsKey("fileIds"))) {
+            throw new SecurityException("File upload unavailable");
+        }
         return files.upload(client, filename, body);
     }
 
     @Override public Object call(Client client, String name, Map<String, Object> args) throws Exception {
         NetworkTools.Tool tool = require(client, name);
-        if (!tool.properties().keySet().containsAll(args.keySet()) || !args.keySet().containsAll(tool.required())
-                || args.values().stream().anyMatch(Objects::isNull)) {
-            return error("Check required and allowed argument names");
+        if (!tool.valid(args)) return error("Check the argument names, types and limits in tools/list");
+        java.util.concurrent.Callable<Object> run = () -> {
+            active(client);
+            try {
+                return EasySshClient.withKnownHostsOnly(() -> execute(client, name, args));
+            } catch (InvalidInput e) {
+                return error(e.getMessage());
+            }
+        };
+        if (NetworkTools.ASYNC.contains(name) || Boolean.TRUE.equals(args.get("async"))) {
+            require(client, "get_task_status");
+            return tasks.submit(client, name, args, run);
         }
-        try {
-            return EasySshClient.withKnownHostsOnly(() -> execute(client, name, args));
-        } catch (InvalidInput e) {
-            return error(e.getMessage());
+        if (name.equals("deploy_files") || name.equals("rollback")) {
+            return tasks.track(client, name, args, run);
         }
+        return run.call();
     }
 
-    private Object execute(Client client, String name, Map<String, Object> args) throws Exception {
+    boolean authorized(Client client, HostServerConfig host) {
+        return client.hostIds().contains(host.getId()) && (client.environments().isEmpty()
+                || host.getEnv() != null && client.environments().contains(host.getEnv()));
+    }
+
+    List<Profile> profiles(Client client) {
+        active(client);
+        return access.profiles().stream().filter(p -> {
+            try {
+                var target = host(client, p.hostId());
+                if (!p.remoteDir().isBlank()) scoped(client, target, p.remoteDir(), false);
+                return true;
+            } catch (SecurityException denied) {
+                return false;
+            }
+        }).toList();
+    }
+
+    Profile profile(Client client, String name) {
+        return profiles(client).stream().filter(p -> p.name().equals(name)).findFirst()
+                .orElseThrow(() -> new SecurityException("Template unavailable"));
+    }
+
+    Object execute(Client client, String name, Map<String, Object> args) throws Exception {
         return switch (name) {
+            case "list_repositories", "list_commits", "get_commit_changes", "compile_files" ->
+                    repositories.call(client, name, args);
+            case "compare_files", "deploy_batch", "deploy_changes", "deploy_template", "hot_reload" ->
+                    releases.call(client, name, args);
+            case "check_connection", "get_server_status", "search_logs", "health_check", "get_service_status",
+                    "restart_service", "create_backup", "compare_backup" -> operations.call(client, name, args);
+            case "get_task_status", "get_task_logs", "cancel_task", "generate_deploy_report", "list_deployments" ->
+                    tasks.call(client, name, args);
+            case "list_deploy_templates" -> Map.of("success", true, "templates", profiles(client).stream()
+                    .map(p -> Map.of("name", p.name(), "hostId", p.hostId(), "remoteDir", p.remoteDir(),
+                            "healthCheck", !p.healthUrl().isBlank(), "service", !p.service().isBlank(),
+                            "hotReload", !p.hotReload().isBlank())).toList());
             case "list_servers" -> {
-                var servers = hosts.findAll().stream().filter(h -> client.hostIds().contains(h.getId()))
+                var servers = hosts.findAll().stream().filter(h -> authorized(client, h))
                         .map(h -> server(h, client)).toList();
                 yield Map.of("success", true, "servers", servers, "total", servers.size());
             }
@@ -118,7 +175,7 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         };
     }
 
-    private Map<String, Object> server(HostServerConfig host, Client client) {
+    Map<String, Object> server(HostServerConfig host, Client client) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", host.getId());
         item.put("displayName", host.getDisplayName());
@@ -129,10 +186,10 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         return item;
     }
 
-    private HostServerConfig host(Client client, Object key) {
+    HostServerConfig host(Client client, Object key) {
         boolean byId = key instanceof Integer || key instanceof Long;
         String value = byId ? key.toString() : string(key);
-        var matches = hosts.findAll().stream().filter(h -> client.hostIds().contains(h.getId()))
+        var matches = hosts.findAll().stream().filter(h -> authorized(client, h))
                 .filter(h -> byId ? value.equals(String.valueOf(h.getId()))
                         : value.equalsIgnoreCase(h.getDisplayName()) || value.equals(h.getIp())
                         || value.equals(h.getIp() + ":" + h.getPort())
@@ -142,16 +199,16 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
     }
 
     // Literal POSIX paths only. JSch interprets wildcards and backslash quoting even without a shell.
-    private String literal(String path) {
-        if (path == null || path.length() > 2048 || !path.startsWith("/") || path.contains("//")
-                || path.contains("..") || path.contains("/./") || path.endsWith("/.")
-                || !path.equals(path.strip()) || !path.matches("[/\\p{L}\\p{N}_.@+ =,:()-]+")) {
+    String literal(String path) {
+        // A dollar sign is allowed only in a nested Java class leaf.
+        if (path == null || path.length() > 2048 || !McpApi.literalPath(path.replace('$', '_'))
+                || path.contains("$") && !path.matches("[^$]*/[\\p{L}\\p{N}_]+(?:\\$[\\p{L}\\p{N}_]+)+\\.class")) {
             throw new SecurityException("Unsafe remote path");
         }
         return guard.normalizeRemotePath(path);
     }
 
-    private String scoped(Client client, HostServerConfig host, String path, boolean write) {
+    String scoped(Client client, HostServerConfig host, String path, boolean write) {
         String root = literal(client.remoteRoot());
         String value = literal(path);
         if (root.equals("/") || !(value.equals(root) || value.startsWith(root + "/"))) {
@@ -167,32 +224,43 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         return write ? guard.checkWritePathAllowed(value) : value;
     }
 
-    private record Target(int id, String name, String ip, String port, String user, String channel,
+    record Target(int id, String env, String name, String ip, String port, String user, String channel,
                           String jump, String jumpPort, String jumpUser, String relay, String agent, String backup) {
         Target(HostServerConfig h) {
-            this(h.getId(), h.getDisplayName(), h.getIp(), h.getPort(), h.getUsername(), h.getChannelType(),
+            this(h.getId(), h.getEnv(), h.getDisplayName(), h.getIp(), h.getPort(), h.getUsername(), h.getChannelType(),
                     h.getJumpHost(), h.getJumpPort(), h.getJumpUsername(), h.getAgentRelayUrl(), h.getAgentId(),
                     h.getBackupDir());
         }
     }
 
-    private void approve(Client client, String operation, HostServerConfig host, String details) {
+    void approve(Client client, String operation, HostServerConfig host, String details) {
         active(client);
         Target target = new Target(host);
-        String label = "#" + host.getId() + " " + hosts.describe(host) + " / " + host.getUsername()
+        String label = "[" + Objects.toString(host.getEnv(), "-") + "] #" + host.getId() + " " + hosts.describe(host) + " / " + host.getUsername()
                 + (host.isAgentChannel() ? " / Agent " + host.getAgentId() : "");
-        long start = System.nanoTime();
-        boolean ok = approver.approve(new Approval(client.name() + " [" + client.id() + "]", operation, label, details));
-        access.audit(client.id(), operation + ".approval", ok ? "approved" : "denied",
-                (System.nanoTime() - start) / 1_000_000);
-        if (!ok) throw new SecurityException("Desktop approval declined or timed out");
-        active(client);
+        approveClient(client, operation, label, details);
         if (!target.equals(new Target(host(client, target.id()))) || !target.equals(new Target(host))) {
             throw new SecurityException("Server changed during approval");
         }
     }
 
-    private Object deploy(Client client, HostServerConfig host, Map<String, Object> args) throws Exception {
+    void approveClient(Client client, String operation, String target, String details) {
+        active(client);
+        long start = System.nanoTime();
+        boolean ok;
+        tasks.waiting(true);
+        try {
+            ok = approver.approve(new Approval(client.name() + " [" + client.id() + "]", operation, target, details));
+        } finally {
+            tasks.waiting(false);
+        }
+        access.audit(client.id(), operation + ".approval", ok ? "approved" : "denied",
+                (System.nanoTime() - start) / 1_000_000);
+        active(client);
+        if (!ok) throw new SecurityException("Desktop approval declined or timed out");
+    }
+
+    Object deploy(Client client, HostServerConfig host, Map<String, Object> args) throws Exception {
         if (args.containsKey("localFiles") == args.containsKey("fileIds")
                 || !(args.getOrDefault("dryRun", true) instanceof Boolean dryRun)) {
             throw new InvalidInput("Specify one file source and a boolean dryRun");
@@ -210,12 +278,14 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
                 snapshot.verify();
             }
             active(client);
-            return deployment(deploys.deployScoped(host, snapshot.paths(), dir, dryRun));
+            var result = deployment(deploys.deployScoped(host, snapshot.paths(), dir, dryRun));
+            result.put("hostId", host.getId());
+            return result;
         }
     }
 
     // Keep staging paths, backup locations and raw backend exceptions off the wire.
-    private Map<String, Object> deployment(EasySyncDeployResult result) {
+    Map<String, Object> deployment(EasySyncDeployResult result) {
         Map<String, Object> output = new LinkedHashMap<>();
         output.put("success", result.isSuccess());
         output.put("dryRun", result.isDryRun());
@@ -233,7 +303,7 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         return output;
     }
 
-    private record Entry(String path, String backupPath, boolean isNew) {
+    record Entry(String path, String backupPath, boolean isNew) {
         EasyBackupFile file() {
             EasyBackupFile file = new EasyBackupFile(path, backupPath);
             file.setNew(isNew);
@@ -241,14 +311,14 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         }
     }
 
-    private record Task(String id, String time, HostServerConfig host, List<Entry> entries) {
+    record Task(String id, String time, HostServerConfig host, List<Entry> entries) {
         Map<String, Object> summary() {
             return Map.of("taskId", id, "backupTime", Objects.toString(time, ""), "hostId", host.getId(),
                     "files", entries.stream().map(e -> Map.of("sourcePath", e.path, "isNew", e.isNew)).toList());
         }
     }
 
-    private List<Task> visible(Client client) {
+    List<Task> visible(Client client) {
         List<HostServerConfig> all = hosts.findAll();
         List<Task> result = new ArrayList<>();
         for (EasyBackupTask task : backups.tasks()) {
@@ -258,7 +328,7 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
             if (owner == null || owner.getIp() == null || owner.getPort() == null || owner.getUsername() == null
                     || task.getBackupFileList() == null || task.getBackupFileList().isEmpty()) continue;
             var matches = all.stream().filter(owner::equals).toList();
-            if (matches.size() != 1 || !client.hostIds().contains(matches.getFirst().getId())) continue;
+            if (matches.size() != 1 || !authorized(client, matches.getFirst())) continue;
             HostServerConfig host = matches.getFirst();
             try {
                 String repository = literal(host.getBackupDir());
@@ -280,12 +350,12 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         return result;
     }
 
-    private Task task(Client client, String id) {
+    Task task(Client client, String id) {
         return visible(client).stream().filter(t -> id.equals(t.id)).findFirst()
                 .orElseThrow(() -> new SecurityException("Backup unavailable"));
     }
 
-    private Object rollback(Client client, Map<String, Object> args) {
+    Object rollback(Client client, Map<String, Object> args) {
         Task task = task(client, string(args.get("backupTaskId")));
         List<String> filter = strings(args.get("files"), 500);
         List<Entry> selected = task.entries.stream().filter(e -> filter.isEmpty() || filter.contains(e.path)).toList();
@@ -303,24 +373,24 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         }
         active(client);
         var result = backups.rollbackScoped(task.host, selected.stream().map(Entry::file).toList());
-        return Map.of("success", result.isSuccess(), "backupTaskId", task.id,
+        return Map.of("success", result.isSuccess(), "backupTaskId", task.id, "hostId", task.host.getId(),
                 "restoredFiles", result.getSuccessFiles(), "failedFiles", result.getFailedFiles());
     }
 
-    private static class InvalidInput extends IllegalArgumentException {
+    static class InvalidInput extends IllegalArgumentException {
         InvalidInput(String message) { super(message); }
     }
 
-    private static Map<String, Object> error(String message) {
+    static Map<String, Object> error(String message) {
         return Map.of("success", false, "error", message);
     }
 
-    private static String string(Object value) {
+    static String string(Object value) {
         if (value instanceof String s && !s.isBlank()) return s;
         throw new InvalidInput("Expected a non-empty string");
     }
 
-    private static List<String> strings(Object value, int max) {
+    static List<String> strings(Object value, int max) {
         if (value == null) return List.of();
         if (value instanceof List<?> list && !list.isEmpty() && list.size() <= max) {
             var values = list.stream().map(NetworkGateway::string).toList();
@@ -329,7 +399,7 @@ public final class NetworkGateway implements Gateway, AutoCloseable {
         throw new InvalidInput("Expected a non-empty array of distinct strings within the file limit");
     }
 
-    private static Integer limit(Object value, int max) {
+    static Integer limit(Object value, int max) {
         if (value == null) return null;
         if ((value instanceof Integer || value instanceof Long) && ((Number) value).longValue() >= 1
                 && ((Number) value).longValue() <= max) return ((Number) value).intValue();

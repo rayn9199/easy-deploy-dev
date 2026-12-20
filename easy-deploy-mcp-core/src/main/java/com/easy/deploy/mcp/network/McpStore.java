@@ -4,8 +4,11 @@ import com.easy.deploy.mcp.network.McpApi.Access;
 import com.easy.deploy.mcp.network.McpApi.Audit;
 import com.easy.deploy.mcp.network.McpApi.Client;
 import com.easy.deploy.mcp.network.McpApi.Issued;
+import com.easy.deploy.mcp.network.McpApi.Profile;
 import com.easy.deploy.mcp.network.McpApi.Role;
 import com.easy.deploy.mcp.network.McpApi.Settings;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.sqlite.SQLiteConfig;
 
 import java.io.IOException;
@@ -52,11 +55,21 @@ public final class McpStore implements Access {
     private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter
             .ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private record Grants(Set<String> permissions, Set<String> repositories, Set<String> environments) {}
+
     private final SecureRandom random = new SecureRandom();
     private final SQLiteConfig config = new SQLiteConfig();
     private final String jdbcUrl;
 
+    private final java.util.function.Supplier<List<String>> configuredRepositories;
+
     public McpStore(Path directory) {
+        this(directory, WorkflowCatalog::repositories);
+    }
+
+    McpStore(Path directory, java.util.function.Supplier<List<String>> configuredRepositories) {
+        this.configuredRepositories = configuredRepositories;
         try {
             Path database = Files.createDirectories(directory.toAbsolutePath().normalize())
                     .resolve("desktop-mcp.db");
@@ -87,7 +100,26 @@ public final class McpStore implements Access {
                             remote_root TEXT NOT NULL,
                             salt BLOB NOT NULL,
                             token_hash BLOB NOT NULL,
-                            last_seen INTEGER
+                            last_seen INTEGER,
+                            grants TEXT
+                        )
+                        """);
+                // Only rows from the legacy schema can have NULL grants. An explicit empty
+                // permission set must never fall back to the role defaults.
+                boolean legacy;
+                try (ResultSet columns = statement.executeQuery(
+                        "SELECT 1 FROM pragma_table_info('clients') WHERE name = 'grants'")) {
+                    legacy = !columns.next();
+                }
+                if (legacy) statement.executeUpdate("ALTER TABLE clients ADD COLUMN grants TEXT");
+                statement.executeUpdate("""
+                        CREATE TABLE IF NOT EXISTS profiles (
+                            name TEXT PRIMARY KEY,
+                            host_id INTEGER NOT NULL CHECK (host_id > 0),
+                            remote_dir TEXT NOT NULL,
+                            health_url TEXT NOT NULL,
+                            service TEXT NOT NULL,
+                            hot_reload TEXT NOT NULL
                         )
                         """);
                 statement.executeUpdate("""
@@ -201,6 +233,55 @@ public final class McpStore implements Access {
                 || (octets[0] == 192 && octets[1] == 168);
     }
 
+    @Override
+    public synchronized List<Profile> profiles() {
+        return withConnection(connection -> {
+            List<Profile> profiles = new ArrayList<>();
+            try (Statement statement = connection.createStatement();
+                 ResultSet rows = statement.executeQuery("SELECT * FROM profiles ORDER BY name")) {
+                while (rows.next()) {
+                    profiles.add(new Profile(rows.getString("name"), rows.getInt("host_id"),
+                            rows.getString("remote_dir"), rows.getString("health_url"),
+                            rows.getString("service"), rows.getString("hot_reload")));
+                }
+            }
+            return List.copyOf(profiles);
+        });
+    }
+
+    public synchronized void saveProfile(Profile profile) {
+        if (!profile.name().equals(redact(profile.name()))) {
+            throw new IllegalArgumentException("Profile names cannot contain tokens.");
+        }
+        withConnection(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO profiles(name, host_id, remote_dir, health_url, service, hot_reload)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(name) DO UPDATE SET host_id=excluded.host_id, remote_dir=excluded.remote_dir,
+                        health_url=excluded.health_url, service=excluded.service, hot_reload=excluded.hot_reload
+                    """)) {
+                statement.setString(1, profile.name());
+                statement.setInt(2, profile.hostId());
+                statement.setString(3, profile.remoteDir());
+                statement.setString(4, profile.healthUrl());
+                statement.setString(5, profile.service());
+                statement.setString(6, profile.hotReload());
+                statement.executeUpdate();
+            }
+            return null;
+        });
+    }
+
+    public synchronized void deleteProfile(String name) {
+        withConnection(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement("DELETE FROM profiles WHERE name = ?")) {
+                statement.setString(1, name);
+                statement.executeUpdate();
+            }
+            return null;
+        });
+    }
+
     public synchronized List<Client> clients() {
         return withConnection(connection -> {
             List<Client> clients = new ArrayList<>();
@@ -216,6 +297,13 @@ public final class McpStore implements Access {
 
     public synchronized Issued issue(String name, Role role, Set<Integer> hostIds,
                                      String localRoot, String remoteRoot) {
+        if (role == null) throw new IllegalArgumentException("Select a role.");
+        return issue(name, role, hostIds, localRoot, remoteRoot, WorkflowCatalog.legacy(role), Set.of(), Set.of());
+    }
+
+    public synchronized Issued issue(String name, Role role, Set<Integer> hostIds,
+                                     String localRoot, String remoteRoot, Set<String> permissions,
+                                     Set<String> repositories, Set<String> environments) {
         String clientName = Objects.toString(name, "").strip();
         if (clientName.isEmpty() || clientName.length() > NAME_LIMIT || CONTROL.matcher(clientName).find()
                 || !clientName.equals(redact(clientName))) {
@@ -224,8 +312,15 @@ public final class McpStore implements Access {
         if (role == null || hostIds == null || hostIds.stream().anyMatch(id -> id == null || id <= 0)) {
             throw new IllegalArgumentException("Select a valid role and explicit host IDs.");
         }
-        Client client = new Client(UUID.randomUUID().toString(), clientName, role, Set.copyOf(hostIds),
-                localRoot(localRoot), remoteRoot(remoteRoot));
+        if (permissions == null || repositories == null || environments == null) {
+            throw new IllegalArgumentException("Explicit client scopes are required.");
+        }
+        Set<String> roots = repositories.stream().map(McpStore::localRoot).collect(Collectors.toUnmodifiableSet());
+        if (!roots.isEmpty() && !configuredRepositories.get().containsAll(roots)) {
+            throw new IllegalArgumentException("Select configured repositories only.");
+        }
+        Client client = new Client(UUID.randomUUID().toString(), clientName, role, hostIds,
+                localRoot(localRoot), remoteRoot(remoteRoot), permissions, roots, environments);
         byte[] secret = new byte[SECRET_BYTES];
         byte[] salt = new byte[SECRET_BYTES];
         random.nextBytes(secret);
@@ -234,8 +329,8 @@ public final class McpStore implements Access {
         Arrays.fill(secret, (byte) 0);
         withConnection(connection -> {
             try (PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO clients(id, name, role, host_ids, local_root, remote_root, salt, token_hash)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO clients(id, name, role, host_ids, local_root, remote_root, salt, token_hash, grants)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """)) {
                 statement.setString(1, client.id());
                 statement.setString(2, client.name());
@@ -246,7 +341,11 @@ public final class McpStore implements Access {
                 statement.setString(6, client.remoteRoot());
                 statement.setBytes(7, salt);
                 statement.setBytes(8, hash(salt, token));
+                statement.setString(9, JSON.writeValueAsString(
+                        new Grants(client.permissions(), client.repositories(), client.environments())));
                 statement.executeUpdate();
+            } catch (JsonProcessingException e) {
+                throw new SQLException("Could not encode client grants.", e);
             }
             return null;
         });
@@ -351,8 +450,17 @@ public final class McpStore implements Access {
         String ids = row.getString("host_ids");
         Set<Integer> hostIds = ids.isEmpty() ? Set.of() :
                 Arrays.stream(ids.split(",")).map(Integer::valueOf).collect(Collectors.toUnmodifiableSet());
-        return new Client(row.getString("id"), row.getString("name"), Role.valueOf(row.getString("role")),
-                hostIds, row.getString("local_root"), row.getString("remote_root"));
+        Role role = Role.valueOf(row.getString("role"));
+        String encoded = row.getString("grants");
+        try {
+            Grants grants = encoded == null ? new Grants(WorkflowCatalog.legacy(role), Set.of(), Set.of())
+                    : JSON.readValue(encoded, Grants.class);
+            return new Client(row.getString("id"), row.getString("name"), role, hostIds,
+                    row.getString("local_root"), row.getString("remote_root"),
+                    grants.permissions(), grants.repositories(), grants.environments());
+        } catch (JsonProcessingException e) {
+            throw new SQLException("Could not read client grants.", e);
+        }
     }
 
     public synchronized String lastSeen(String id) {
@@ -421,11 +529,11 @@ public final class McpStore implements Access {
         return clean.length() <= AUDIT_TEXT_LIMIT ? clean : clean.substring(0, AUDIT_TEXT_LIMIT);
     }
 
-    private static String redact(String value) {
+    static String redact(String value) {
         return BEARER.matcher(TOKEN.matcher(value).replaceAll("[redacted]")).replaceAll("[redacted]");
     }
 
-    private <T> T withConnection(SqlOperation<T> operation) {
+    <T> T withConnection(SqlOperation<T> operation) {
         try (Connection connection = config.createConnection(jdbcUrl)) {
             return operation.apply(connection);
         } catch (SQLException e) {
@@ -434,7 +542,7 @@ public final class McpStore implements Access {
     }
 
     @FunctionalInterface
-    private interface SqlOperation<T> {
+    interface SqlOperation<T> {
         T apply(Connection connection) throws SQLException;
     }
 }

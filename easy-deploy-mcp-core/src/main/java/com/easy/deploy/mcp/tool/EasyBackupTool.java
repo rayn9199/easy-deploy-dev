@@ -60,6 +60,14 @@ public class EasyBackupTool {
         return backupManager.queryAllTaskInfo();
     }
 
+    public String createScopedTask(HostServerConfig host) {
+        return backupManager.createBackupTask(host.getIp(), host.getPort(), host.getUsername());
+    }
+
+    public void recordScopedCopy(String id, String source, String copy) {
+        backupManager.recordBackupFile(id, source, copy, false);
+    }
+
     public EasyBackupManager.RestoreResult rollbackScoped(HostServerConfig host, List<EasyBackupFile> files) {
         return backupManager.fileRestore(host, files, null, true);
     }
