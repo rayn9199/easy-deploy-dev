@@ -81,10 +81,11 @@ public final class McpDialog {
         history.setOnSelectionChanged(e -> {
             if (history.isSelected()) refreshAudit();
         });
-        tabs.getTabs().addAll(connection, clients, history);
+        Tab presets = tab("presets", EasyIcons.layers(), new McpPresets(stage, service).content());
+        tabs.getTabs().addAll(connection, clients, presets, new McpTaskCenter(stage, service).tab(), history);
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         VBox.setVgrow(tabs, Priority.ALWAYS);
-        install(stage, new VBox(summary, tabs), 780, 505);
+        install(stage, new VBox(summary, tabs), 880, 585);
         updateStatus();
         if (service.startupError() != null && !service.startupError().isBlank()) {
             notice.setText(text("error", service.startupError()));
@@ -247,7 +248,7 @@ public final class McpDialog {
             Platform.runLater(() -> {
                 try {
                     if (!decision.isDone() && owner.isShowing() && System.nanoTime() < deadline) {
-                        review(owner, request, decision, deadline);
+                        review(modalOwner(owner), request, decision, deadline);
                     }
                 } catch (RuntimeException ex) {
                     decision.complete(false);
@@ -267,6 +268,17 @@ public final class McpDialog {
         }
     }
 
+    // Returning focus to the main stage can hide its still-modal task center after approval.
+    private static Stage modalOwner(Stage root) {
+        for (var window : javafx.stage.Window.getWindows()) {
+            if (window instanceof Stage child && child.isShowing() && child.getOwner() == root
+                    && child.getModality() != Modality.NONE) {
+                return modalOwner(child);
+            }
+        }
+        return root;
+    }
+
     private static void review(Stage owner, Approval request, CompletableFuture<Boolean> decision, long deadline) {
         Stage prompt = new Stage();
         prompt.initOwner(owner);
@@ -274,11 +286,7 @@ public final class McpDialog {
         prompt.setTitle(text("review"));
         Label warning = label(text("reviewHint"), "text-warning");
         warning.setGraphic(EasyIcons.warning());
-        TextArea details = new TextArea(text("request", request.client(), request.operation(), request.target())
-                + "\n\n" + request.details());
-        details.setEditable(false);
-        details.setWrapText(true);
-        details.getStyleClass().add("mono");
+        ScrollPane details = McpReview.content(request);
         VBox.setVgrow(details, Priority.ALWAYS);
         Button reject = button("deny", prompt::close);
         reject.setDefaultButton(true);
@@ -302,7 +310,7 @@ public final class McpDialog {
         });
         VBox content = new VBox(14, warning, details, row(countdown, space(), reject, approve));
         content.getStyleClass().add("mcp-panel");
-        install(prompt, content, 700, 425);
+        install(prompt, content, 805, 515);
         if (decision.isDone() || System.nanoTime() >= deadline) return;
         decision.whenComplete((value, error) -> Platform.runLater(prompt::close));
         prompt.show();
@@ -375,7 +383,7 @@ public final class McpDialog {
         return scroll;
     }
 
-    private static Tab tab(String key, Node icon, Node content) {
+    static Tab tab(String key, Node icon, Node content) {
         Tab tab = new Tab(text(key), content);
         tab.setGraphic(icon);
         return tab;

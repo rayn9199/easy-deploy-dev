@@ -18,6 +18,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -43,11 +44,16 @@ public final class McpFiles implements AutoCloseable {
     private static final long MAX_BATCH_BYTES = 128L << 20;
     private static final long TTL = Duration.ofMinutes(30).toMillis();
     private static final Pattern NAME = Pattern.compile("[\\p{L}\\p{N}_][\\p{L}\\p{N}_.+ -]{0,179}");
+    private static final Pattern NESTED_CLASS = Pattern.compile("[\\p{L}\\p{N}_]+(?:\\$[\\p{L}\\p{N}_]+)+\\.class");
     private static final Pattern SENSITIVE = Pattern.compile(
             "(?:^|[._ -])(?:env|credentials?|secrets?|passwords?|passwd|shadow|tokens?|private[-_]?key|"
             + "authorized_keys|id_(?:rsa|dsa|ecdsa|ed25519)|pem|key|ppk|p12|pfx|jks|keystore|db|sqlite3?)(?:$|[._ -])");
 
-    private record FileCopy(Path path, long size, String sha256) {}
+    record FileCopy(Path path, long size, String sha256) {
+        boolean matches(InputStream input) throws IOException {
+            return equals(digest(input, OutputStream.nullOutputStream(), path, size));
+        }
+    }
     private record Upload(String owner, String filename, FileCopy copy, long expiresAt) {}
 
     private final Map<String, Upload> uploads = new HashMap<>();
@@ -127,6 +133,17 @@ public final class McpFiles implements AutoCloseable {
     }
 
     public Snapshot snapshot(Client client, List<String> localFiles, List<String> fileIds, boolean local) {
+        return snapshot(client, localFiles, fileIds, local, false);
+    }
+
+    // Different packages can contain the same class name. Keep each basename for deployScoped,
+    // using private numbered directories, never repository paths, for the local copies.
+    Snapshot snapshotArtifacts(Client client, List<String> fileIds) {
+        return snapshot(client, List.of(), fileIds, false, true);
+    }
+
+    private Snapshot snapshot(Client client, List<String> localFiles, List<String> fileIds,
+                              boolean local, boolean separateDirectories) {
         requireWriter(client);
         boolean fromDisk = localFiles != null && !localFiles.isEmpty();
         boolean fromUpload = fileIds != null && !fileIds.isEmpty();
@@ -153,11 +170,13 @@ public final class McpFiles implements AutoCloseable {
                 Path source = fromDisk ? localPath(client.localRoot(), item) : upload.copy().path();
                 String name = fromDisk ? source.getFileName().toString() : upload.filename();
                 checkName(name);
-                if (!names.add(name.toLowerCase(Locale.ROOT))) {
+                if (!separateDirectories && !names.add(name.toLowerCase(Locale.ROOT))) {
                     throw new IllegalArgumentException("Duplicate filename");
                 }
+                Path parent = separateDirectories
+                        ? Files.createDirectory(directory.resolve(Integer.toString(files.size()))) : directory;
                 try (InputStream input = open(source)) {
-                    FileCopy file = copy(input, directory.resolve(name), Math.min(remaining, MAX_FILE_BYTES));
+                    FileCopy file = copy(input, parent.resolve(name), Math.min(remaining, MAX_FILE_BYTES));
                     if (fromUpload && !file.sha256().equals(upload.copy().sha256())) {
                         throw new IllegalArgumentException("Uploaded file changed");
                     }
@@ -182,10 +201,21 @@ public final class McpFiles implements AutoCloseable {
         }
     }
 
-    private static void checkName(String name) {
-        if (name == null || !NAME.matcher(name).matches() || name.endsWith(".") || name.endsWith(" ")
-                || name.contains("..") || SENSITIVE.matcher(name.toLowerCase(Locale.ROOT)).find()) {
+    static void checkName(String name) {
+        if (name == null || name.length() > 180 || !(NAME.matcher(name).matches() || NESTED_CLASS.matcher(name).matches())
+                || name.endsWith(".") || name.endsWith(" ") || name.contains("..")
+                || SENSITIVE.matcher(name.replace('$', '_').toLowerCase(Locale.ROOT)).find()) {
             throw new IllegalArgumentException("Unsafe or sensitive filename");
+        }
+    }
+
+    synchronized void discard(Client client, Collection<String> ids) {
+        for (String id : ids) {
+            Upload entry = uploads.get(id);
+            if (entry != null && entry.owner().equals(client.id())) {
+                uploads.remove(id);
+                delete(entry.copy().path());
+            }
         }
     }
 
@@ -281,6 +311,8 @@ public final class McpFiles implements AutoCloseable {
             return files.stream().map(file -> file.path().toString()).toList();
         }
 
+        List<FileCopy> copies() { return files; }
+
         public String summary() {
             return files.stream().map(file -> file.path().getFileName() + " (" + file.size()
                     + " bytes) SHA-256 " + file.sha256()).collect(Collectors.joining("\n"));
@@ -290,7 +322,7 @@ public final class McpFiles implements AutoCloseable {
             if (released || owner.closed) throw new IllegalArgumentException("Deployment staging unavailable");
             for (FileCopy file : files) {
                 try (InputStream input = open(file.path())) {
-                    if (!file.equals(digest(input, OutputStream.nullOutputStream(), file.path(), file.size()))) {
+                    if (!file.matches(input)) {
                         throw new IllegalArgumentException("Deployment file changed");
                     }
                 } catch (IOException e) {
@@ -311,9 +343,9 @@ public final class McpFiles implements AutoCloseable {
     private void release(Path directory) {
         if (directory != null) {
             if (Files.isDirectory(directory, NOFOLLOW_LINKS)) {
-                try (DirectoryStream<Path> children = Files.newDirectoryStream(directory)) {
-                    children.forEach(McpFiles::delete);
-                } catch (IOException ignored) {
+                try (var children = Files.walk(directory, 2)) {
+                    children.sorted(java.util.Comparator.reverseOrder()).forEach(McpFiles::delete);
+                } catch (IOException | java.io.UncheckedIOException ignored) {
                     // Best-effort cleanup on shutdown or after a failed copy.
                 }
             }

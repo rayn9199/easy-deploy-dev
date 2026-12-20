@@ -3,6 +3,7 @@ package com.easy.deploy.ui.mcp;
 import com.easy.deploy.core.i18n.Messages;
 import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.mcp.network.McpApi.*;
+import com.easy.deploy.mcp.network.WorkflowCatalog;
 import com.easy.deploy.ui.component.common.*;
 import javafx.scene.Node;
 import javafx.scene.control.*;
@@ -41,7 +42,9 @@ final class McpClients {
         refresh.setOnAction(e -> refresh());
         Button revoke = button("revoke", this::revoke);
         revoke.disableProperty().bind(clients.getSelectionModel().selectedItemProperty().isNull());
-        HBox actions = row(label(text("authorized"), "section-header"), space(), refresh, revoke, add);
+        Button inspect = button("inspect", this::inspect);
+        inspect.disableProperty().bind(clients.getSelectionModel().selectedItemProperty().isNull());
+        HBox actions = row(label(text("authorized"), "section-header"), space(), refresh, inspect, revoke, add);
         column(clients, "client", 185, McpClients::identity);
         column(clients, "role", 115, client -> text(client.role().name()));
         column(clients, "hosts", 110, client -> client.hostIds().stream().sorted()
@@ -90,6 +93,66 @@ final class McpClients {
         }
     }
 
+    private void inspect() {
+        Client client = clients.getSelectionModel().getSelectedItem();
+        if (client == null) return;
+        Stage dialog = window(owner, "inspect");
+        GridPane grid = grid();
+        grid.getStyleClass().add("mcp-form");
+        grid.addRow(0, new Label(text("client")), label(identity(client), "mono"));
+        grid.addRow(1, new Label(text("role")), new Label(text(client.role().name())));
+        grid.addRow(2, new Label(text("hosts")), label(client.hostIds().stream().sorted()
+                .map(id -> "#" + id).collect(Collectors.joining(", ")), "mono"));
+        grid.addRow(3, new Label(text("environments")), label(client.environments().isEmpty()
+                ? text("allEnvs") : String.join(", ", new TreeSet<>(client.environments())), "mono"));
+        grid.addRow(4, new Label(text("remote")), label(root(client.remoteRoot()), "mono"));
+        grid.addRow(5, new Label(text("local")), label(root(client.localRoot()), "mono"));
+        grid.addRow(6, new Label(text("repositories")), label(root(String.join("\n", new TreeSet<>(client.repositories()))), "mono"));
+        grid.addRow(7, new Label(text("permissions")), label(String.join(", ", new TreeSet<>(client.permissions())), "mono"));
+        ScrollPane content = scroll(grid);
+        content.getStyleClass().add("mcp-panel");
+        install(dialog, content, 675, 410);
+        dialog.showAndWait();
+    }
+
+    static String hostLabel(HostServerConfig host) {
+        return "#" + host.getId() + "   " + Objects.toString(host.getDisplayName(), "")
+                + "   " + Objects.toString(host.getEnv(), "") + "   " + Objects.toString(host.getIp(), "");
+    }
+
+    private static CheckBox check(String name) {
+        CheckBox box = new CheckBox(name);
+        box.setMnemonicParsing(false);
+        box.setWrapText(true);
+        return box;
+    }
+
+    private static <T> Set<T> checked(Map<T, CheckBox> boxes) {
+        return boxes.entrySet().stream().filter(entry -> entry.getValue().isSelected())
+                .map(Map.Entry::getKey).collect(Collectors.toSet());
+    }
+
+    private static void tools(Role role, GridPane pane, Map<String, CheckBox> boxes) {
+        pane.getChildren().clear();
+        boxes.clear();
+        Set<String> defaults = WorkflowCatalog.legacy(role);
+        for (String permission : WorkflowCatalog.permissions(role)) {
+            CheckBox box = check(permission);
+            box.setSelected(defaults.contains(permission));
+            int index = boxes.size();
+            pane.add(box, index % 3, index / 3);
+            boxes.put(permission, box);
+        }
+        CheckBox status = boxes.get("get_task_status");
+        Runnable sync = () -> {
+            boolean required = checked(boxes).stream().anyMatch(WorkflowCatalog::requiresTaskStatus);
+            if (required) status.setSelected(true);
+            status.setDisable(required);
+        };
+        boxes.values().forEach(box -> box.setOnAction(event -> sync.run()));
+        sync.run();
+    }
+
     private void authorize() {
         Stage dialog = window(owner, "authorize");
         TextField name = new TextField();
@@ -130,45 +193,85 @@ final class McpClients {
         remote.textProperty().addListener((obs, old, value) -> permissions.run());
         permissions.run();
 
-        Set<Integer> selected = new TreeSet<>();
+        Map<Integer, CheckBox> hostBoxes = new LinkedHashMap<>();
+        Map<String, CheckBox> environments = new TreeMap<>();
+        List<HostServerConfig> servers = service.hosts();
         VBox choices = new VBox(8);
-        for (HostServerConfig host : service.hosts()) {
-            CheckBox box = new CheckBox("#" + host.getId() + "   " + Objects.toString(host.getDisplayName(), "")
-                    + "   " + Objects.toString(host.getEnv(), "") + "   " + Objects.toString(host.getIp(), ""));
-            box.setMnemonicParsing(false);
-            box.setWrapText(true);
-            box.setOnAction(event -> {
-                if (box.isSelected()) selected.add(host.getId());
-                else selected.remove(host.getId());
-            });
+        for (HostServerConfig server : servers) {
+            String env = server.getEnv();
+            if (env != null && !env.isBlank()) environments.computeIfAbsent(env, McpClients::check);
+            CheckBox box = check(hostLabel(server));
+            hostBoxes.put(server.getId(), box);
             choices.getChildren().add(box);
         }
-        boolean empty = choices.getChildren().isEmpty();
-        if (empty) choices.getChildren().add(label(text("noHosts"), "field-hint"));
+        FlowPane filters = new FlowPane(16, 8);
+        filters.getChildren().addAll(environments.values());
+        environments.values().forEach(box -> box.setOnAction(event -> {
+            Set<String> selected = checked(environments);
+            for (HostServerConfig server : servers) {
+                CheckBox host = hostBoxes.get(server.getId());
+                host.setDisable(!selected.isEmpty() && !selected.contains(server.getEnv()));
+                if (host.isDisabled()) host.setSelected(false);
+            }
+        }));
+        if (servers.isEmpty()) choices.getChildren().add(label(text("noHosts"), "field-hint"));
         ScrollPane hosts = scroll(choices);
         hosts.setPrefHeight(115);
         hosts.getStyleClass().add("mcp-hosts");
         GridPane fields = grid();
         fields.getStyleClass().add("mcp-form");
-        fields.addRow(0, new Label(text("client")), name);
-        fields.addRow(1, new Label(text("role")), row(role, roleHint));
+        if (!environments.isEmpty()) {
+            fields.addRow(0, new Label(text("environments")), filters);
+            fields.add(label(text("envHint"), "field-hint"), 1, 1);
+        }
         fields.addRow(2, new Label(text("hosts")), hosts);
         fields.addRow(3, new Label(text("remote")), remote);
         fields.add(label(text("remoteHint"), "field-hint"), 1, 4);
         fields.addRow(5, localLabel, localRoot);
         fields.add(sourceHint, 1, 6);
+
+        Map<String, CheckBox> repos = new LinkedHashMap<>();
+        VBox repoList = new VBox(12, label(text("repoHint"), "field-hint"));
+        for (String path : WorkflowCatalog.repositories()) {
+            CheckBox box = check(path);
+            repos.put(path, box);
+            repoList.getChildren().add(box);
+        }
+        if (repos.isEmpty()) repoList.getChildren().add(label(text("noRepos"), "field-hint"));
+        Map<String, CheckBox> toolBoxes = new LinkedHashMap<>();
+        GridPane toolList = grid();
+        toolList.getColumnConstraints().clear();
+        for (int i = 0; i < 3; i++) {
+            ColumnConstraints col = new ColumnConstraints();
+            col.setPercentWidth(100.0 / 3);
+            toolList.getColumnConstraints().add(col);
+        }
+        tools(role.getValue(), toolList, toolBoxes);
+        role.valueProperty().addListener((obs, old, value) -> tools(value, toolList, toolBoxes));
+        TabPane scopes = new TabPane(tab("hosts", EasyIcons.server(), scroll(fields)),
+                tab("repositories", EasyIcons.branch(), scroll(repoList)),
+                tab("permissions", EasyIcons.key(), scroll(new VBox(14, label(text("toolHint"), "field-hint"), toolList))));
+        scopes.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        VBox.setVgrow(scopes, Priority.ALWAYS);
+        GridPane identity = grid();
+        identity.addRow(0, new Label(text("client")), name);
+        identity.addRow(1, new Label(text("role")), row(role, roleHint));
         Label error = label("", "text-error");
         error.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(error, Priority.ALWAYS);
         Button issue = button("issue", () -> {
-            if (name.getText().isBlank() || selected.isEmpty()) {
+            Set<Integer> selected = checked(hostBoxes);
+            Set<String> repositories = checked(repos);
+            Set<String> tools = checked(toolBoxes);
+            if (name.getText().isBlank() || (selected.isEmpty() && repositories.isEmpty()) || tools.isEmpty()) {
                 error.setText(text("missingScope"));
                 return;
             }
             Issued issued;
             try {
                 issued = service.store().issue(name.getText().strip(), role.getValue(), selected,
-                        localRoot.isDisabled() ? "" : local.getText().strip(), remote.getText().strip());
+                        localRoot.isDisabled() ? "" : local.getText().strip(), remote.getText().strip(),
+                        tools, repositories, checked(environments));
             } catch (RuntimeException ex) {
                 error.setText(text("error", ex.getMessage()));
                 return;
@@ -181,16 +284,14 @@ final class McpClients {
                 EasyToast.error(owner, text("credentialsFailed", identity(issued.client())));
             }
         });
-        issue.setDisable(empty);
+        issue.setDisable(servers.isEmpty() && repos.isEmpty());
         issue.getStyleClass().add("primary");
         Button cancel = new Button(Messages.get("common.cancel"));
         cancel.setCancelButton(true);
         cancel.setOnAction(event -> dialog.close());
-        ScrollPane scroll = scroll(fields);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
-        VBox content = new VBox(14, scroll, row(error, cancel, issue));
+        VBox content = new VBox(14, identity, scopes, row(error, cancel, issue));
         content.getStyleClass().add("mcp-panel");
-        install(dialog, content, 705, 495);
+        install(dialog, content, 815, 610);
         dialog.showAndWait();
     }
 

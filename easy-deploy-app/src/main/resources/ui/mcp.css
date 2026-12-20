@@ -20,7 +20,7 @@
 }
 .mcp .mcp-form { -fx-padding: 3 5 6 3; }
 .mcp .mcp-form .radio-button { -fx-padding: 4 12 4 0; }
-.mcp .mcp-panel { -fx-padding: 20 24; }
+.mcp.mcp-panel, .mcp .mcp-panel { -fx-padding: 20 24; }
 .mcp .mcp-note {
     -fx-background-color: -ed-accent-selected;
     -fx-text-fill: -ed-info;

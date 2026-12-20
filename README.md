@@ -169,14 +169,16 @@ This layout fits a deployment where the server's project root is an exploded `WE
 ### Desktop service (Streamable HTTP)
 
 1. Open **Settings → MCP service** or click **MCP** in the toolbar. The service starts disabled. Choose **This computer only** and click **Start service** to listen at `http://127.0.0.1:17890/mcp` by default. Loopback can optionally start with EasyDeploy. Closing EasyDeploy stops the listener.
-2. Under **Clients**, authorize each application separately. Choose a role and the specific hosts it can access. Set an absolute remote root for reads, deploys and backups within that directory. Leaving the remote root blank allows server discovery only.
+2. Under **Clients**, authorize each application separately. Choose a role, then select the **Tools**, hosts, optional environments and trusted **Git repositories** the client needs. Set an absolute remote root to enable remote operations within that scope. An empty environment selection allows any environment on the selected hosts.
 3. Copy the client JSON when issuing the token and use it in a Streamable HTTP client that supports custom headers. The endpoint expects `Authorization: Bearer <token>`. The token is shown once and stored as a hash. Keep the copied configuration private. To replace a token or change permissions, revoke it and authorize a new client.
 
-| Role | Access |
+| Role | Tools it can be granted |
 |---|---|
-| Read only | List authorized servers, read remote files and logs, and list backups within scope. |
-| Developer | Read access plus uploads, deployment previews, and deployment approval requests. |
-| Operator | Developer access plus rollback approval requests. |
+| Read only | Server, repository, backup, preset, task and deployment history queries. |
+| Developer | Read-only tools plus file comparison, Java compilation, deployment, hot reload and task cancellation. |
+| Operator | Developer tools plus rollback, backup creation and systemd restart. |
+
+The role limits which tools can be granted. `tools/list` shows the schemas available to the current token after applying its scope and tool grants. Repository operations require selected checkouts. Remote operations require a remote root and selected hosts. Tools that accept `fileIds` also grant access to uploads. Existing tokens retain their original grants. Issue a new authorization to use the additional tools.
 
 For a client with an `mcpServers` configuration, paste the JSON from EasyDeploy. The default loopback entry looks like this:
 
@@ -229,6 +231,24 @@ A call with `dryRun: false` opens a desktop approval dialog with the target and 
 
 To roll back, an Operator uses `list_backups` and calls `rollback` with the `backupTaskId` and optional exact file paths in `files`. Every rollback needs desktop approval. Check recent requests and approval decisions in **MCP service → Audit log**.
 
+#### Presets and background tasks
+
+In **MCP service → Presets**, choose a name and host and configure the deployment directory, health URL, systemd unit or reload script. Blank fields disable the corresponding operations. For example, a preset named `staging-api` can fix the destination at `/srv/my-app` and the service at `my-app.service`. Clients with the required tool and host scope can discover it through `list_deploy_templates`. Use these arguments to preview `deploy_template`.
+
+```json
+{"template":"staging-api","fileIds":["<fileId from upload>"],"dryRun":true}
+```
+
+Use `list_repositories` to discover the opaque repository ID and `list_commits` for the full commit ID. To prepare a commit for host 7, pass the following arguments to `deploy_changes`. The preview prepares artifacts locally and leaves the remote files untouched.
+
+```json
+{"repository":"<repository ID>","commit":"<full commit ID>","host":7,"remoteDir":"/srv/my-app","dryRun":true}
+```
+
+Both calls return a `taskId`. Pass `{"taskId":"<task ID>"}` to `get_task_status` to see progress and the final `result`. `get_task_logs` shows recent events. Deployment tools default to previews. Submit a separate call with `dryRun: false` when ready for desktop approval. Batch deployment gathers approval for each host before writing and can return partial results if a later write fails.
+
+Compilation, commit deployments, batch deployments, preset deployments, hot reload, restart and backup creation run in the background and require the `get_task_status` grant. `deploy_files` and `rollback` still return their results synchronously by default and support `async: true` with that grant. **Task center** shows recent work and can request cancellation. Cancellation stops at a safe point and leaves completed writes in place. Use backup IDs from the result to review or roll back those writes. The listener retains a bounded set of recent tasks and logs until it stops. Sanitized deployment history persists for `list_deployments` and `generate_deploy_report`. MCP clients can access only tasks and reports from their own authorization.
+
 ### Standalone server (stdio)
 
 Run the standalone JAR locally:
@@ -249,6 +269,8 @@ The stdio process has access to the local EasyDeploy configuration and local dep
 
 ### Tools
 
+The desktop service offers 30 tools. These seven also work over stdio. The additional workflow tools and their approval and task features use Streamable HTTP.
+
 | Tool | What it does |
 |---|---|
 | `list_servers` | List environment groups and servers. Passwords are masked. |
@@ -258,6 +280,24 @@ The stdio process has access to the local EasyDeploy configuration and local dep
 | `deploy_files` | Deploy files. By default (`dryRun=true`) it only returns the plan. With `dryRun=false` it backs up first, then uploads. |
 | `list_backups` | List backup records. |
 | `rollback` | Roll back a backup task. Optional `files` parameter rolls back only the given files; files the deployment newly added are deleted on rollback. |
+
+#### Additional desktop tools
+
+| Tools | What they do |
+|---|---|
+| `list_repositories`, `list_commits`, `get_commit_changes` | Browse granted Git checkouts, recent commits and changed paths. |
+| `compile_files` | Request approval to compile committed Java sources at HEAD and return staged artifact IDs. |
+| `compare_files`, `deploy_changes`, `deploy_batch` | Compare staged files with the destination, deploy changed artifacts from a commit, or deploy the same files to up to 16 hosts. |
+| `list_deploy_templates`, `deploy_template`, `hot_reload` | Discover presets, deploy to a fixed target, or deploy Java class files and run the preset reload script. |
+| `check_connection`, `get_server_status`, `search_logs` | Test host access, read Linux metrics, and search recent log lines for literal text. |
+| `health_check`, `get_service_status`, `restart_service` | Check a preset HTTP endpoint, query a systemd unit, or request approval to restart it. |
+| `create_backup`, `compare_backup` | Request approval to back up specific files, or compare a backup with current remote files. |
+| `get_task_status`, `get_task_logs`, `cancel_task` | Poll progress and results, read task events, or request cancellation. |
+| `list_deployments`, `generate_deploy_report` | Read completed deployment history or retrieve the summary for a specific task. |
+
+Git workflows use configured local checkouts. Commit selection is limited to the latest 100 commits reachable from HEAD. `deploy_changes` accepts up to 16 added or modified regular files and rejects commits with deletions. It compares each artifact with the remote file and skips identical content. Java compilation uses a desktop JDK and existing local class files and dependencies. Build scripts, dependency downloads and annotation processing are disabled. Compiling Java sources in a commit requires the `compile_files` grant and desktop approval, including during previews.
+
+Linux metrics, systemd and hot reload require SSH. Hot reload requires a trusted absolute path ending in `/retransform.sh` outside client-writable directories. Use a health URL the desktop can reach over HTTP or HTTPS. The health check does not follow redirects. Log search reads a bounded tail and accepts optional local timestamps in `yyyy-MM-dd HH:mm:ss` format.
 
 ### Safety design
 
@@ -279,7 +319,7 @@ EasyDeploy keeps its settings in a local SQLite database, `setting.db`.
 - Otherwise the working directory, if it can be written to. This is how earlier versions worked, so an existing `setting.db` keeps working.
 - Otherwise, for example when you start the macOS `.app` from Finder, the user data directory: `~/Library/Application Support/EasyDeploy` on macOS, `%APPDATA%\EasyDeploy` on Windows, `~/.local/share/EasyDeploy` on Linux.
 
-The desktop app and the standalone MCP server follow the same rule. To make them share one `setting.db`, start both from the same directory, or give both the same `-Deasy.deploy.home`. The desktop MCP service keeps its listener settings, client token hashes and audit history in `desktop-mcp.db` in the app's data directory.
+The desktop app and the standalone MCP server follow the same rule. To make them share one `setting.db`, start both from the same directory, or give both the same `-Deasy.deploy.home`. The desktop MCP service keeps its listener settings, client token hashes and grants, presets, audit history and deployment history in `desktop-mcp.db` in the app's data directory.
 
 | Table | Content |
 |---|---|
