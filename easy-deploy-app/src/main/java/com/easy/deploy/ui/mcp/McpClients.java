@@ -5,6 +5,7 @@ import com.easy.deploy.core.reader.beans.config.HostServerConfig;
 import com.easy.deploy.mcp.network.McpApi.*;
 import com.easy.deploy.mcp.network.WorkflowCatalog;
 import com.easy.deploy.ui.component.common.*;
+import javafx.concurrent.Task;
 import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
@@ -32,7 +33,7 @@ final class McpClients {
     Node content() {
         Button add = button("authorize", () -> {
             try {
-                authorize();
+                authorize(WorkflowCatalog.repositories());
             } catch (RuntimeException ex) {
                 EasyToast.error(owner, text("error", ex.getMessage()));
             }
@@ -153,7 +154,7 @@ final class McpClients {
         sync.run();
     }
 
-    private void authorize() {
+    void authorize(List<String> availableRepositories) {
         Stage dialog = window(owner, "authorize");
         TextField name = new TextField();
         name.setPromptText(text("nameHint"));
@@ -232,7 +233,7 @@ final class McpClients {
 
         Map<String, CheckBox> repos = new LinkedHashMap<>();
         VBox repoList = new VBox(12, label(text("repoHint"), "field-hint"));
-        for (String path : WorkflowCatalog.repositories()) {
+        for (String path : availableRepositories) {
             CheckBox box = check(path);
             repos.put(path, box);
             repoList.getChildren().add(box);
@@ -259,7 +260,10 @@ final class McpClients {
         Label error = label("", "text-error");
         error.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(error, Priority.ALWAYS);
-        Button issue = button("issue", () -> {
+        VBox content = new VBox(14);
+        Button issue = new Button(text("issue"));
+        issue.setMinWidth(Region.USE_PREF_SIZE);
+        issue.setOnAction(event -> {
             Set<Integer> selected = checked(hostBoxes);
             Set<String> repositories = checked(repos);
             Set<String> tools = checked(toolBoxes);
@@ -267,39 +271,69 @@ final class McpClients {
                 error.setText(text("missingScope"));
                 return;
             }
-            Issued issued;
-            try {
-                issued = service.store().issue(name.getText().strip(), role.getValue(), selected,
-                        localRoot.isDisabled() ? "" : local.getText().strip(), remote.getText().strip(),
-                        tools, repositories, checked(environments));
-            } catch (RuntimeException ex) {
-                error.setText(text("error", ex.getMessage()));
-                return;
-            }
-            dialog.close();
-            refresh();
-            try {
-                credentials(issued);
-            } catch (RuntimeException ex) {
-                EasyToast.error(owner, text("credentialsFailed", identity(issued.client())));
-            }
+            String clientName = name.getText().strip();
+            Role selectedRole = role.getValue();
+            String localPath = localRoot.isDisabled() ? "" : local.getText().strip();
+            String remotePath = remote.getText().strip();
+            Set<String> envs = checked(environments);
+            // Capture all JavaFX values before path checks, token generation and SQLite work.
+            var task = new Task<Issued>() {
+                private String config;
+
+                @Override protected Issued call() {
+                    Issued issued = service.store().issue(clientName, selectedRole, selected,
+                            localPath, remotePath, tools, repositories, envs);
+                    try {
+                        config = service.config(issued.client(), issued.token());
+                        return issued;
+                    } catch (RuntimeException failure) {
+                        service.store().revoke(issued.client().id());
+                        throw failure;
+                    }
+                }
+            };
+            task.setOnFailed(failed -> {
+                content.setDisable(false);
+                issue.setText(text("issue"));
+                error.setText(text("error", task.getException().getMessage()));
+            });
+            task.setOnSucceeded(completed -> {
+                Issued issued = task.getValue();
+                if (!dialog.isShowing()) {
+                    Thread.ofPlatform().daemon().start(() -> service.store().revoke(issued.client().id()));
+                    return;
+                }
+                content.setDisable(false);
+                try {
+                    credentials(dialog, content, issued, task.config);
+                } catch (RuntimeException failure) {
+                    dialog.close();
+                    EasyToast.error(owner, text("credentialsFailed", identity(issued.client())));
+                }
+                lastSeen.put(issued.client().id(), text("never"));
+                clients.getItems().add(0, issued.client());
+                clients.sort();
+            });
+            error.setText("");
+            content.setDisable(true);
+            issue.setText(text("issuing"));
+            Thread.ofPlatform().daemon().name("mcp-issue-token").start(task);
         });
         issue.setDisable(servers.isEmpty() && repos.isEmpty());
         issue.getStyleClass().add("primary");
         Button cancel = new Button(Messages.get("common.cancel"));
         cancel.setCancelButton(true);
         cancel.setOnAction(event -> dialog.close());
-        VBox content = new VBox(14, identity, scopes, row(error, cancel, issue));
+        content.getChildren().setAll(identity, scopes, row(error, cancel, issue));
         content.getStyleClass().add("mcp-panel");
         install(dialog, content, 815, 610);
-        dialog.showAndWait();
+        dialog.show();
     }
 
-    private void credentials(Issued issued) {
-        Stage dialog = window(owner, "credentials");
+    // Reuse the modal stage so that focus never passes through the disabled owner.
+    private void credentials(Stage dialog, VBox content, Issued issued, String config) {
         Label warning = label(text("once", identity(issued.client())), "text-warning");
         warning.setGraphic(EasyIcons.warning());
-        String config = service.config(issued.client(), issued.token());
         TextArea json = new TextArea(config);
         json.setEditable(false);
         json.setWrapText(true);
@@ -311,10 +345,14 @@ final class McpClients {
         Button done = new Button(Messages.get("common.close"));
         done.setOnAction(event -> dialog.close());
         done.getStyleClass().add("primary");
-        VBox content = new VBox(14, warning, label(text("config"), "section-header"),
+        done.setCancelButton(true);
+        dialog.setTitle(text("credentials"));
+        content.getChildren().setAll(warning, label(text("config"), "section-header"),
                 json, row(token, copyJson, space(), done));
-        content.getStyleClass().add("mcp-panel");
-        install(dialog, content, 655, 330);
-        dialog.showAndWait();
+        dialog.setOnHidden(event -> {
+            json.clear();
+            content.getChildren().clear();
+        });
+        copyJson.requestFocus();
     }
 }

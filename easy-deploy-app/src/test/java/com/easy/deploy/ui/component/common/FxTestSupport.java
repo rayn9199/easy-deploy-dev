@@ -8,10 +8,10 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-final class FxTestSupport {
+public final class FxTestSupport {
     private FxTestSupport() {}
 
-    static void run(Runnable assertions) throws Exception {
+    public static void run(Runnable assertions) throws Exception {
         assumeTrue(System.getenv("DISPLAY") != null || !GraphicsEnvironment.isHeadless(), "JavaFX needs a display or Xvfb");
         FutureTask<Void> check = new FutureTask<>(assertions, null);
         try {
