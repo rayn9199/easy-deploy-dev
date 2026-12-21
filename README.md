@@ -169,8 +169,10 @@ This layout fits a deployment where the server's project root is an exploded `WE
 ### Desktop service (Streamable HTTP)
 
 1. Open **Settings → MCP service** or click **MCP** in the toolbar. The service starts disabled. Choose **This computer only** and click **Start service** to listen at `http://127.0.0.1:17890/mcp` by default. Loopback can optionally start with EasyDeploy. Closing EasyDeploy stops the listener.
-2. Under **Clients**, authorize each application separately. Choose a role, then select the **Tools**, hosts, optional environments and trusted **Git repositories** the client needs. Set an absolute remote root to enable remote operations within that scope. An empty environment selection allows any environment on the selected hosts.
-3. Copy the client JSON when issuing the token and use it in a Streamable HTTP client that supports custom headers. The endpoint expects `Authorization: Bearer <token>`. The token is shown once and stored as a hash. Keep the copied configuration private. To replace a token or change permissions, revoke it and authorize a new client.
+2. Under **Access management**, authorize each application separately. Choose a role, then select the **Tools**, hosts, optional environments and trusted **Git repositories** the client needs. Set an absolute remote root to enable remote operations within that scope. An empty environment selection allows any environment on the selected hosts.
+3. Copy the client JSON when issuing the token and use it in a Streamable HTTP client that supports custom headers. The endpoint expects `Authorization: Bearer <token>`. Keep the copied configuration private.
+4. Select a grant and choose **View token** to copy the token or configuration again. Tokens are encrypted with the machine key and verified by hash. Older grants only have a hash until the original token authenticates successfully once. If the token is lost and unavailable, revoke it and issue another. Protect the desktop account, database and `.easy-deploy.key`. Anyone with desktop access can view tokens.
+5. Choose **Edit access** to change the role, tools and scope. Changes apply to the next request with the same token. **Select all** grants all tools for the current role. **Clear all** and save to disable every tool while retaining authentication. Revoke the grant to invalidate the token.
 
 | Role | Tools it can be granted |
 |---|---|
@@ -178,7 +180,7 @@ This layout fits a deployment where the server's project root is an exploded `WE
 | Developer | Read-only tools plus file comparison, Java compilation, deployment, hot reload and task cancellation. |
 | Operator | Developer tools plus rollback, backup creation and systemd restart. |
 
-The role limits which tools can be granted. `tools/list` shows the schemas available to the current token after applying its scope and tool grants. Repository operations require selected checkouts. Remote operations require a remote root and selected hosts. Tools that accept `fileIds` also grant access to uploads. Existing tokens retain their original grants. Issue a new authorization to use the additional tools.
+The role limits which tools can be granted. `tools/list` shows the schemas available to the current token after applying its scope and tool grants. Repository operations require selected checkouts. Remote operations require a remote root and selected hosts. Tools that accept `fileIds` also grant access to uploads. Existing tokens retain their original grants. Use **Edit access** to grant additional tools.
 
 For a client with an `mcpServers` configuration, paste the JSON from EasyDeploy. The default loopback entry looks like this:
 
@@ -319,7 +321,7 @@ EasyDeploy keeps its settings in a local SQLite database, `setting.db`.
 - Otherwise the working directory, if it can be written to. This is how earlier versions worked, so an existing `setting.db` keeps working.
 - Otherwise, for example when you start the macOS `.app` from Finder, the user data directory: `~/Library/Application Support/EasyDeploy` on macOS, `%APPDATA%\EasyDeploy` on Windows, `~/.local/share/EasyDeploy` on Linux.
 
-The desktop app and the standalone MCP server follow the same rule. To make them share one `setting.db`, start both from the same directory, or give both the same `-Deasy.deploy.home`. The desktop MCP service keeps its listener settings, client token hashes and grants, presets, audit history and deployment history in `desktop-mcp.db` in the app's data directory.
+The desktop app and the standalone MCP server follow the same rule. To make them share one `setting.db`, start both from the same directory, or give both the same `-Deasy.deploy.home`. The desktop MCP service keeps its listener settings, encrypted tokens, token hashes, grants, presets, audit history and deployment history in `desktop-mcp.db` in the app's data directory.
 
 | Table | Content |
 |---|---|
