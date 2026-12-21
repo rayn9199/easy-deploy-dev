@@ -75,6 +75,12 @@ class DesktopMcpServiceTest {
                 service.autoStart();
                 assertTrue(service.running(), service.startupError());
                 assertEquals(200, http.send(call, HttpResponse.BodyHandlers.ofString()).statusCode());
+                var updated = service.store().update(issued.client(), "demo", Role.READ_ONLY, Set.of(2), "",
+                        "/app", Set.of("list_servers"), Set.of(), Set.of());
+                var changed = http.send(call, HttpResponse.BodyHandlers.ofString()).body();
+                assertTrue(changed.contains("restricted-app") && !changed.contains("visible-app"));
+                service.store().update(updated, "demo", Role.READ_ONLY, Set.of(2), "", "/app", Set.of(), Set.of(), Set.of());
+                assertTrue(http.send(call, HttpResponse.BodyHandlers.ofString()).body().contains("Unknown or unavailable tool"));
                 service.store().revoke(issued.client().id());
                 assertEquals(401, http.send(call, HttpResponse.BodyHandlers.ofString()).statusCode());
             }

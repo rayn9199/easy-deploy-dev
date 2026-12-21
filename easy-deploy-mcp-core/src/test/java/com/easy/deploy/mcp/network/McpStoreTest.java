@@ -92,6 +92,7 @@ class McpStoreTest {
         original.withConnection(connection -> {
             try (var statement = connection.createStatement()) {
                 statement.executeUpdate("ALTER TABLE clients DROP COLUMN grants");
+                statement.executeUpdate("ALTER TABLE clients DROP COLUMN token_cipher");
             }
             return null;
         });
@@ -100,7 +101,11 @@ class McpStoreTest {
         var expected = new HashSet<>(Set.of("list_servers", "list_remote_dir", "read_remote_file",
                 "tail_log", "list_backups"));
         for (Issued token : tokens) {
+            assertTrue(migrated.reveal(token.client()).isEmpty());
+            assertNull(migrated.authenticate(token.token().substring(0, token.token().length()-1) + "!"));
+            assertTrue(migrated.reveal(token.client()).isEmpty());
             Client client = migrated.authenticate(token.token());
+            assertEquals(token, new McpStore(directory).reveal(client).orElseThrow());
             assertEquals(token.client(), client);
             assertEquals(new Client(client.id(), client.name(), client.role(), Set.of(7), "", "/srv"), client);
             if (client.role() == Role.DEVELOPER) expected.add("deploy_files");
@@ -225,5 +230,26 @@ class McpStoreTest {
         assertEquals("[redacted]", latest.result());
         assertEquals(501, latest.durationMs());
         assertEquals(1, history.getLast().durationMs());
+    }
+
+    @Test void editingPreservesTheTokenAndInvalidatesOldPermissions() {
+        McpStore store = new McpStore(directory);
+        Issued initial = store.issue("Test", Role.OPERATOR, Set.of(1), "", "/app");
+        assertEquals(initial, store.reveal(initial.client()).orElseThrow());
+        Client limited = store.update(initial.client(), "QA", Role.READ_ONLY, Set.of(2), "", "/srv",
+                Set.of("list_servers"), Set.of(), Set.of("test"));
+        assertFalse(store.active(initial.client()));
+        assertEquals(limited, store.authenticate(initial.token()));
+        assertThrows(IllegalStateException.class, () -> store.reveal(initial.client()));
+        assertEquals(initial.token(), new McpStore(directory).reveal(limited).orElseThrow().token());
+        assertThrows(IllegalArgumentException.class, () -> store.update(limited, "QA", Role.READ_ONLY, Set.of(2),
+                "", "/srv", Set.of("rollback"), Set.of(), Set.of()));
+        Client empty = store.update(limited, "QA", Role.READ_ONLY, Set.of(2), "", "/srv",
+                Set.of(), Set.of(), Set.of());
+        assertTrue(NetworkTools.allowed(store.authenticate(initial.token()), true).isEmpty());
+        assertEquals(initial.token(), store.reveal(empty).orElseThrow().token());
+        store.revoke(empty.id());
+        assertThrows(IllegalStateException.class, () -> store.reveal(empty));
+        assertNull(store.authenticate(initial.token()));
     }
 }

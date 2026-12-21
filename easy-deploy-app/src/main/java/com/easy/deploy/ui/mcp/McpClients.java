@@ -45,7 +45,19 @@ final class McpClients {
         revoke.disableProperty().bind(clients.getSelectionModel().selectedItemProperty().isNull());
         Button inspect = button("inspect", this::inspect);
         inspect.disableProperty().bind(clients.getSelectionModel().selectedItemProperty().isNull());
-        HBox actions = row(label(text("authorized"), "section-header"), space(), refresh, inspect, revoke, add);
+        Button edit = button("editGrant", () -> {
+            Client selected = clients.getSelectionModel().getSelectedItem();
+            if (selected == null) return;
+            try {
+                authorize(WorkflowCatalog.repositories(), selected);
+            } catch (RuntimeException ex) {
+                EasyToast.error(owner, text("error", ex.getMessage()));
+            }
+        });
+        Button reveal = button("viewToken", this::reveal);
+        edit.disableProperty().bind(clients.getSelectionModel().selectedItemProperty().isNull());
+        reveal.disableProperty().bind(clients.getSelectionModel().selectedItemProperty().isNull());
+        HBox actions = row(label(text("authorized"), "section-header"), space(), refresh, inspect, edit, reveal, revoke, add);
         column(clients, "client", 185, McpClients::identity);
         column(clients, "role", 115, client -> text(client.role().name()));
         column(clients, "hosts", 110, client -> client.hostIds().stream().sorted()
@@ -94,6 +106,32 @@ final class McpClients {
         }
     }
 
+    private void reveal() {
+        Client selected = clients.getSelectionModel().getSelectedItem();
+        if (selected == null) return;
+        Stage dialog = window(owner, "credentials");
+        VBox content = new VBox(14, label(text("loadingToken"), "field-hint"));
+        content.getStyleClass().add("mcp-panel");
+        install(dialog, content, 675, 360);
+        var task = new Task<Optional<Issued>>() {
+            private String config;
+
+            @Override protected Optional<Issued> call() {
+                var issued = service.store().reveal(selected);
+                issued.ifPresent(value -> config = service.config(selected, value.token()));
+                return issued;
+            }
+        };
+        task.setOnSucceeded(event -> {
+            if (!dialog.isShowing()) return;
+            task.getValue().ifPresentOrElse(value -> credentials(dialog, content, value, task.config),
+                    () -> content.getChildren().setAll(label(text("legacyToken"), "field-hint")));
+        });
+        task.setOnFailed(event -> content.getChildren().setAll(label(text("tokenUnavailable"), "text-error")));
+        dialog.show();
+        Thread.ofPlatform().daemon().name("mcp-view-token").start(task);
+    }
+
     private void inspect() {
         Client client = clients.getSelectionModel().getSelectedItem();
         if (client == null) return;
@@ -133,10 +171,9 @@ final class McpClients {
                 .map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
-    private static void tools(Role role, GridPane pane, Map<String, CheckBox> boxes) {
+    private static void tools(Role role, GridPane pane, Map<String, CheckBox> boxes, Set<String> defaults) {
         pane.getChildren().clear();
         boxes.clear();
-        Set<String> defaults = WorkflowCatalog.legacy(role);
         for (String permission : WorkflowCatalog.permissions(role)) {
             CheckBox box = check(permission);
             box.setSelected(defaults.contains(permission));
@@ -155,7 +192,12 @@ final class McpClients {
     }
 
     void authorize(List<String> availableRepositories) {
-        Stage dialog = window(owner, "authorize");
+        authorize(availableRepositories, null);
+    }
+
+    void authorize(List<String> availableRepositories, Client prior) {
+        boolean editing = prior != null;
+        Stage dialog = window(owner, editing ? "editGrant" : "authorize");
         TextField name = new TextField();
         name.setPromptText(text("nameHint"));
         ComboBox<Role> role = new ComboBox<>();
@@ -164,12 +206,17 @@ final class McpClients {
             @Override public String toString(Role value) { return value == null ? "" : text(value.name()); }
             @Override public Role fromString(String value) { throw new UnsupportedOperationException(); }
         });
-        role.setValue(Role.READ_ONLY);
+        role.setValue(editing ? prior.role() : Role.READ_ONLY);
         role.setMinWidth(165);
         TextField remote = new TextField();
         remote.setPromptText("/srv/app");
         TextField local = new TextField();
         local.setPromptText(text("localHint"));
+        if (editing) {
+            name.setText(prior.name());
+            remote.setText(prior.remoteRoot());
+            local.setText(prior.localRoot());
+        }
         HBox.setHgrow(local, Priority.ALWAYS);
         Button browse = button("browse", () -> {
             File directory = new DirectoryChooser().showDialog(dialog);
@@ -202,19 +249,25 @@ final class McpClients {
             String env = server.getEnv();
             if (env != null && !env.isBlank()) environments.computeIfAbsent(env, McpClients::check);
             CheckBox box = check(hostLabel(server));
+            box.setSelected(editing && prior.hostIds().contains(server.getId()));
             hostBoxes.put(server.getId(), box);
             choices.getChildren().add(box);
         }
+        if (editing) {
+            for (String env : prior.environments()) environments.computeIfAbsent(env, McpClients::check).setSelected(true);
+        }
         FlowPane filters = new FlowPane(16, 8);
         filters.getChildren().addAll(environments.values());
-        environments.values().forEach(box -> box.setOnAction(event -> {
+        Runnable filter = () -> {
             Set<String> selected = checked(environments);
             for (HostServerConfig server : servers) {
                 CheckBox host = hostBoxes.get(server.getId());
                 host.setDisable(!selected.isEmpty() && !selected.contains(server.getEnv()));
                 if (host.isDisabled()) host.setSelected(false);
             }
-        }));
+        };
+        environments.values().forEach(box -> box.setOnAction(event -> filter.run()));
+        filter.run();
         if (servers.isEmpty()) choices.getChildren().add(label(text("noHosts"), "field-hint"));
         ScrollPane hosts = scroll(choices);
         hosts.setPrefHeight(115);
@@ -235,6 +288,7 @@ final class McpClients {
         VBox repoList = new VBox(12, label(text("repoHint"), "field-hint"));
         for (String path : availableRepositories) {
             CheckBox box = check(path);
+            box.setSelected(editing && prior.repositories().contains(path));
             repos.put(path, box);
             repoList.getChildren().add(box);
         }
@@ -247,13 +301,21 @@ final class McpClients {
             col.setPercentWidth(100.0 / 3);
             toolList.getColumnConstraints().add(col);
         }
-        tools(role.getValue(), toolList, toolBoxes);
-        role.valueProperty().addListener((obs, old, value) -> tools(value, toolList, toolBoxes));
+        tools(role.getValue(), toolList, toolBoxes, editing ? prior.permissions() : WorkflowCatalog.legacy(role.getValue()));
+        role.valueProperty().addListener((obs, old, value) -> {
+            Set<String> retained = checked(toolBoxes);
+            tools(value, toolList, toolBoxes, editing ? retained : WorkflowCatalog.legacy(value));
+        });
+        Button all = button("selectAll", () -> tools(role.getValue(), toolList, toolBoxes,
+                WorkflowCatalog.permissions(role.getValue())));
+        Button none = button("selectNone", () -> tools(role.getValue(), toolList, toolBoxes, Set.of()));
+        HBox bulk = row(label(text("permissions"), "section-header"), space(), all, none);
         TabPane scopes = new TabPane(tab("hosts", EasyIcons.server(), scroll(fields)),
                 tab("repositories", EasyIcons.branch(), scroll(repoList)),
-                tab("permissions", EasyIcons.key(), scroll(new VBox(14, label(text("toolHint"), "field-hint"), toolList))));
+                tab("permissions", EasyIcons.key(), new VBox(10, bulk, label(text("toolHint"), "field-hint"), scroll(toolList))));
         scopes.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         VBox.setVgrow(scopes, Priority.ALWAYS);
+        if (editing) scopes.getSelectionModel().selectLast();
         GridPane identity = grid();
         identity.addRow(0, new Label(text("client")), name);
         identity.addRow(1, new Label(text("role")), row(role, roleHint));
@@ -261,31 +323,38 @@ final class McpClients {
         error.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(error, Priority.ALWAYS);
         VBox content = new VBox(14);
-        Button issue = new Button(text("issue"));
+        String submit = text(editing ? "saveGrant" : "issue");
+        Button issue = new Button(submit);
         issue.setMinWidth(Region.USE_PREF_SIZE);
         issue.setOnAction(event -> {
             Set<Integer> selected = checked(hostBoxes);
             Set<String> repositories = checked(repos);
             Set<String> tools = checked(toolBoxes);
-            if (name.getText().isBlank() || (selected.isEmpty() && repositories.isEmpty()) || tools.isEmpty()) {
+            if (name.getText().isBlank() || (!tools.isEmpty() && selected.isEmpty() && repositories.isEmpty())) {
                 error.setText(text("missingScope"));
                 return;
             }
             String clientName = name.getText().strip();
             Role selectedRole = role.getValue();
-            String localPath = localRoot.isDisabled() ? "" : local.getText().strip();
+            String localPath = editing && !loopback && selectedRole != Role.READ_ONLY
+                    ? prior.localRoot() : localRoot.isDisabled() ? "" : local.getText().strip();
             String remotePath = remote.getText().strip();
             Set<String> envs = checked(environments);
             // Capture all JavaFX values before path checks, token generation and SQLite work.
-            var task = new Task<Issued>() {
+            var task = new Task<Client>() {
                 private String config;
+                private Issued issued;
 
-                @Override protected Issued call() {
-                    Issued issued = service.store().issue(clientName, selectedRole, selected,
+                @Override protected Client call() {
+                    if (editing) {
+                        return service.store().update(prior, clientName, selectedRole, selected, localPath,
+                                remotePath, tools, repositories, envs);
+                    }
+                    issued = service.store().issue(clientName, selectedRole, selected,
                             localPath, remotePath, tools, repositories, envs);
                     try {
                         config = service.config(issued.client(), issued.token());
-                        return issued;
+                        return issued.client();
                     } catch (RuntimeException failure) {
                         service.store().revoke(issued.client().id());
                         throw failure;
@@ -294,11 +363,21 @@ final class McpClients {
             };
             task.setOnFailed(failed -> {
                 content.setDisable(false);
-                issue.setText(text("issue"));
+                issue.setText(submit);
                 error.setText(text("error", task.getException().getMessage()));
             });
             task.setOnSucceeded(completed -> {
-                Issued issued = task.getValue();
+                if (editing) {
+                    Client updated = task.getValue();
+                    int index = clients.getItems().indexOf(prior);
+                    if (index >= 0) clients.getItems().set(index, updated);
+                    clients.sort();
+                    clients.getSelectionModel().select(updated);
+                    dialog.close();
+                    EasyToast.success(owner, text("grantSaved"));
+                    return;
+                }
+                Issued issued = task.issued;
                 if (!dialog.isShowing()) {
                     Thread.ofPlatform().daemon().start(() -> service.store().revoke(issued.client().id()));
                     return;
@@ -316,10 +395,10 @@ final class McpClients {
             });
             error.setText("");
             content.setDisable(true);
-            issue.setText(text("issuing"));
+            issue.setText(text(editing ? "saving" : "issuing"));
             Thread.ofPlatform().daemon().name("mcp-issue-token").start(task);
         });
-        issue.setDisable(servers.isEmpty() && repos.isEmpty());
+        issue.setDisable(!editing && servers.isEmpty() && repos.isEmpty());
         issue.getStyleClass().add("primary");
         Button cancel = new Button(Messages.get("common.cancel"));
         cancel.setCancelButton(true);
@@ -332,7 +411,7 @@ final class McpClients {
 
     // Reuse the modal stage so that focus never passes through the disabled owner.
     private void credentials(Stage dialog, VBox content, Issued issued, String config) {
-        Label warning = label(text("once", identity(issued.client())), "text-warning");
+        Label warning = label(text("tokenHint", identity(issued.client())), "text-warning");
         warning.setGraphic(EasyIcons.warning());
         TextArea json = new TextArea(config);
         json.setEditable(false);

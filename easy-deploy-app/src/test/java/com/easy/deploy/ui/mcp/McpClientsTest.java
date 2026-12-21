@@ -8,6 +8,8 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.TableView;
+import javafx.stage.WindowEvent;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -75,10 +77,54 @@ class McpClientsTest {
                 child().close();
             });
             assertEquals(1, service.store().clients().size());
+            var initial = service.store().clients().getFirst();
+            String token = service.store().reveal(initial).orElseThrow().token();
+            var saved = new CountDownLatch(1);
+            FxTestSupport.run(() -> {
+                clients.authorize(List.of(), initial);
+                dialog = child();
+                button(dialog, "selectAll").fire();
+                assertTrue(toolBoxes(dialog).stream().allMatch(CheckBox::isSelected));
+                button(dialog, "selectNone").fire();
+                assertTrue(toolBoxes(dialog).stream().noneMatch(CheckBox::isSelected));
+                dialog.addEventHandler(WindowEvent.WINDOW_HIDDEN, e -> saved.countDown());
+                button(dialog, "saveGrant").fire();
+            });
+            assertTrue(saved.await(10, TimeUnit.SECONDS));
+            assertTrue(service.store().authenticate(token).permissions().isEmpty());
+            var shown = new CountDownLatch(1);
+            FxTestSupport.run(() -> {
+                var table = (TableView<?>) owner.getScene().lookup(".table-view");
+                table.getSelectionModel().selectFirst();
+                button(owner, "viewToken").fire();
+                dialog = child();
+                dialog.getScene().addPostLayoutPulseListener(() -> {
+                    if (dialog.getScene().lookup(".text-area") != null) shown.countDown();
+                });
+            });
+            assertTrue(shown.await(10, TimeUnit.SECONDS));
+            FxTestSupport.run(() -> {
+                var json = (TextArea) dialog.getScene().lookup(".text-area");
+                assertTrue(json.getText().contains(token));
+                dialog.close();
+                assertTrue(json.getText().isEmpty());
+            });
         } finally {
             FxTestSupport.run(owner::close);
             service.shutdown();
         }
+    }
+
+    private static Button button(Stage stage, String key) {
+        return stage.getScene().getRoot().lookupAll(".button").stream().filter(Button.class::isInstance)
+                .map(Button.class::cast).filter(b -> McpDialog.text(key).equals(b.getText())).findFirst().orElseThrow();
+    }
+
+    private static List<CheckBox> toolBoxes(Stage stage) {
+        var list = stage.getScene().getRoot().lookupAll(".check-box").stream().map(CheckBox.class::cast)
+                .filter(box -> box.getText().contains("_")).toList();
+        assertFalse(list.isEmpty());
+        return list;
     }
 
     private Stage child() {

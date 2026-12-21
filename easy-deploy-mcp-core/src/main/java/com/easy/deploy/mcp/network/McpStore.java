@@ -1,5 +1,6 @@
 package com.easy.deploy.mcp.network;
 
+import com.easy.deploy.core.reader.security.CredentialCipher;
 import com.easy.deploy.mcp.network.McpApi.Access;
 import com.easy.deploy.mcp.network.McpApi.Audit;
 import com.easy.deploy.mcp.network.McpApi.Client;
@@ -101,17 +102,17 @@ public final class McpStore implements Access {
                             salt BLOB NOT NULL,
                             token_hash BLOB NOT NULL,
                             last_seen INTEGER,
-                            grants TEXT
+                            grants TEXT,
+                            token_cipher TEXT
                         )
                         """);
-                // Only rows from the legacy schema can have NULL grants. An explicit empty
-                // permission set must never fall back to the role defaults.
-                boolean legacy;
-                try (ResultSet columns = statement.executeQuery(
-                        "SELECT 1 FROM pragma_table_info('clients') WHERE name = 'grants'")) {
-                    legacy = !columns.next();
+                // Existing rows retain their original grants and hash-only credentials.
+                try (ResultSet columns = statement.executeQuery("SELECT name FROM pragma_table_info('clients')")) {
+                    var names = new java.util.HashSet<String>();
+                    while (columns.next()) names.add(columns.getString(1));
+                    if (!names.contains("grants")) statement.executeUpdate("ALTER TABLE clients ADD COLUMN grants TEXT");
+                    if (!names.contains("token_cipher")) statement.executeUpdate("ALTER TABLE clients ADD COLUMN token_cipher TEXT");
                 }
-                if (legacy) statement.executeUpdate("ALTER TABLE clients ADD COLUMN grants TEXT");
                 statement.executeUpdate("""
                         CREATE TABLE IF NOT EXISTS profiles (
                             name TEXT PRIMARY KEY,
@@ -304,12 +305,92 @@ public final class McpStore implements Access {
     public synchronized Issued issue(String name, Role role, Set<Integer> hostIds,
                                      String localRoot, String remoteRoot, Set<String> permissions,
                                      Set<String> repositories, Set<String> environments) {
+        Client client = validateClient(UUID.randomUUID().toString(), name, role, hostIds, localRoot, remoteRoot,
+                permissions, repositories, environments);
+        byte[] secret = new byte[SECRET_BYTES];
+        byte[] salt = new byte[SECRET_BYTES];
+        random.nextBytes(secret);
+        random.nextBytes(salt);
+        String token = TOKEN_PREFIX + client.id() + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
+        Arrays.fill(secret, (byte) 0);
+        withConnection(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO clients(name, role, host_ids, local_root, remote_root, grants, id, salt, token_hash, token_cipher)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """)) {
+                bindClient(statement, client);
+                statement.setBytes(8, salt);
+                statement.setBytes(9, hash(salt, token));
+                statement.setString(10, CredentialCipher.encrypt(token));
+                statement.executeUpdate();
+            }
+            return null;
+        });
+        return new Issued(client, token);
+    }
+
+    public synchronized Client update(Client prior, String name, Role role, Set<Integer> hostIds,
+                                      String localRoot, String remoteRoot, Set<String> permissions,
+                                      Set<String> repositories, Set<String> environments) {
+        Client next = validateClient(prior.id(), name, role, hostIds, localRoot, remoteRoot,
+                permissions, repositories, environments);
+        if (!active(prior)) throw new IllegalStateException("Authorization changed. Refresh the list.");
+        return withConnection(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    UPDATE clients SET name=?, role=?, host_ids=?, local_root=?, remote_root=?, grants=? WHERE id=?
+                    """)) {
+                bindClient(statement, next);
+                if (statement.executeUpdate() != 1) throw new IllegalStateException("Authorization no longer available.");
+            }
+            return next;
+        });
+    }
+
+    private static void bindClient(PreparedStatement statement, Client client) throws SQLException {
+        statement.setString(1, client.name());
+        statement.setString(2, client.role().name());
+        statement.setString(3, client.hostIds().stream().sorted().map(String::valueOf).collect(Collectors.joining(",")));
+        statement.setString(4, client.localRoot());
+        statement.setString(5, client.remoteRoot());
+        try {
+            statement.setString(6, JSON.writeValueAsString(
+                    new Grants(client.permissions(), client.repositories(), client.environments())));
+        } catch (JsonProcessingException e) {
+            throw new SQLException("Could not encode client grants.", e);
+        }
+        statement.setString(7, client.id());
+    }
+
+    /** Only called by the local authorization dialog. A hash-only legacy token cannot be displayed yet. */
+    public synchronized java.util.Optional<Issued> reveal(Client expected) {
+        return withConnection(connection -> {
+            try (var query = connection.prepareStatement("SELECT * FROM clients WHERE id=?")) {
+                query.setString(1, expected.id());
+                try (var row = query.executeQuery()) {
+                    if (!row.next() || !expected.equals(client(row))) throw new IllegalStateException("Authorization changed.");
+                    String cipher = row.getString("token_cipher");
+                    if (cipher == null) return java.util.Optional.empty();
+                    if (!CredentialCipher.isV3(cipher)) throw new IllegalStateException("Invalid credential format.");
+                    String token = CredentialCipher.decrypt(cipher);
+                    if (!token.startsWith(TOKEN_PREFIX + expected.id() + ".") ||
+                            !MessageDigest.isEqual(row.getBytes("token_hash"), hash(row.getBytes("salt"), token))) {
+                        throw new IllegalStateException("Credential mismatch.");
+                    }
+                    return java.util.Optional.of(new Issued(expected, token));
+                }
+            }
+        });
+    }
+
+    private Client validateClient(String id, String name, Role role, Set<Integer> hostIds,
+                                  String localRoot, String remoteRoot, Set<String> permissions,
+                                  Set<String> repositories, Set<String> environments) {
         String clientName = Objects.toString(name, "").strip();
         if (clientName.isEmpty() || clientName.length() > NAME_LIMIT || CONTROL.matcher(clientName).find()
                 || !clientName.equals(redact(clientName))) {
             throw new IllegalArgumentException("Enter a client name of 1 to 80 characters.");
         }
-        if (role == null || hostIds == null || hostIds.stream().anyMatch(id -> id == null || id <= 0)) {
+        if (role == null || hostIds == null || hostIds.stream().anyMatch(hostId -> hostId == null || hostId <= 0)) {
             throw new IllegalArgumentException("Select a valid role and explicit host IDs.");
         }
         if (permissions == null || repositories == null || environments == null) {
@@ -319,37 +400,8 @@ public final class McpStore implements Access {
         if (!roots.isEmpty() && !configuredRepositories.get().containsAll(roots)) {
             throw new IllegalArgumentException("Select configured repositories only.");
         }
-        Client client = new Client(UUID.randomUUID().toString(), clientName, role, hostIds,
+        return new Client(id, clientName, role, hostIds,
                 localRoot(localRoot), remoteRoot(remoteRoot), permissions, roots, environments);
-        byte[] secret = new byte[SECRET_BYTES];
-        byte[] salt = new byte[SECRET_BYTES];
-        random.nextBytes(secret);
-        random.nextBytes(salt);
-        String token = TOKEN_PREFIX + client.id() + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
-        Arrays.fill(secret, (byte) 0);
-        withConnection(connection -> {
-            try (PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO clients(id, name, role, host_ids, local_root, remote_root, salt, token_hash, grants)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """)) {
-                statement.setString(1, client.id());
-                statement.setString(2, client.name());
-                statement.setString(3, client.role().name());
-                statement.setString(4, client.hostIds().stream().sorted()
-                        .map(String::valueOf).collect(Collectors.joining(",")));
-                statement.setString(5, client.localRoot());
-                statement.setString(6, client.remoteRoot());
-                statement.setBytes(7, salt);
-                statement.setBytes(8, hash(salt, token));
-                statement.setString(9, JSON.writeValueAsString(
-                        new Grants(client.permissions(), client.repositories(), client.environments())));
-                statement.executeUpdate();
-            } catch (JsonProcessingException e) {
-                throw new SQLException("Could not encode client grants.", e);
-            }
-            return null;
-        });
-        return new Issued(client, token);
     }
 
     private static String localRoot(String root) {
@@ -393,6 +445,7 @@ public final class McpStore implements Access {
         String id = token.substring(TOKEN_PREFIX.length(), TOKEN_PREFIX.length() + 36);
         return withConnection(connection -> {
             Client client;
+            String encrypted = null;
             try (PreparedStatement statement = connection.prepareStatement("SELECT * FROM clients WHERE id = ?")) {
                 statement.setString(1, id);
                 try (ResultSet row = statement.executeQuery()) {
@@ -400,11 +453,17 @@ public final class McpStore implements Access {
                         return null;
                     }
                     client = client(row);
+                    if (row.getString("token_cipher") == null) {
+                        // Migrate only after successful verification. A missing key must not break existing callers.
+                        try { encrypted = CredentialCipher.encrypt(token); }
+                        catch (RuntimeException unavailable) { /* Retry on the next authenticated request. */ }
+                    }
                 }
             }
-            try (PreparedStatement statement = connection.prepareStatement("UPDATE clients SET last_seen = ? WHERE id = ?")) {
+            try (PreparedStatement statement = connection.prepareStatement("UPDATE clients SET last_seen = ?, token_cipher = COALESCE(token_cipher, ?) WHERE id = ?")) {
                 statement.setLong(1, System.currentTimeMillis());
-                statement.setString(2, id);
+                statement.setString(2, encrypted);
+                statement.setString(3, id);
                 return statement.executeUpdate() == 1 ? client : null;
             }
         });
